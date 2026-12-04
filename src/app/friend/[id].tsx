@@ -4,12 +4,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { PillButton } from '../../components/Buttons';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { DiaryDock } from '../../components/DiaryDock';
 import { PersonSeal } from '../../components/PersonSeal';
 import { PressableScale } from '../../components/PressableScale';
-import { PageFooter, PageHeader, Panel, usePageContentStyle } from '../../components/Screen';
+import { ActionRow, PageFooter, PageHeader, Panel, usePageContentStyle, useInkCard } from '../../components/Screen';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { settingsRepository } from '../../data';
 import { sharingRepository } from '../../data/sharingRepository';
@@ -32,6 +31,7 @@ export default function FriendScreen() {
   const { id, x, y } = useLocalSearchParams<{ id: string; x?: string; y?: string }>();
   const open = useAppOpen({ x, y });
   const theme = useTheme();
+  const bar = useInkCard();
   const { colors, typography, spacing } = theme;
   const content = usePageContentStyle({ thumbBar: true });
   const people = usePeople();
@@ -73,29 +73,26 @@ export default function FriendScreen() {
           </View>
         ) : null}
         {person ? (
-          <View style={{ gap: spacing.sm }}>
-            <PillButton label={best ? 'Best friends ❤️' : 'Make them your best friend'} icon={best ? 'heart' : 'heart-outline'} tone={best ? 'dark' : 'paper'} onPress={() => void sharingRepository.setBest(id, !best)} />
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-              <PillButton
-                label={pinned ? 'On your widget' : 'Show on widget'}
-                icon="apps-outline"
-                grow
-                onPress={() => {
-                  if (pinned) {
-                    void settingsRepository.setWidgetPerson(null);
-                    return;
-                  }
-                  void settingsRepository.setWidgetPerson(id);
-                  setWidgetNote(true);
-                }}
-              />
-              <PillButton label="Remove" icon="person-remove-outline" grow onPress={() => setRemoving(true)} />
-            </View>
-          </View>
+          // One row of three, like every other control strip in the diary: best friend · widget · remove.
+          <ActionRow actions={[
+            { key: 'best', icon: best ? 'heart' : 'heart-outline', label: best ? 'Best ❤️' : 'Best friend', active: best,
+              accessibilityLabel: best ? 'Best friends. Tap to undo' : 'Make them your best friend', onPress: () => void sharingRepository.setBest(id, !best) },
+            { key: 'widget', icon: 'apps-outline', label: pinned ? 'On widget' : 'Widget', active: pinned,
+              accessibilityLabel: pinned ? 'On your widget. Tap to take them off' : 'Show them on your widget',
+              onPress: () => {
+                if (pinned) {
+                  void settingsRepository.setWidgetPerson(null);
+                  return;
+                }
+                void settingsRepository.setWidgetPerson(id);
+                setWidgetNote(true);
+              } },
+            { key: 'remove', icon: 'person-remove-outline', label: 'Remove', accessibilityLabel: `Remove ${name}`, onPress: () => setRemoving(true) },
+          ]} />
         ) : null}
         {open.ready ? (
-          <Panel>
-            <Text style={[typography.heading, { color: colors.ink }]}>Your memories together</Text>
+          <Panel bar>
+            <Text style={[typography.heading, { color: bar.ink }]}>Your memories together</Text>
             {memories.length ? (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
                 {memories.map((m) => (
@@ -103,16 +100,16 @@ export default function FriendScreen() {
                     {m.photo ? (
                       <Image source={{ uri: sharingRepository.fileUri(m.photo) }} style={{ width: TILE, height: TILE, borderRadius: 6 }} contentFit="cover" />
                     ) : (
-                      <View style={{ width: TILE, height: TILE, borderRadius: 6, backgroundColor: withAlpha(colors.ink, 0.07), alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-                        <Ionicons name={m.voice ? 'recording-outline' : 'document-text-outline'} size={30} color={colors.inkMuted} />
-                        <Text style={[typography.caption, { color: colors.inkMuted, fontSize: 12, lineHeight: 15, textAlign: 'center', alignSelf: 'stretch' }]}>{m.date ? formatDisplayDate(m.date) : ''}</Text>
+                      <View style={{ width: TILE, height: TILE, borderRadius: 6, backgroundColor: withAlpha(bar.ink, 0.07), alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+                        <Ionicons name={m.voice ? 'recording-outline' : 'document-text-outline'} size={30} color={bar.muted} />
+                        <Text style={[typography.caption, { color: bar.muted, fontSize: 12, lineHeight: 15, textAlign: 'center', alignSelf: 'stretch' }]}>{m.date ? formatDisplayDate(m.date) : ''}</Text>
                       </View>
                     )}
                   </PressableScale>
                 ))}
               </View>
             ) : (
-              <Text style={[typography.caption, { color: colors.inkMuted }]}>None yet. Give them a page and it shows here.</Text>
+              <Text style={[typography.caption, { color: bar.muted }]}>None yet. Give them a page and it shows here.</Text>
             )}
           </Panel>
         ) : null}

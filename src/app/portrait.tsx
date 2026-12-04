@@ -1,3 +1,4 @@
+import { tellFriendsAboutMe } from '../data/social/postman';
 import { router } from 'expo-router';
 import { memo, useState } from 'react';
 import { View } from 'react-native';
@@ -39,6 +40,7 @@ function PortraitScreen() {
   const save = async () => {
     if (!draft) return;
     await settingsRepository.setProfile({ portrait: encodePortrait(draft) });
+    tellFriendsAboutMe();
     statusPill.show('Your portrait is saved');
     router.back();
   };

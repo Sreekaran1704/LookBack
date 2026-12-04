@@ -1,11 +1,12 @@
-import DateTimePicker from '@react-native-community/datetimepicker';
+import { tellFriendsAboutMe } from '../data/social/postman';
 import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { stepIn, stepOut } from '../components/transitions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PillButton } from '../components/Buttons';
+import { TimeSheet } from '../components/TimeSheet';
 import { ActionBar, type BarAction } from '../components/Screen';
 import { SlideSwitch } from '../components/Hardware';
 import { PaperPicker } from '../components/Pickers';
@@ -71,7 +72,7 @@ export default function WelcomeScreen() {
 
   const next = () => {
     if (current === 'name') settingsRepository.setProfile({ name: name.trim() }).catch(() => undefined);
-    if (current === 'portrait') settingsRepository.setProfile({ portrait: encodePortrait(portrait) }).catch(() => undefined);
+    if (current === 'portrait') settingsRepository.setProfile({ portrait: encodePortrait(portrait) }).then(tellFriendsAboutMe, () => undefined);
     setStep((s) => Math.min(s + 1, STEPS.length - 1));
   };
   const back = () => (step === 0 ? router.back() : setStep((s) => s - 1));
@@ -212,7 +213,6 @@ function ReminderStep({ onNext }: { onNext: () => void }) {
   const { spacing, typography, colors, radii } = theme;
   const { data: reminder = DEFAULT_REMINDER } = useReminderSettings();
   const [picking, setPicking] = useState(false);
-  const pickerValue = new Date(2000, 0, 1, reminder.hour, reminder.minute);
   const setTime = (d: Date) => settingsRepository.setReminder({ hour: d.getHours(), minute: d.getMinutes() });
 
   const turnOn = async () => {
@@ -229,24 +229,14 @@ function ReminderStep({ onNext }: { onNext: () => void }) {
   return (
     <Page title="Letters from the past" body="On days when a page from an earlier year comes back, the diary sends you a quiet letter. When should it arrive?">
       <View style={[styles.center, { backgroundColor: colors.panel, borderRadius: radii.panel, padding: spacing.lg, boxShadow: theme.shadow(undefined, 1) }]}>
-        {Platform.OS === 'ios' ? (
-          <DateTimePicker value={pickerValue} mode="time" display="spinner" onValueChange={(_, d) => setTime(d)} />
-        ) : (
-          <PillButton label={formatTime(reminder.hour, reminder.minute)} icon="time-outline" onPress={() => setPicking(true)} accessibilityLabel="Change the time" />
-        )}
+        <PillButton label={formatTime(reminder.hour, reminder.minute)} icon="time-outline" onPress={() => setPicking(true)} accessibilityLabel="Change the time" />
         <Text style={[typography.small, { color: colors.inkMuted, marginTop: spacing.sm }]}>tap to change the time</Text>
       </View>
-      {picking ? (
-        <DateTimePicker
-          value={pickerValue}
-          mode="time"
-          onValueChange={(_, d) => {
-            setPicking(false);
-            setTime(d);
-          }}
-          onDismiss={() => setPicking(false)}
-        />
-      ) : null}
+      <TimeSheet visible={picking} hour={reminder.hour} minute={reminder.minute} onClose={() => setPicking(false)}
+        onSet={(hour, minute) => {
+          setPicking(false);
+          setTime(new Date(2000, 0, 1, hour, minute));
+        }} />
       <PillButton label="Yes, send me letters" icon="mail-outline" tone="dark" large onPress={turnOn} />
       <PillButton label="Not now" large onPress={onNext} />
     </Page>

@@ -6,9 +6,12 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { PillButton } from '../../components/Buttons';
 import { useNavScroll } from '../../components/NavBar';
 import { MyCard, ScanPerson } from '../../components/People';
+import { AddFriendDial } from '../../components/AddFriendDial';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PAPER_TABS_H } from '../../components/PaperTabs';
 import { PersonSeal } from '../../components/PersonSeal';
 import { PressableScale } from '../../components/PressableScale';
-import { PageFooter, PageHeader, Panel, usePageContentStyle } from '../../components/Screen';
+import { BarCard, PageFooter, PageHeader, Panel, usePageContentStyle, useInkCard } from '../../components/Screen';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { Texture } from '../../components/scrapbook/Texture';
 import { sheetIn } from '../../components/transitions';
@@ -19,16 +22,19 @@ import { useProfile } from '../../hooks/useData';
 import { useAddBackRequests, useGonePeople, useOutbox, usePeople, useReceivedLetters, useUnreadMessages } from '../../hooks/useSharing';
 import { formatDisplayDate, toLocalDate } from '../../lib/dates';
 import { groupByPerson } from '../../lib/sharedPeople';
-import { useTheme } from '../../theme';
+import { useTheme, withAlpha } from '../../theme';
 
 /**
  * Shared: the pages people gave you, and your people (each with their seal), passed phone to phone like AirDrop.
- * Built for one hand: the reading sits at the top, and what you tap (add someone beside you, My code, Scan) is at the
- * bottom, just above the bar. To give a page, open it and tap Give.
+ * Built for one hand: the reading sits at the top, and what you tap (Add friend, which opens into Scan and My code) is
+ * at the bottom right, just above the bar. To give a page, open it and tap Give.
  */
 function SharedScreen() {
   const theme = useTheme();
+  const bar = useInkCard();
   const { colors, typography, spacing, control } = theme;
+  const insets = useSafeAreaInsets();
+  const dialSpace = control.height + control.stitchInset * 2 + spacing.md;
   const reduceMotion = useReducedMotion();
   const content = usePageContentStyle();
   const onScroll = useNavScroll();
@@ -57,19 +63,20 @@ function SharedScreen() {
   };
   const waitingFor = (p: Person) => outbox.filter((o) => o.personId === p.id).length;
   const groups = groupByPerson(people, letters);
-  const rowStyle = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: spacing.md, minHeight: control.height + 6, borderTopWidth: 1, borderTopColor: colors.ruleLine };
+  const friendRow = { flexDirection: 'row' as const, alignItems: 'center' as const, minHeight: control.height + 18, paddingVertical: spacing.sm };
+  const rowStyle = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: spacing.md, minHeight: control.height + 6, borderTopWidth: 1, borderTopColor: withAlpha(bar.ink, 0.15) };
 
   return (
     <View style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
       <Animated.ScrollView contentContainerStyle={[content, { flexGrow: 1 }]} onScroll={onScroll} scrollEventThrottle={16}>
         <PageHeader title="Chat" subtitle="your friends, and the pages between you" accent={colors.gilt} buddy={false} />
-        {/* The page sits low: what you tap is near your thumb. */}
-        <View style={{ flex: 1 }} />
+        {/* Friends read top-down from just under the title (pushed to the bottom, a short list floated in the middle).
+            What you tap to add someone is the round button at the bottom right, under the thumb. */}
         {!account ? null : !me ? (
-          <Panel>
-            <Text style={[typography.heading, { color: colors.ink }]}>Give a page to someone you trust</Text>
-            <Text style={[typography.caption, { color: colors.inkMuted }]}>
+          <Panel bar>
+            <Text style={[typography.heading, { color: bar.ink }]}>Give a page to someone you trust</Text>
+            <Text style={[typography.caption, { color: bar.muted }]}>
               {account.available
                 ? 'Connect your Google account on the You page first. It only lets your phones find each other: a page goes straight from your phone to theirs, encrypted; if their phone is off, it waits sealed so only their phone can open it.'
                 : "Giving pages isn't switched on in this build yet."}
@@ -80,16 +87,16 @@ function SharedScreen() {
           <>
             {/* Like Snapchat's "Added me": people who added you, waiting for you to add them back. */}
             {requests.length ? (
-              <Panel>
-                <Text style={[typography.heading, { color: colors.ink }]}>Added you</Text>
+              <Panel bar>
+                <Text style={[typography.heading, { color: bar.ink }]}>Added you</Text>
                 {requests.map((r) => (
                   <View key={r.id} style={rowStyle}>
                     <PersonSeal name={r.name} portrait={null} />
                     <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={[typography.print, { color: colors.ink }]}>
+                      <Text numberOfLines={1} style={[typography.print, { color: bar.ink }]}>
                         {r.name}
                       </Text>
-                      <Text numberOfLines={1} style={[typography.caption, { color: colors.inkMuted, fontSize: 14, lineHeight: 18 }]}>
+                      <Text numberOfLines={1} style={[typography.caption, { color: bar.muted, fontSize: 14, lineHeight: 18 }]}>
                         added you · add back to be friends
                       </Text>
                     </View>
@@ -99,8 +106,8 @@ function SharedScreen() {
                 ))}
               </Panel>
             ) : null}
-            <Panel>
-              <Text style={[typography.heading, { color: colors.ink }]}>Friends</Text>
+            {/* Each friend is a sticker of their own (no heading: the page is called Chat). */}
+            <View style={{ gap: spacing.md }}>
               {groups.map((g) => {
                 const chats = unreadChat.get(g.id) ?? 0;
                 const status = g.person && gone.has(g.id)
@@ -113,40 +120,40 @@ function SharedScreen() {
                     ? `${waitingFor(g.person)} waiting to go to them`
                     : g.letters.length
                       ? `${g.letters.length === 1 ? 'a page' : `${g.letters.length} pages`}${g.unread ? ` · ${g.unread} new` : ''} · last ${formatDisplayDate(toLocalDate(new Date(g.lastAt ?? '')))}`
-                      : g.person
-                        ? `added ${formatDisplayDate(g.person.addedAt.slice(0, 10))}`
-                        : '';
+                      : '';
                 return (
                   <PressableScale
                     key={g.id}
                     // The chat grows out of the row you tapped.
                     onPress={(e) => router.push({ pathname: '/person/[id]', params: { id: g.id, x: String(Math.round(e.nativeEvent.pageX)), y: String(Math.round(e.nativeEvent.pageY)) } })}
                     accessibilityRole="button"
-                    accessibilityLabel={`${g.name}: ${status}`}
+                    accessibilityLabel={status ? `${g.name}: ${status}` : g.name}
                   >
-                    <View style={rowStyle}>
-                      <PersonSeal name={g.name} portrait={g.portrait} />
+                    <BarCard style={[friendRow, { gap: spacing.md, paddingHorizontal: spacing.md + 4 }]}>
+                      <PersonSeal name={g.name} portrait={g.portrait} hole={bar.bg} />
                       <View style={{ flex: 1 }}>
-                        <Text numberOfLines={1} style={[typography.print, { color: colors.ink, fontWeight: g.unread || chats ? '700' : '400' }]}>
+                        <Text numberOfLines={1} style={[typography.print, { color: bar.ink, fontWeight: g.unread || chats ? '700' : '400' }]}>
                           {`${g.name}${g.person?.best ? ' ❤️' : ''}`}
                         </Text>
-                        <Text numberOfLines={1} style={[typography.caption, { color: colors.inkMuted, fontSize: 14, lineHeight: 18 }]}>
-                          {status}
-                        </Text>
+                        {status ? (
+                          <Text numberOfLines={1} style={[typography.caption, { color: bar.muted, fontSize: 14, lineHeight: 18 }]}>
+                            {status}
+                          </Text>
+                        ) : null}
                       </View>
-                      {g.unread || chats ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: colors.sepia }} /> : null}
-                      <Ionicons name="chevron-forward" size={18} color={colors.inkMuted} />
-                    </View>
+                      {g.unread || chats ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: bar.accent, boxShadow: `0px 0px 6px ${bar.accent}` }} /> : null}
+                      <Ionicons name="chevron-forward" size={18} color={bar.ink} />
+                    </BarCard>
                   </PressableScale>
                 );
               })}
               {groups.length ? null : (
-                <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm }}>
-                  <Ionicons name="person-add-outline" size={18} color={colors.gilt} style={{ marginTop: 2 }} />
-                  <Text style={[typography.caption, { color: colors.inkMuted, flex: 1 }]}>{'Become friends by swapping codes: show them My code and they Scan it (or send it with Share code), then add each other.'}</Text>
-                </View>
+                <Panel bar style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm }}>
+                  <Ionicons name="person-add-outline" size={18} color={bar.ink} style={{ marginTop: 2 }} />
+                  <Text style={[typography.caption, { color: bar.ink, flex: 1 }]}>{'Become friends by swapping codes: tap Add friend, show them My code and they Scan it (or send it with Share code), then add each other.'}</Text>
+                </Panel>
               )}
-            </Panel>
+            </View>
 
             {showCard ? (
               <Animated.View entering={sheetIn(reduceMotion)} style={{ padding: spacing.md, borderRadius: control.radius * 1.5, backgroundColor: colors.panel, boxShadow: theme.shadow(undefined, 1.4), overflow: 'hidden' }}>
@@ -154,11 +161,8 @@ function SharedScreen() {
                 <MyCard id={me} name={name} />
               </Animated.View>
             ) : null}
-            {/* The page's own buttons, last, right above the bar. */}
-            <View style={{ flexDirection: 'row', gap: spacing.md }}>
-              <PillButton label={showCard ? 'Hide code' : 'My code'} icon="qr-code-outline" grow onPress={() => setShowCard((v) => !v)} />
-              <PillButton label="Scan" icon="scan-outline" grow onPress={() => setScanning(true)} />
-            </View>
+            {/* Room for the Add friend button over the foot of the page. */}
+            <View style={{ height: dialSpace }} />
           </>
         )}
         {problem ? (
@@ -168,6 +172,12 @@ function SharedScreen() {
         ) : null}
         <PageFooter label="shared · phone to phone" />
       </Animated.ScrollView>
+      {account && me ? (
+        <AddFriendDial bottom={PAPER_TABS_H + insets.bottom + spacing.md} choices={[
+          { key: 'code', label: showCard ? 'Hide my code' : 'My code', icon: 'qr-code-outline', onPress: () => setShowCard((v) => !v) },
+          { key: 'scan', label: 'Scan', icon: 'scan-outline', onPress: () => setScanning(true) },
+        ]} />
+      ) : null}
       <ScanPerson
         visible={scanning}
         onClose={() => setScanning(false)}

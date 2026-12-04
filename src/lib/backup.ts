@@ -5,6 +5,8 @@
  * A backup is one manifest file (every entry as JSON) plus the photo and voice files, named as they
  * are on the phone. Restoring merges rather than overwrites, so backing up from two phones is safe.
  */
+import { parseMentions, type Mention } from './mentions';
+import type { Capsule } from './capsule';
 import { isValidLocalDate, type LocalDate } from './dates';
 import { parseWave } from './voice';
 
@@ -35,6 +37,7 @@ export interface BackupEntry {
   reply: string | null;
   repliedAt: string | null;
   voiceTitle?: string | null;
+  mentions?: Mention[];
 }
 
 /** A memory the person deleted, kept so a sync doesn't bring it back from another copy. */
@@ -43,20 +46,31 @@ export interface Tombstone {
   deletedAt: string;
 }
 
+export type BackupCapsule = Capsule;
+
 export interface BackupManifest {
   version: number;
   exportedAt: string;
   entries: BackupEntry[];
   /** Added after v1 shipped; older backups lack it (read as []). Older apps ignore it. */
   deleted: Tombstone[];
+  capsules?: BackupCapsule[];
+  deletedCapsules?: Tombstone[];
 }
 
-export function buildManifest(entries: readonly BackupEntry[], exportedAt: string, deleted: readonly Tombstone[] = []): BackupManifest {
+export function buildManifest(
+  entries: readonly BackupEntry[],
+  exportedAt: string,
+  deleted: readonly Tombstone[] = [],
+  extras: { capsules: readonly BackupCapsule[]; deleted: readonly Tombstone[] } = { capsules: [], deleted: [] },
+): BackupManifest {
   return {
     version: BACKUP_VERSION,
     exportedAt,
     entries: [...entries].sort((a, b) => a.localDate.localeCompare(b.localDate)),
     deleted: [...deleted].sort((a, b) => a.id.localeCompare(b.id)),
+    ...(extras.capsules.length ? { capsules: [...extras.capsules].sort((a, b) => a.id.localeCompare(b.id)) } : {}),
+    ...(extras.deleted.length ? { deletedCapsules: [...extras.deleted].sort((a, b) => a.id.localeCompare(b.id)) } : {}),
   };
 }
 
@@ -97,14 +111,38 @@ export function parseManifest(json: string): BackupManifest {
       reply: strOrNull(e.reply),
       repliedAt: strOrNull(e.repliedAt),
       voiceTitle: strOrNull(e.voiceTitle),
+      // Only pages that mention someone carry the field (older backups never had it).
+      ...(parseMentions(e.mentions).length ? { mentions: parseMentions(e.mentions) } : {}),
     });
   }
+  const capsules: BackupCapsule[] = [];
+  for (const item of Array.isArray(data.capsules) ? data.capsules : []) {
+    const c = item as Partial<BackupCapsule> | null;
+    if (!c || !str(c.id) || !str(c.writtenOn) || !isValidLocalDate(c.writtenOn)
+      || !str(c.opensOn) || !isValidLocalDate(c.opensOn) || c.opensOn <= c.writtenOn
+      || !str(c.createdAt) || !str(c.updatedAt)) continue;
+    capsules.push({
+      id: c.id, writtenOn: c.writtenOn, opensOn: c.opensOn, text: str(c.text) ? c.text : '',
+      photoPath: str(c.photoPath) && /^photos\/[a-z0-9_-]+\.[a-z0-9]+$/i.test(c.photoPath) ? c.photoPath : null,
+      voicePath: str(c.voicePath) && /^voices\/[a-z0-9_-]+\.[a-z0-9]+$/i.test(c.voicePath) ? c.voicePath : null,
+      voiceWave: parseWave(c.voiceWave),
+      voiceMs: typeof c.voiceMs === 'number' && Number.isFinite(c.voiceMs) ? c.voiceMs : null,
+      openedAt: strOrNull(c.openedAt), createdAt: c.createdAt, updatedAt: c.updatedAt,
+    });
+  }
+  return {
+    version: data.version, exportedAt: str(data.exportedAt) ? data.exportedAt : '', entries,
+    deleted: readTombstones(data.deleted), capsules, deletedCapsules: readTombstones(data.deletedCapsules),
+  };
+}
+
+function readTombstones(items: unknown): Tombstone[] {
   const deleted: Tombstone[] = [];
-  for (const item of Array.isArray(data.deleted) ? (data.deleted as unknown[]) : []) {
+  for (const item of Array.isArray(items) ? items : []) {
     const t = item as Partial<Tombstone> | null;
     if (t && str(t.id) && str(t.deletedAt)) deleted.push({ id: t.id, deletedAt: t.deletedAt });
   }
-  return { version: data.version, exportedAt: str(data.exportedAt) ? data.exportedAt : '', entries, deleted };
+  return deleted;
 }
 
 export interface MergePlan {
@@ -147,10 +185,14 @@ function newer(local: BackupEntry, remote: BackupEntry): BackupEntry {
  */
 export function mergeEntries(
   local: readonly BackupEntry[],
-  remote: readonly BackupEntry[],
+  remoteIn: readonly BackupEntry[],
   localDeleted: readonly Tombstone[] = [],
   remoteDeleted: readonly Tombstone[] = [],
 ): MergePlan {
+  // Sample memories never belong in a backup: one that got there (an older build) is dropped, so it can't come back
+  // after it was cleared, and the manifest is rewritten without it.
+  const remoteAll = remoteIn;
+  const remote = remoteIn.filter((e) => !e.id.startsWith(LOCAL_ONLY_PREFIX));
   const byDay = new Map<LocalDate, BackupEntry>();
   const localById = new Map(local.map((e) => [e.id, e]));
   const remoteById = new Map(remote.map((e) => [e.id, e]));
@@ -183,6 +225,7 @@ export function mergeEntries(
     ...new Set(
       [...local, ...remote]
         .filter((e) => !keptIds.has(e.id) && isDeleted(e))
+        .concat(remoteAll.filter((e) => e.id.startsWith(LOCAL_ONLY_PREFIX)))
         .flatMap(entryFiles)
         .filter((p) => !keptFiles.has(p)),
     ),
@@ -193,7 +236,7 @@ export function mergeEntries(
     writeLocal: merged.filter((e) => !same(localById.get(e.id), e)),
     removeLocal: local.filter((e) => !keptIds.has(e.id)).map((e) => e.id),
     remoteChanged:
-      merged.length !== remote.length ||
+      merged.length !== remoteAll.length ||
       merged.some((e) => !same(remoteById.get(e.id), e)) ||
       deleted.some((t) => remoteKnown.get(t.id) !== t.deletedAt),
     deleted,
@@ -202,8 +245,45 @@ export function mergeEntries(
   };
 }
 
+/** Capsules can share a writing date. Each ID has its own lifecycle. */
+export function mergeCapsules(
+  local: readonly BackupCapsule[],
+  remote: readonly BackupCapsule[],
+  localDeleted: readonly Tombstone[] = [],
+  remoteDeleted: readonly Tombstone[] = [],
+) {
+  const tombstones = mergeTombstones(localDeleted, remoteDeleted);
+  const deleted = [...tombstones].map(([id, deletedAt]) => ({ id, deletedAt }));
+  const localById = new Map(local.map((c) => [c.id, c]));
+  const remoteById = new Map(remote.map((c) => [c.id, c]));
+  const mergedById = new Map<string, BackupCapsule>();
+  for (const capsule of [...local, ...remote]) {
+    const removedAt = tombstones.get(capsule.id);
+    if (removedAt && removedAt >= capsule.updatedAt) continue;
+    const current = mergedById.get(capsule.id);
+    if (!current || capsule.updatedAt > current.updatedAt) mergedById.set(capsule.id, capsule);
+  }
+  const merged = [...mergedById.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const localKnown = new Map(localDeleted.map((t) => [t.id, t.deletedAt]));
+  const remoteKnown = new Map(remoteDeleted.map((t) => [t.id, t.deletedAt]));
+  const keptFiles = new Set(merged.flatMap(entryFiles));
+  return {
+    merged,
+    deleted,
+    writeLocal: merged.filter((c) => localById.get(c.id)?.updatedAt !== c.updatedAt),
+    newLocalTombstones: deleted.filter((t) => localKnown.get(t.id) !== t.deletedAt),
+    remoteChanged: merged.length !== remote.length
+      || merged.some((c) => remoteById.get(c.id)?.updatedAt !== c.updatedAt)
+      || deleted.some((t) => remoteKnown.get(t.id) !== t.deletedAt),
+    orphanPhotos: [...new Set([...local, ...remote].filter((c) => {
+      const removedAt = tombstones.get(c.id);
+      return removedAt && removedAt >= c.updatedAt;
+    }).flatMap(entryFiles).filter((path) => !keptFiles.has(path)))],
+  };
+}
+
 /** The files a memory keeps beside the manifest: its photo and its voice note. */
-export function entryFiles(e: BackupEntry): string[] {
+export function entryFiles(e: Pick<BackupEntry, 'photoPath' | 'voicePath'>): string[] {
   return [e.photoPath, e.voicePath].filter((p): p is string => p !== null && p !== '');
 }
 
@@ -220,7 +300,7 @@ export interface PhotoPlan {
 }
 
 /** Which photo and voice files have to move, given what each side already holds (by file name). */
-export function planPhotos(merged: readonly BackupEntry[], localNames: ReadonlySet<string>, remoteNames: ReadonlySet<string>): PhotoPlan {
+export function planPhotos(merged: readonly Pick<BackupEntry, 'photoPath' | 'voicePath'>[], localNames: ReadonlySet<string>, remoteNames: ReadonlySet<string>): PhotoPlan {
   const paths = [...new Set(merged.flatMap(entryFiles))];
   return {
     download: paths.filter((p) => !localNames.has(photoName(p)) && remoteNames.has(photoName(p))),

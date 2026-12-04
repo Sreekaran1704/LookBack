@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -6,6 +7,8 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSprin
 import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Path, Rect } from 'react-native-svg';
 import type { Entry } from '../../data';
+import type { ReceivedLetter } from '../../data/sharingRepository';
+import { sameDayNames } from '../../lib/sameDay';
 import { formatDisplayDate, parseLocalDate, yearsAgoLabel, yearsBetween } from '../../lib/dates';
 import { gestureEndHaptic, gestureStartHaptic, selectHaptic, toggleHaptic } from '../../lib/haptics';
 import { seededRng } from '../../lib/seeded';
@@ -20,6 +23,7 @@ interface Props {
   /** Matches for today, most recent year first. */
   entries: Entry[];
   today: string;
+  paired?: ReadonlyMap<string, readonly ReceivedLetter[]>;
   onOpen: (id: string) => void;
 }
 
@@ -50,15 +54,47 @@ const POSTMARK = 44;
 /** The inside of an envelope is a shade deeper than its paper. */
 const INSIDE_SHADE = 0.16;
 const SHADE = '#000000';
-/** 90s airmail: the red and blue chevrons round the edge, the PAR AVION label. */
-const AIRMAIL_RED = '#C8302B';
-const AIRMAIL_BLUE = '#1F4EA0';
-const AIRMAIL_LABEL = '#F4F6FB';
-const AIRMAIL_STRIPES = `repeating-linear-gradient(135deg, ${AIRMAIL_RED} 0px, ${AIRMAIL_RED} 8px, transparent 8px, transparent 14px, ${AIRMAIL_BLUE} 14px, ${AIRMAIL_BLUE} 22px, transparent 22px, transparent 28px)`;
-const AIRMAIL_EDGE = 6;
-const FOLD_OPACITY = 0.35;
+/** Fine stationery, like the diaries: a gold foil rule round the front and along the flap, a wax seal in the year's colour. */
+const FOIL = '#B8914A';
+const FOIL_LIGHT = '#E2C27C';
+const FOIL_INSET = 7;
+const SEAL = 34;
 /** How long after a tap the envelope stays live (the flap and letter spring), before it is cached again. */
 const SETTLE_MS = 900;
+
+/** A small paper envelope for the pages that come back between anniversaries. */
+export function LookbackLetter({ label, onPress }: { label: string; onPress: () => void }) {
+  const { colors, spacing, typography, radii, sizes, opacity } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        alignSelf: 'center',
+        width: '82%',
+        minHeight: sizes.rowHeight,
+        marginTop: spacing.md,
+        paddingHorizontal: spacing.md,
+        paddingVertical: spacing.sm,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: colors.gilt,
+        borderRadius: radii.paper,
+        backgroundColor: colors.paper,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.md,
+        opacity: pressed ? opacity.pressed : 1,
+      })}
+    >
+      <View style={{ padding: spacing.xs, borderWidth: StyleSheet.hairlineWidth, borderStyle: 'dashed', borderColor: colors.sepia }}>
+        <Ionicons name="mail-outline" size={sizes.iconSmall} color={colors.sepia} />
+      </View>
+      <Text style={[typography.caption, { color: colors.ink, flex: 1 }]}>{label}</Text>
+      <Ionicons name="chevron-forward" size={sizes.iconSmall} color={colors.inkMuted} />
+    </Pressable>
+  );
+}
 
 /**
  * "On this day" as letters from your past self: one cream envelope per earlier year, sealed with wax pressed with
@@ -67,7 +103,7 @@ const SETTLE_MS = 900;
  * Several years make a deck: swipe the top letter away and it tucks itself in at the back, or tap a
  * year's stamp underneath to bring that letter to the top.
  */
-export function MemoryLetters({ entries, today, onOpen }: Props) {
+export function MemoryLetters({ entries, today, paired, onOpen }: Props) {
   const { spacing } = useTheme();
   const { width: screenW } = useWindowDimensions();
   const contentW = screenW - spacing.gutter * 2;
@@ -77,14 +113,23 @@ export function MemoryLetters({ entries, today, onOpen }: Props) {
         <DropIn index={0}>
           <Letter entry={entries[0]} today={today} width={contentW * WIDTH_SINGLE} onOpen={onOpen} first />
         </DropIn>
+        <SharedDayNote letters={paired?.get(entries[0].localDate)} />
       </View>
     );
   }
   // Remount the deck when the set of letters changes (a new day), so it starts in order again.
-  return <LetterDeck key={entries.map((e) => e.id).join()} entries={entries} today={today} onOpen={onOpen} width={contentW * WIDTH_MANY} />;
+  return <LetterDeck key={entries.map((e) => e.id).join()} entries={entries} today={today} paired={paired} onOpen={onOpen} width={contentW * WIDTH_MANY} />;
 }
 
-function LetterDeck({ entries, today, onOpen, width }: Props & { width: number }) {
+function SharedDayNote({ letters }: { letters?: readonly ReceivedLetter[] }) {
+  const { colors, spacing, typography } = useTheme();
+  const names = letters ? sameDayNames(letters) : '';
+  return names ? <Text style={[typography.caption, { color: colors.onDeskMuted, marginTop: spacing.xs, alignSelf: 'stretch', textAlign: 'center' }]}>
+    …and {names} wrote that day too.
+  </Text> : null;
+}
+
+function LetterDeck({ entries, today, paired, onOpen, width }: Props & { width: number }) {
   const theme = useTheme();
   const { colors, spacing, typography, motion, sizes } = theme;
   const reduceMotion = useReducedMotion();
@@ -166,8 +211,9 @@ function LetterDeck({ entries, today, onOpen, width }: Props & { width: number }
           {yearsAgoLabel(yearsBetween(frontEntry.localDate, today))}
         </Text>
       ) : null}
-      {/* One postage stamp per year: the top letter's is lifted; tap a stamp to bring its letter up. */}
-      <View style={[styles.stamps, { gap: spacing.md }]}>
+      {frontEntry ? <SharedDayNote letters={paired?.get(frontEntry.localDate)} /> : null}
+      {/* One gilt chip per year (the top letter's is lit); tap one to bring its letter up. */}
+      <View style={[styles.stamps, { gap: spacing.sm }]}>
         {entries.map((entry, index) => {
           const year = parseLocalDate(entry.localDate).year;
           const on = index === front;
@@ -180,19 +226,22 @@ function LetterDeck({ entries, today, onOpen, width }: Props & { width: number }
               accessibilityLabel={`Letter from ${year}`}
               hitSlop={sizes.hitSlop}
               style={{
-                width: STAMP,
-                height: STAMP * 0.8,
-                backgroundColor: on ? colors.primary : colors.paperWhite,
-                borderWidth: 2,
-                borderStyle: 'dashed',
-                borderColor: on ? colors.paperWhite : colors.sepia,
+                height: 34,
+                paddingHorizontal: spacing.sm + 2,
+                borderRadius: 8,
+                flexDirection: 'row',
+                gap: 6,
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: theme.shadow(undefined, on ? 1.2 : 0.5),
-                transform: [{ rotate: on ? '-6deg' : '0deg' }, { translateY: on ? -4 : 0 }, { scale: on ? 1.1 : 1 }],
+                // Like the bar's highlight: a soft gilt wash with a gilt edge on the chosen year, a fine gilt ring on the rest.
+                backgroundColor: on ? withAlpha(colors.gilt, 0.18) : 'transparent',
+                borderWidth: on ? 1.2 : StyleSheet.hairlineWidth * 2,
+                borderColor: withAlpha(colors.gilt, on ? 0.9 : 0.45),
               }}
             >
-              <Text style={[typography.stamp, { color: on ? colors.onPrimary : colors.sepia, paddingRight: 0, letterSpacing: 0 }]}>{year}</Text>
+              {/* A dot of the year's wax. */}
+              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.year(year).primary, borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(FOIL_LIGHT, 0.8) }} />
+              <Text style={[typography.label, { color: on ? colors.giltBright : colors.onDeskMuted, paddingRight: 0, fontSize: 16, lineHeight: 20, fontVariant: ['lining-nums', 'tabular-nums'] }]}>{year}</Text>
             </Pressable>
           );
         })}
@@ -368,18 +417,7 @@ function Letter({ entry, today, width, onOpen, first, perch = true, label = true
           >
             <Svg width={width} height={height * 0.58}>
               <Rect x={0} y={0} width={width} height={height * 0.58} fill={paper} />
-              <Path
-                d={`M 0 ${height * 0.58} L ${width / 2} ${height * 0.1} L ${width} ${height * 0.58}`}
-                stroke={colors.ink}
-                strokeWidth={1}
-                fill="none"
-                opacity={FOLD_OPACITY}
-              />
             </Svg>
-            {/* PAR AVION, in the top left corner of the front. */}
-            <View style={{ position: 'absolute', left: spacing.lg, top: spacing.sm, borderWidth: 1.2, borderColor: AIRMAIL_BLUE, paddingHorizontal: 5, paddingVertical: 1, backgroundColor: AIRMAIL_LABEL }}>
-              <Text style={[typography.stamp, { color: AIRMAIL_BLUE, fontSize: 7, lineHeight: 10, letterSpacing: 1.2, paddingRight: 0 }]}>PAR AVION</Text>
-            </View>
             {/* The address, handwritten on ruled lines: to you, by name, to open today; and under it, who sent it. */}
             <View style={{ position: 'absolute', left: spacing.lg + spacing.md, right: STAMP + spacing.xl, bottom: spacing.sm + 2, gap: 1 }}>
               <Text numberOfLines={1} style={[typography.hand, { color: colors.inkBlue, fontSize: 22, lineHeight: 24 }]}>{name || 'Me'}, </Text>
@@ -396,16 +434,18 @@ function Letter({ entry, today, width, onOpen, first, perch = true, label = true
                 bottom: spacing.md,
                 width: STAMP,
                 height: STAMP * 1.15,
-                backgroundColor: colors.paperWhite,
+                // An engraved stamp in the year's colour, its perforations showing the paper.
+                backgroundColor: mixHex(theme.year(year).primary, SHADE, 0.35),
                 borderWidth: 2,
                 borderStyle: 'dashed',
-                borderColor: colors.sepia,
+                borderColor: paper,
                 alignItems: 'center',
                 justifyContent: 'center',
                 transform: [{ rotate: deg(stampTilt) }],
               }}
             >
-              <Text style={[typography.stampLarge, { color: colors.sepia, paddingRight: 0, letterSpacing: 0, fontSize: 15 }]}>{year}</Text>
+              <View style={{ position: 'absolute', left: 3, right: 3, top: 3, bottom: 3, borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(FOIL_LIGHT, 0.8) }} />
+              <Text style={[typography.stampLarge, { color: FOIL_LIGHT, paddingRight: 0, letterSpacing: 0, fontSize: 15 }]}>{year}</Text>
             </View>
             {/* Wavy cancellation lines struck across the stamp. */}
             <Svg pointerEvents="none" width={STAMP * 1.9} height={STAMP * 0.7} style={{ position: 'absolute', right: spacing.md - STAMP * 0.2, bottom: spacing.md + STAMP * 0.3 }}>
@@ -413,7 +453,7 @@ function Letter({ entry, today, width, onOpen, first, perch = true, label = true
                 <Path
                   key={y}
                   d={`M 0 ${STAMP * 0.7 * y} q ${STAMP * 0.24} -5 ${STAMP * 0.48} 0 t ${STAMP * 0.48} 0 t ${STAMP * 0.48} 0 t ${STAMP * 0.48} 0`}
-                  stroke={withAlpha(colors.inkBlue, 0.5)}
+                  stroke={withAlpha(colors.sepia, 0.5)}
                   strokeWidth={1.2}
                   fill="none"
                 />
@@ -430,38 +470,42 @@ function Letter({ entry, today, width, onOpen, first, perch = true, label = true
                 height: POSTMARK,
                 borderRadius: POSTMARK / 2,
                 borderWidth: 1.2,
-                borderColor: withAlpha(colors.inkBlue, 0.55),
+                borderColor: withAlpha(colors.sepia, 0.6),
                 alignItems: 'center',
                 justifyContent: 'center',
                 transform: [{ rotate: deg(postmarkTilt) }],
               }}
             >
-              <Text numberOfLines={1} style={[typography.stamp, { color: withAlpha(colors.inkBlue, 0.6), fontSize: 8, lineHeight: 10, letterSpacing: 0.6, paddingRight: 0 }]}>
+              <Text numberOfLines={1} style={[typography.stamp, { color: withAlpha(colors.sepia, 0.7), fontSize: 8, lineHeight: 10, letterSpacing: 0.6, paddingRight: 0 }]}>
                 {formatDisplayDate(today).replace(/,? \d{4}$/, '').toUpperCase()}
               </Text>
             </View>
-            {/* The airmail border along the front's sides and foot. */}
-            <View style={[styles.edgeH, { bottom: 0, backgroundImage: AIRMAIL_STRIPES }]} />
-            <View style={[styles.edgeV, { left: 0, backgroundImage: AIRMAIL_STRIPES }]} />
-            <View style={[styles.edgeV, { right: 0, backgroundImage: AIRMAIL_STRIPES }]} />
           </View>
           {/* Upper part of the front, shown only while sealed. */}
           <Animated.View
             pointerEvents="none"
             style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: height * 0.42 + 1, backgroundColor: paper, borderTopLeftRadius: CORNER, borderTopRightRadius: CORNER, overflow: 'hidden' }, closedOnly]}
           >
-            <View style={[styles.edgeH, { top: 0, backgroundImage: AIRMAIL_STRIPES }]} />
-            <View style={[styles.edgeV, { left: 0, backgroundImage: AIRMAIL_STRIPES }]} />
-            <View style={[styles.edgeV, { right: 0, backgroundImage: AIRMAIL_STRIPES }]} />
           </Animated.View>
+          {/* The gold foil rule round the sealed front (put away with the flap while it's open). */}
+          <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: FOIL_INSET, right: FOIL_INSET, top: FOIL_INSET, bottom: FOIL_INSET, borderRadius: 2, borderWidth: 1, borderColor: withAlpha(FOIL, 0.8) }, closedOnly]} />
+          <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: FOIL_INSET + 3, right: FOIL_INSET + 3, top: FOIL_INSET + 3, bottom: FOIL_INSET + 3, borderRadius: 1, borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(FOIL, 0.55) }, closedOnly]} />
 
-          {/* The flap, tucked shut, its edge striped red and blue like the rest of the airmail border. */}
+          {/* The flap, tucked shut: a gold foil edge, and a wax seal in the year's colour pressed over its point. */}
           <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, width, height: flapH, transformOrigin: 'top' }, closedFlap]}>
             <Svg width={width} height={flapH}>
               <Path d={flapPath} fill={paper} stroke={line} strokeWidth={1} strokeLinejoin="round" />
-              <Path d={flapPath} fill="none" stroke={AIRMAIL_RED} strokeWidth={4} strokeDasharray="8 8" strokeLinejoin="round" opacity={0.9} />
-              <Path d={flapPath} fill="none" stroke={AIRMAIL_BLUE} strokeWidth={4} strokeDasharray="8 8" strokeDashoffset={8} strokeLinejoin="round" opacity={0.9} />
+              <Path d={`M ${FOIL_INSET} 0 L ${width / 2} ${flapH - FOIL_INSET - 4} L ${width - FOIL_INSET} 0`} fill="none" stroke={FOIL} strokeWidth={1.4} strokeLinejoin="round" opacity={0.85} />
             </Svg>
+            <View style={{
+              position: 'absolute', left: width / 2 - SEAL / 2, top: flapH - SEAL * 0.72, width: SEAL, height: SEAL, borderRadius: SEAL / 2,
+              alignItems: 'center', justifyContent: 'center',
+              backgroundImage: `radial-gradient(circle at 35% 30%, ${mixHex(theme.year(year).primary, '#FFFFFF', 0.25)} 0%, ${theme.year(year).primary} 45%, ${mixHex(theme.year(year).primary, SHADE, 0.45)} 100%)`,
+              boxShadow: `0px 2px 3px ${withAlpha(SHADE, 0.35)}`,
+            }}>
+              <View style={{ position: 'absolute', left: 4, right: 4, top: 4, bottom: 4, borderRadius: SEAL, borderWidth: 1, borderColor: withAlpha(mixHex(theme.year(year).primary, SHADE, 0.4), 0.7) }} />
+              <Ionicons name="heart" size={SEAL * 0.38} color={mixHex(theme.year(year).primary, SHADE, 0.35)} />
+            </View>
           </Animated.View>
 
           {/* Paper shadow under the whole envelope. */}
@@ -477,8 +521,6 @@ function Letter({ entry, today, width, onOpen, first, perch = true, label = true
 
 const styles = StyleSheet.create({
   center: { alignItems: 'center' },
-  edgeH: { position: 'absolute', left: 0, right: 0, height: AIRMAIL_EDGE },
-  edgeV: { position: 'absolute', top: 0, bottom: 0, width: AIRMAIL_EDGE },
   perch: { flexDirection: 'row', alignItems: 'flex-end' },
   stamps: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
 });

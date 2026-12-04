@@ -2,6 +2,9 @@ import { memo } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useNavScroll } from '../../components/NavBar';
+import { PAPER_TABS_H } from '../../components/PaperTabs';
+import { PageSearch, useSearchPillSpace } from '../../components/PageSearch';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PageFooter, PageHeader, usePageContentStyle } from '../../components/Screen';
 import { YearsCupboard } from '../../components/YearsCupboard';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
@@ -21,6 +24,8 @@ function YearsScreen() {
   const palette = theme.year(parseLocalDate(today).year);
   const years = groupByYear(entries);
   const oldest = years[years.length - 1]?.year;
+  const insets = useSafeAreaInsets();
+  const pillSpace = useSearchPillSpace();
 
   return (
     <View style={{ flex: 1 }}>
@@ -40,7 +45,10 @@ function YearsScreen() {
         />
         <YearsCupboard entries={entries} today={today} width={width - spacing.gutter * 2} />
         <PageFooter label="the bookshelf" />
+        {/* Room for the search pill above the bar. */}
+        <View style={{ height: pillSpace }} />
       </Animated.ScrollView>
+      {entries.length > 0 ? <PageSearch bottom={PAPER_TABS_H + insets.bottom + spacing.md} /> : null}
     </View>
   );
 }

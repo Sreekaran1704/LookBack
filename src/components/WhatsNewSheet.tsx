@@ -1,20 +1,24 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
-import { useRef, useState, type ComponentRef } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import Animated, { useReducedMotion } from 'react-native-reanimated';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Modal, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Animated, { Easing, FadeIn, FadeInDown, cancelAnimation, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming, type SharedValue } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { useProfile } from '../hooks/useData';
 import { defaultPortrait, PORTRAIT_OPTIONS, portraitFor, type Portrait, type PortraitPart } from '../lib/portrait';
 import { usePeople } from '../hooks/useSharing';
 import type { WhatsNewCard, WhatsNewPicture } from '../lib/whatsNew';
 import { cassetteStyle, mixHex, useTheme, withAlpha } from '../theme';
-import { PillButton } from './Buttons';
+import { CapsuleEnvelope } from './CapsuleLetters';
+import { CharmDiary } from './Keepsake';
+import { keepsake } from '../lib/keepsake';
+import { PressableScale } from './PressableScale';
 import { Cassette } from './scrapbook/Cassette';
 import { FilmPortrait, PortraitSticker } from './scrapbook/FilmPortrait';
 import { RecordingDeck } from './scrapbook/RecordingDeck';
+import { Texture } from './scrapbook/Texture';
 import { HAND_TAIL } from './Screen';
-import { sheetIn } from './transitions';
 
 const WIDGET_TODAY = require('../../assets/widget-preview.png');
 const WIDGET_PERSON = require('../../assets/widget-person-preview.png');
@@ -28,80 +32,172 @@ interface Props {
   onDone: () => void;
 }
 
+/** Gap between cards in the carousel, and how much of the next card peeks in. */
+const CARD_GAP = 14;
+const CARD_WIDTH_RATIO = 0.8;
+
 /**
- * "What's new", once after an update: a diary page over the dimmed app with a few cards to swipe through, each a live
- * picture made of the app's own pieces (the cassettes, the recording deck, a sealed envelope, portraits, the widgets),
- * a title and a line or two. Next / Lovely at the foot, Skip at any time; tapping outside or Back closes it too.
+ * "What's new", once after an update, made to be looked forward to (in the spirit of Arc's release pages): the whole
+ * screen in the diary's leather with big soft colour drifting behind, the version number landing digit by digit, then
+ * the new things as tall cards in a carousel. The card in front sits square and full size; its neighbours peek in
+ * smaller, dimmer and turned a little, and everything follows the finger. Each card is a live picture made of the
+ * app's own pieces, a number, a title and a line or two. The big button is at the foot, under the thumb.
  */
+/** Things arrive and settle, no bounce. */
+const CALM = Easing.bezier(0.16, 1, 0.3, 1);
+
 export function WhatsNewSheet({ visible, version, cards, onDone }: Props) {
   const theme = useTheme();
-  const { colors, spacing, typography } = theme;
-  const reduceMotion = useReducedMotion();
-  const { width: screenW } = useWindowDimensions();
-  const cardW = Math.min(screenW - spacing.gutter * 2, 440);
+  const { colors, spacing, typography, sizes, radii } = theme;
+  const reduce = useReducedMotion();
+  const insets = useSafeAreaInsets();
+  const { width: screenW, height: screenH } = useWindowDimensions();
+  const cardW = Math.min(screenW * CARD_WIDTH_RATIO, 420);
+  const step = cardW + CARD_GAP;
+  const side = (screenW - cardW) / 2;
   const inner = cardW - spacing.lg * 2;
   const [page, setPage] = useState(0);
-  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrollX = useSharedValue(0);
+  const scroller = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
   const last = page >= cards.length - 1;
+  const year = new Date().getFullYear();
+  const blobs = [theme.year(year).primary, theme.year(year - 1).primary, theme.year(year - 2).primary];
+  const onScroll = useAnimatedScrollHandler((e) => { scrollX.set(e.contentOffset.x); });
+  const [major, minor] = version.split('.');
 
   const go = (to: number) => {
     setPage(to);
-    scroller.current?.scrollTo({ x: to * cardW, animated: !reduceMotion });
+    scroller.current?.scrollTo({ x: to * step, animated: !reduce });
   };
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onDone}>
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.6) }]}>
-        <Pressable accessibilityLabel="Close" onPress={onDone} style={StyleSheet.absoluteFill} />
-        <View pointerEvents="box-none" style={styles.center}>
-          <Animated.View entering={sheetIn(reduceMotion)} style={{ width: cardW, borderRadius: 10, backgroundColor: colors.panel, boxShadow: theme.shadow(undefined, 2), overflow: 'hidden' }}>
-            {/* The page's red margin, as on every diary page. */}
-            <View pointerEvents="none" style={{ position: 'absolute', left: 14, top: 0, bottom: 0, width: 1, backgroundColor: colors.marginLine }} />
-            <View style={{ paddingTop: spacing.lg, paddingHorizontal: spacing.lg, flexDirection: 'row', alignItems: 'center' }}>
-              <Text style={[typography.stamp, { color: colors.gilt, flex: 1 }]}>{`WHAT'S NEW · ${version}`}</Text>
-              {last ? null : (
-                <Pressable onPress={onDone} hitSlop={12} accessibilityRole="button">
-                  <Text style={[typography.handSmall, { color: colors.inkMuted }]}>Skip </Text>
-                </Pressable>
-              )}
-            </View>
-            <ScrollView
-              ref={scroller}
-              horizontal
-              pagingEnabled
-              showsHorizontalScrollIndicator={false}
-              onMomentumScrollEnd={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / cardW))}
-            >
-              {cards.map((card, i) => (
-                <View key={card.title} style={{ width: cardW, paddingHorizontal: spacing.lg, paddingTop: spacing.md }}>
-                  <View style={{ height: PICTURE_H, alignItems: 'center', justifyContent: 'center' }}>
-                    {/* Only the card in view and its neighbours are drawn (the recording deck animates). */}
-                    {Math.abs(i - page) <= 1 ? <Picture kind={card.picture} width={inner} /> : null}
-                  </View>
-                  <Text style={[typography.heading, { color: colors.ink, marginTop: spacing.md, alignSelf: 'stretch' }]}>
-                    {card.title}
-                    {HAND_TAIL}
-                  </Text>
-                  <Text style={[typography.caption, { color: colors.inkMuted, marginTop: spacing.xs, alignSelf: 'stretch', minHeight: 23 * 3 }]}>{card.body}</Text>
-                </View>
-              ))}
-            </ScrollView>
-            {/* Where you are in the deck. */}
-            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: spacing.sm }}>
-              {cards.map((c, i) => (
-                <View key={c.title} style={{ width: i === page ? 18 : 6, height: 6, borderRadius: 3, backgroundColor: i === page ? colors.gilt : withAlpha(colors.ink, 0.2) }} />
-              ))}
-            </View>
-            <View style={{ flexDirection: 'row', gap: spacing.md, padding: spacing.lg, paddingTop: spacing.md }}>
-              {page > 0 ? <PillButton label="Back" icon="chevron-back" grow onPress={() => go(page - 1)} /> : null}
-              <PillButton label={last ? 'Lovely' : 'Next'} icon={last ? 'heart' : 'chevron-forward'} tone="dark" grow onPress={() => (last ? onDone() : go(page + 1))} />
-            </View>
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.desk }]}>
+        <Texture kind="leather" opacity={0.6} />
+        {blobs.map((color, i) => <Blob key={i} i={i} color={color} w={screenW} h={screenH} still={reduce} />)}
+
+        {/* One centred column, like a release page: a quiet stamp, the big title, then the version. Skip sits apart, top right. */}
+        <View style={{ paddingTop: insets.top + spacing.lg, alignItems: 'center', paddingHorizontal: spacing.gutter }}>
+          <Animated.Text entering={reduce ? FadeIn : FadeIn.duration(500)} style={[typography.stamp, { color: withAlpha(colors.giltBright, 0.85), textAlign: 'center', alignSelf: 'stretch' }]}>
+            {`NEW IN LOOKBACK `}
+          </Animated.Text>
+          <Animated.Text entering={reduce ? FadeIn : FadeInDown.delay(120).duration(640).easing(CALM)}
+            style={[typography.title, { fontSize: 46, lineHeight: 54, color: colors.giltBright, textAlign: 'center', alignSelf: 'stretch', marginTop: spacing.sm }]}>
+            {`What’s new `}
+          </Animated.Text>
+          <Animated.View entering={reduce ? FadeIn : FadeInDown.delay(260).duration(560).easing(CALM)}
+            style={{ marginTop: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: 4, borderRadius: radii.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(colors.giltBright, 0.5) }}>
+            <Text style={[typography.stamp, { color: colors.onDesk }]}>{`VERSION ${[major, minor].filter(Boolean).join('.')}  ·  ${cards.length} NEW THINGS `}</Text>
           </Animated.View>
+          {last ? null : (
+            <PressableScale accessibilityRole="button" accessibilityLabel="Skip" onPress={onDone}
+              style={{ position: 'absolute', right: spacing.gutter, top: insets.top + spacing.sm }}>
+              <Text style={[typography.label, { color: withAlpha(colors.onDesk, 0.7), padding: spacing.xs }]}>{'Skip '}</Text>
+            </PressableScale>
+          )}
+        </View>
+
+        {/* The carousel. */}
+        <Animated.View entering={reduce ? FadeIn : FadeInDown.delay(380).duration(700).easing(CALM)} style={{ flex: 1, marginTop: spacing.xl }}>
+          <Animated.ScrollView
+            ref={scroller}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            snapToInterval={step}
+            decelerationRate="fast"
+            disableIntervalMomentum
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            contentContainerStyle={{ paddingHorizontal: side, gap: CARD_GAP, alignItems: 'stretch' }}
+            onMomentumScrollEnd={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / step))}
+          >
+            {cards.map((card, i) => (
+              <FeatureCard key={card.title} card={card} index={i} count={cards.length} width={cardW} step={step} scrollX={scrollX} near={Math.abs(i - page) <= 1}
+                tint={theme.year(year - i).tint} accent={theme.year(year - i).primary}>
+                <Picture kind={card.picture} width={inner} />
+              </FeatureCard>
+            ))}
+          </Animated.ScrollView>
+        </Animated.View>
+
+        {/* Where you are, and the big button under the thumb. */}
+        <View style={{ paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.lg, paddingTop: spacing.md, gap: spacing.md }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6 }}>
+            {cards.map((c, i) => <Dot key={c.title} i={i} step={step} scrollX={scrollX} color={colors.giltBright} />)}
+          </View>
+          <PressableScale accessibilityRole="button" accessibilityLabel={last ? "Let's go" : 'Next'} onPress={() => (last ? onDone() : go(page + 1))}>
+            <View style={{ minHeight: sizes.pillHeightLarge, borderRadius: radii.pill, backgroundColor: colors.giltBright, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, boxShadow: theme.shadow(undefined, 2) }}>
+              <Text style={[typography.label, { color: colors.onPrimary, fontSize: 20 }]}>{last ? "Let's go " : 'Next '}</Text>
+              <Ionicons name={last ? 'sparkles' : 'arrow-forward'} size={sizes.icon} color={colors.onPrimary} />
+            </View>
+          </PressableScale>
         </View>
       </View>
     </Modal>
   );
 }
+
+function FeatureCard({ card, index, count, width, step, scrollX, near, tint, accent, children }: {
+  card: WhatsNewCard; index: number; count: number; width: number; step: number; scrollX: SharedValue<number>; near: boolean;
+  tint: string; accent: string; children: ReactNode;
+}) {
+  const theme = useTheme();
+  const { colors, spacing, typography, radii } = theme;
+  const style = useAnimatedStyle(() => {
+    const d = (scrollX.value - index * step) / step;
+    const k = Math.min(1, Math.abs(d));
+    return {
+      // The neighbours just step back a little and dim: no tilt (turned cards made the page feel off-balance).
+      opacity: 1 - k * 0.5,
+      transform: [{ scale: 1 - k * 0.08 }],
+    };
+  });
+  return (
+    <Animated.View style={[{ width, borderRadius: radii.album, backgroundColor: colors.panel, overflow: 'hidden', boxShadow: theme.shadow(undefined, 3) }, style]}>
+      <Texture kind="paper" opacity={0.45} radius={radii.album} />
+      {/* The picture fills the top of the card on a wash of colour; the words sit under it, centred. */}
+      <View style={{ flex: 1, minHeight: PICTURE_H, alignItems: 'center', justifyContent: 'center', backgroundImage: `linear-gradient(160deg, ${tint} 0%, ${withAlpha(accent, 0.55)} 100%)` }}>
+        {near ? children : null}
+      </View>
+      <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm, alignItems: 'center' }}>
+        <Text style={[typography.stamp, { color: colors.sepia, textAlign: 'center', alignSelf: 'stretch' }]}>{`${index + 1} OF ${count} `}</Text>
+        <Text style={[typography.headline, { color: colors.ink, textAlign: 'center', alignSelf: 'stretch' }]}>{card.title}{HAND_TAIL}</Text>
+        <Text style={[typography.print, { color: colors.inkMuted, textAlign: 'center', alignSelf: 'stretch' }]}>{card.body}</Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+function Dot({ i, step, scrollX, color }: { i: number; step: number; scrollX: SharedValue<number>; color: string }) {
+  const style = useAnimatedStyle(() => {
+    const k = Math.min(1, Math.abs(scrollX.value / step - i));
+    return { width: 22 - k * 16, opacity: 1 - k * 0.6 };
+  });
+  return <Animated.View style={[{ height: 6, borderRadius: 3, backgroundColor: color }, style]} />;
+}
+
+/** A big soft circle of a year's colour drifting slowly behind everything (transforms only: cheap). */
+function Blob({ i, color, w, h, still }: { i: number; color: string; w: number; h: number; still: boolean }) {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    if (still) return;
+    t.set(withRepeat(withTiming(1, { duration: 7000 + i * 1800, easing: Easing.inOut(Easing.sin) }), -1, true));
+    return () => cancelAnimation(t);
+  }, [i, still, t]);
+  const size = w * (0.9 + i * 0.15);
+  const x0 = [-0.35, 0.45, -0.1][i]! * w;
+  const y0 = [-0.1, 0.25, 0.6][i]! * h;
+  const style = useAnimatedStyle(() => ({
+    transform: [{ translateX: x0 + (i % 2 ? -1 : 1) * w * 0.12 * t.value }, { translateY: y0 + h * 0.05 * t.value }, { scale: 1 + 0.1 * t.value }],
+  }));
+  return <Animated.View pointerEvents="none" style={[{ position: 'absolute', width: size, height: size, borderRadius: size, backgroundColor: withAlpha(color, 0.16) }, style]} />;
+}
+
+/** A sample month for the charms card: most days written, a couple missed, the rest still to come. */
+const SAMPLE_CHARMS = keepsake(
+  [1, 2, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14].map((d) => `2026-12-${String(d).padStart(2, '0')}`),
+  2026, 12, '2026-12-15',
+);
 
 function Picture({ kind, width }: { kind: WhatsNewPicture; width: number }) {
   switch (kind) {
@@ -111,13 +207,107 @@ function Picture({ kind, width }: { kind: WhatsNewPicture; width: number }) {
       return <RecordingDeck width={Math.min(width, 250)} elapsed={14000} />;
     case 'mailbox':
       return <SealedEnvelope width={width} />;
+    case 'lookback':
+      return <SealedEnvelope width={width} postmark="time-outline" />;
+    case 'search':
+      return <IndexPicture width={width} />;
+    case 'calendar':
+      return <StampsPicture />;
+    case 'capsule':
+      return <CapsuleEnvelope />;
+    case 'review':
+      return <BoundPicture />;
+    case 'same-day':
+      return <People width={width} />;
     case 'people':
       return <People width={width} />;
     case 'widgets':
       return <Widgets width={width} />;
     case 'portrait':
       return <PortraitHop />;
+    case 'song':
+      return <SongPicture />;
+    case 'charms':
+      return <CharmDiary keepsake={SAMPLE_CHARMS} width={130} />;
   }
+}
+
+/** A record half out of its sleeve, a note on the sleeve. */
+function SongPicture() {
+  const { colors, radii, sizes } = useTheme();
+  const size = 120;
+  return (
+    <View style={{ width: size * 1.45, height: size, transform: [{ rotate: '-4deg' }] }}>
+      <View style={{ position: 'absolute', left: size * 0.4, top: size * 0.04, width: size * 0.92, height: size * 0.92, borderRadius: size, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ position: 'absolute', width: size * 0.74, height: size * 0.74, borderRadius: size, borderWidth: 1, borderColor: withAlpha(colors.paperWhite, 0.1) }} />
+        <View style={{ width: size * 0.3, height: size * 0.3, borderRadius: size, backgroundColor: colors.wax }} />
+      </View>
+      <View style={{ width: size, height: size, borderRadius: radii.paper * 2, backgroundColor: colors.inkBlue, alignItems: 'center', justifyContent: 'center' }}>
+        <Ionicons name="musical-notes" size={sizes.icon * 2} color={colors.paperWhite} />
+      </View>
+    </View>
+  );
+}
+
+function IndexPicture({ width }: { width: number }) {
+  const { colors, spacing, sizes, radii } = useTheme();
+  return (
+    <View style={{
+      width: width * 0.78, padding: spacing.xl, gap: spacing.md, backgroundColor: colors.paperWhite,
+      borderRadius: radii.paper, transform: [{ rotate: '-5deg' }],
+    }}>
+      <Texture kind="paper" radius={radii.paper} />
+      {[0.8, 1, 0.6, 0.7].map((line, index) => (
+        <View key={line} style={{ height: spacing.xs, width: `${line * 100}%`, backgroundColor: index === 1 ? colors.gilt : colors.ruleLine }} />
+      ))}
+      <View style={{ position: 'absolute', bottom: -spacing.lg, right: -spacing.md, padding: spacing.md, borderRadius: radii.pill, backgroundColor: colors.inkBlue }}>
+        <Ionicons name="search" size={sizes.icon} color={colors.paperWhite} />
+      </View>
+    </View>
+  );
+}
+
+function StampsPicture() {
+  const { colors, spacing, sizes, radii, typography } = useTheme();
+  return (
+    <View style={{ padding: spacing.md, gap: spacing.xs, borderRadius: radii.paper, backgroundColor: colors.paperWhite }}>
+      <Texture kind="paper" radius={radii.paper} />
+      {[0, 1, 2].map((week) => (
+        <View key={week} style={{ flexDirection: 'row', gap: spacing.xs }}>
+          {Array.from({ length: 5 }, (_, column) => {
+            const day = week * 5 + column + 1;
+            const written = day % 3 !== 0;
+            return (
+              <View key={day} style={{
+                width: sizes.stampHeight, aspectRatio: 1, borderRadius: radii.pill, borderWidth: StyleSheet.hairlineWidth,
+                borderColor: written ? colors.gilt : colors.ruleLine, backgroundColor: written ? colors.gilt : colors.paperWhite,
+                alignItems: 'center', justifyContent: 'center',
+              }}>
+                <Text style={[typography.small, { color: written ? colors.onPrimary : colors.inkMuted }]}>{day}</Text>
+              </View>
+            );
+          })}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function BoundPicture() {
+  const theme = useTheme();
+  const { colors, spacing, sizes, radii } = theme;
+  return (
+    <View style={{
+      height: sizes.albumHeight * 0.85, aspectRatio: 0.72, padding: spacing.sm, backgroundColor: theme.year(2026).ink,
+      borderRadius: radii.panel, transform: [{ rotate: '-6deg' }],
+    }}>
+      <Texture kind="leather" radius={radii.panel} />
+      <View style={{ flex: 1, borderRadius: radii.paper, borderWidth: StyleSheet.hairlineWidth,
+        borderColor: colors.gilt, alignItems: 'center', justifyContent: 'center' }}>
+        <Ionicons name="book-outline" size={sizes.buddySmall} color={colors.giltBright} />
+      </View>
+    </View>
+  );
 }
 
 /** Three of the six tapes, fanned like they were tipped out of a box. */
@@ -139,8 +329,8 @@ function CassetteFan({ width }: { width: number }) {
   );
 }
 
-/** A sealed envelope with a wax heart, a postmark and the globe: a page waiting for someone far away. */
-function SealedEnvelope({ width }: { width: number }) {
+/** A sealed envelope with a wax heart and a postmark. */
+function SealedEnvelope({ width, postmark = 'earth' }: { width: number; postmark?: 'earth' | 'time-outline' }) {
   const { colors } = useTheme();
   const w = Math.min(220, width * 0.8);
   const h = w * 0.62;
@@ -164,7 +354,7 @@ function SealedEnvelope({ width }: { width: number }) {
         </View>
       </View>
       <View style={{ position: 'absolute', right: 0, top: 0, width: 40, height: 40, borderRadius: 20, backgroundColor: colors.inkBlue, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '8deg' }] }}>
-        <Ionicons name="earth" size={24} color={colors.gilt} />
+        <Ionicons name={postmark} size={24} color={colors.gilt} />
       </View>
     </View>
   );
@@ -239,6 +429,4 @@ function Widgets({ width }: { width: number }) {
   );
 }
 
-const styles = StyleSheet.create({
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-});
+

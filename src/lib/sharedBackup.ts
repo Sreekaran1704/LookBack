@@ -42,12 +42,12 @@ export interface SharedPerson {
   portrait: string | null;
   friends: boolean;
 }
-/** A chat message (text or voice; reactions travel separately). Voice files: `chat/<id>.<ext>` → `chat-<id>.<ext>`. */
+/** A chat message (text, voice or a song, kept as JSON in `body`; reactions travel separately). Voice files: `chat/<id>.<ext>` → `chat-<id>.<ext>`. */
 export interface SharedMessage {
   id: string;
   personId: string;
   mine: boolean;
-  kind: 'text' | 'voice';
+  kind: 'text' | 'voice' | 'song';
   body: string;
   voicePath: string | null;
   voiceMs: number | null;
@@ -128,12 +128,12 @@ export function parseShared(json: string): SharedManifest {
     .map((p) => ({ id: p.id as string, name: p.name as string, addedAt: str(p.addedAt) ? p.addedAt : '', publicKey: strOrNull(p.publicKey), portrait: strOrNull(p.portrait), friends: p.friends === true }));
   const removed = Array.isArray(raw.removed) ? (raw.removed as unknown[]).filter(str) : [];
   const messages: SharedMessage[] = list(raw.messages)
-    .filter((m) => str(m.id) && ID.test(m.id) && str(m.personId) && str(m.at) && (m.kind === 'text' || m.kind === 'voice'))
+    .filter((m) => str(m.id) && ID.test(m.id) && str(m.personId) && str(m.at) && (m.kind === 'text' || m.kind === 'voice' || m.kind === 'song'))
     .map((m) => ({
       id: m.id as string,
       personId: m.personId as string,
       mine: m.mine === true,
-      kind: m.kind as 'text' | 'voice',
+      kind: m.kind as 'text' | 'voice' | 'song',
       body: str(m.body) ? m.body : '',
       voicePath: str(m.voicePath) && sharedFileName(m.voicePath) ? m.voicePath : null,
       voiceMs: numOrNull(m.voiceMs),

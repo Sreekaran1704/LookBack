@@ -155,6 +155,27 @@ export function formatDiaryDate(date: LocalDate): string {
   return `The ${ordinal(day)} of ${MONTHS[month - 1] ?? ''}, ${year}`;
 }
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** "Wednesday" */
+export function formatWeekday(date: LocalDate): string {
+  return WEEKDAYS[atLocalTime(date, 12).getDay()] ?? '';
+}
+
+/** "3 December": the big date at the top of Home. */
+export function formatDayMonth(date: LocalDate): string {
+  const { month, day } = parseLocalDate(date);
+  return `${day} ${MONTHS[month - 1] ?? ''}`;
+}
+
+/** Home's hello by the hour: morning from 5, afternoon from 12, evening from 17, and "still up" after midnight. */
+export function greetingFor(hour: number): string {
+  if (hour >= 5 && hour < 12) return 'Good morning';
+  if (hour >= 12 && hour < 17) return 'Good afternoon';
+  if (hour >= 17) return 'Good evening';
+  return 'Still up';
+}
+
 export function formatMonthDay(date: LocalDate, locale = 'en-US'): string {
   return atLocalTime(date).toLocaleDateString(locale, { month: 'long', day: 'numeric' });
 }

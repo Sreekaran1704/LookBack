@@ -10,6 +10,8 @@ import { historySince, packGot } from '../../lib/friendship';
 import { CHAT_BOX_MAX, GIFT_CHUNK, GiftAssembler, hasCandidate, helloBack, offerAddBack, sealAfterMs, trustKnock, withCandidates, parseHeader, parseSignal, type GiftHeader, type Hello, type Knock, type SdpNote, type Signal } from '../../lib/giftProtocol';
 import { fromBase64Url, toBase64Url, verifyHandshake } from '../../lib/identity';
 import { isChat, packChat, unpackChat, type ChatMessage } from '../../lib/chat';
+import { shownPortraitCode } from '../../lib/portrait';
+import { parseSong, type Song } from '../../lib/song';
 import { mailExpired, mailPath, packPage, parseMailPath, readEnvelope, unpackPage } from '../../lib/mailbox';
 import { PAGES_CHANNEL_ID } from '../../notifications/scheduler';
 import { entriesRepository } from '../entriesRepository';
@@ -274,6 +276,14 @@ async function sayHello() {
   await deliverWaiting();
   await deliverChats();
 }
+/**
+ * After you change your portrait or name: say hello to your people now, so their phones show the new you straight away
+ * (before, a portrait only reached friends inside a page you gave them).
+ */
+export function tellFriendsAboutMe(): void {
+  if (!me) return;
+  void sayHello().catch(() => undefined);
+}
 /** Knocks for every gift still waiting in the outbox (or only those for one person, or one gift). */
 export async function deliverWaiting(personId?: string, giftId?: string): Promise<void> {
   if (!me) return;
@@ -374,10 +384,13 @@ async function takeBackOldMail(): Promise<void> {
   }
 }
 
-/** Your name and phone key, for hellos and "added you". */
-async function whoIAm(): Promise<{ name: string; key: string }> {
-  const { name } = await settingsRepository.getProfile();
-  return { name: name || 'Someone', key: await myPublicKey() };
+/** Your name, phone key and portrait, for hellos and "added you" (the portrait as `p`, only once you've made one). */
+async function whoIAm(): Promise<{ name: string; key: string; p?: string }> {
+  const { name, portrait } = await settingsRepository.getProfile();
+  // Always the face your own phone shows for you (the one made from your name if you haven't drawn one), so friends see
+  // the same face rather than one made from the name they saved you under.
+  const shown = shownPortraitCode(portrait, name);
+  return { name: name || 'Someone', key: await myPublicKey(), ...(shown ? { p: shown } : {}) };
 }
 
 /**
@@ -467,6 +480,14 @@ async function heardHello(note: Hello) {
   // A hello or "added you" from someone you have: they have you too, so you're friends. If that's news, say hello
   // back once, so their phone knows as well (it stops there: the next hello finds you already friends).
   if (known) {
+    // Their portrait as they drew it (before, it only came with a page, so friends showed a made-up face until then).
+    if (note.portrait) await sharingRepository.setPortrait(note.from, note.portrait).then(changed, () => undefined);
+    // An older app sends no portrait: until it does, use the face their phone makes from their own name (not from the
+    // name you saved them under, which made a different, random-looking face).
+    else if (note.name && note.name !== 'Someone') {
+      const shown = shownPortraitCode(null, note.name);
+      if (shown) await sharingRepository.setPortraitIfMissing(note.from, shown).catch(() => undefined);
+    }
     const newly = await sharingRepository.markFriends(note.from);
     await applyHello(note);
     // They've just added you (again, perhaps), or don't know yet that you have them: tell them, once.
@@ -966,7 +987,7 @@ async function pageFor(item: OutboxItem): Promise<{ header: GiftHeader; files: {
     voiceMs: entry.voiceMs,
     photo: describe('photo'),
     voice: describe('voice'),
-    portrait,
+    portrait: shownPortraitCode(portrait, name),
   };
   return { header, files: files.filter((f) => header[f.kind]) };
 }
@@ -995,6 +1016,10 @@ async function keepPage(gift: string, peer: string, h: GiftHeader, photo: Uint8A
   // They're one of your people now, with the phone key their page was signed with.
   await sharingRepository.addPerson(peer, senderName, theirKey);
   if (h.portrait) await sharingRepository.setPortrait(peer, h.portrait);
+  else if (h.name && h.name !== 'Someone') {
+    const shown = shownPortraitCode(null, h.name);
+    if (shown) await sharingRepository.setPortraitIfMissing(peer, shown);
+  }
   return senderName;
 }
 
@@ -1182,6 +1207,7 @@ const CHAT_GOT_WAIT_MS = 5000;
 export type ChatInput =
   | { kind: 'text'; text: string }
   | { kind: 'voice'; uri: string; ms: number; wave: number[] }
+  | { kind: 'song'; song: Song }
   | { kind: 'react'; target: string; emoji: string }
   | { kind: 'read'; ids: string[] }
   | { kind: 'unsend'; target: string };
@@ -1204,6 +1230,11 @@ export async function sendChat(personId: string, input: ChatInput): Promise<void
     const target = sharingRepository.chatFile(id, ext);
     new File(input.uri).copy(target.file);
     row = { ...base, kind: 'voice', body: '', voicePath: target.path, voiceMs: Math.round(input.ms), voiceWave: input.wave };
+  } else if (input.kind === 'song') {
+    // The song itself is just the catalog's links; it's kept as JSON in the message's body.
+    const song = parseSong(input.song);
+    if (!song) return;
+    row = { ...base, kind: 'song', body: JSON.stringify(song) };
   } else if (input.kind === 'react') {
     await sharingRepository.setReaction({ target: input.target, from: 'me', emoji: input.emoji, at });
     row = { ...base, kind: 'react', body: JSON.stringify({ target: input.target, emoji: input.emoji }) };
@@ -1240,6 +1271,11 @@ async function deliverChat(row: ChatRow): Promise<void> {
     if (row.kind === 'text') message = { kind: 'text', id: row.id, at: row.at, text: row.body };
     else if (row.kind === 'read') message = { kind: 'read', id: row.id, at: row.at, ids: JSON.parse(row.body) as string[] };
     else if (row.kind === 'unsend') message = { kind: 'unsend', id: row.id, at: row.at, target: row.body };
+    else if (row.kind === 'song') {
+      const song = parseSong(JSON.parse(row.body));
+      if (!song) return;
+      message = { kind: 'song', id: row.id, at: row.at, song };
+    }
     else if (row.kind === 'react') {
       const r = JSON.parse(row.body) as { target: string; emoji: string };
       message = { kind: 'react', id: row.id, at: row.at, target: r.target, emoji: r.emoji };
@@ -1323,7 +1359,7 @@ async function keepChat(from: string, m: ChatMessage, audio: Uint8Array | null) 
     personId: from,
     mine: false,
     kind: m.kind,
-    body: m.kind === 'text' ? m.text : '',
+    body: m.kind === 'text' ? m.text : m.kind === 'song' ? JSON.stringify(m.song) : '',
     voicePath,
     voiceMs: m.kind === 'voice' ? m.ms : null,
     voiceWave: m.kind === 'voice' ? m.wave : null,
@@ -1333,7 +1369,7 @@ async function keepChat(from: string, m: ChatMessage, audio: Uint8Array | null) 
   if (!fresh || AppState.currentState === 'active') return;
   const name = (await sharingRepository.person(from))?.name ?? 'Someone';
   await Notifications.scheduleNotificationAsync({
-    content: { title: `💬 ${name}`, body: m.kind === 'text' ? m.text.slice(0, 120) : '🎙️ a voice message', data: { kind: 'chat', person: from } },
+    content: { title: `💬 ${name}`, body: m.kind === 'text' ? m.text.slice(0, 120) : m.kind === 'song' ? `🎵 ${m.song.title} · ${m.song.artist}${m.song.line ? ` — ${m.song.line.slice(0, 80)}` : ''}` : '🎙️ a voice message', data: { kind: 'chat', person: from } },
     trigger: { channelId: PAGES_CHANNEL_ID },
   }).catch(() => undefined);
 }

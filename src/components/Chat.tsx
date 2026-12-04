@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { makeImageFromView, ImageFormat } from '@shopify/react-native-skia';
 import { Image } from 'expo-image';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import type { VoiceDraft } from './VoiceRecorder';
@@ -10,12 +10,14 @@ import { useVoicePlayback } from '../hooks/useVoicePlayback';
 import { mixHex, useTheme, withAlpha } from '../theme';
 import { PillButton } from './Buttons';
 import { PressableScale } from './PressableScale';
+import { Cover } from './Songs';
+import { Texture } from './scrapbook/Texture';
 import { Waveform } from './scrapbook/Waveform';
 import { sheetIn } from './transitions';
 import { useVoiceRecording } from './VoiceRecorder';
 
 /**
- * The chat's pieces for the person page (lib/chat.ts holds the rules): the message box with its voice button, a voice
+ * The chat's pieces for the person page (lib/chat.ts holds the rules): the message box with its song and voice buttons, a voice
  * message's player, the reactions under a bubble, the reaction bar that opens on a long press, and the sheet that
  * quotes picked lines into today's page. Paper stays light, so words on it are ink.
  */
@@ -23,7 +25,7 @@ import { useVoiceRecording } from './VoiceRecorder';
 const fmt = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
 
 /** Type a message (or hold nothing and tap the mic to record a voice message; tap again to send it). */
-export function Composer({ onSendText, onSendVoice, disabled }: { onSendText: (text: string) => void; onSendVoice: (v: VoiceDraft) => void; disabled?: boolean }) {
+export function Composer({ onSendText, onSendVoice, onSong, disabled }: { onSendText: (text: string) => void; onSendVoice: (v: VoiceDraft) => void; onSong?: () => void; disabled?: boolean }) {
   const theme = useTheme();
   const { colors, spacing, typography, control } = theme;
   const [text, setText] = useState('');
@@ -42,6 +44,9 @@ export function Composer({ onSendText, onSendVoice, disabled }: { onSendText: (t
           <Text style={[typography.print, { color: colors.ink, flex: 1 }]}>{`Recording… ${fmt(rec.elapsed)}  · tap to send`}</Text>
         </View>
       ) : (
+        <>
+        {/* Send a song (search it, pick ten seconds, send): like sending one on Snapchat. */}
+        {onSong && !text.trim() ? <RoundButton icon="musical-notes-outline" label="Send a song" onPress={onSong} disabled={disabled} /> : null}
         <TextInput
           value={text}
           onChangeText={setText}
@@ -53,6 +58,7 @@ export function Composer({ onSendText, onSendVoice, disabled }: { onSendText: (t
           style={[typography.hand, { flex: 1, color: colors.ink, maxHeight: 120, paddingHorizontal: spacing.sm, paddingVertical: 6, fontSize: 19, lineHeight: 24 }]}
           accessibilityLabel="Message"
         />
+        </>
       )}
       {text.trim() && !rec.recording ? (
         <RoundButton icon="send" label="Send" onPress={send} filled disabled={disabled} />
@@ -188,8 +194,16 @@ export interface SnippetBubble {
   voiceMs: number | null;
   voiceWave: number[] | null;
   page: { date: string; line: string; photo: string | null } | null;
+  /** A song message: its cover, name, artist and the line sent with it. */
+  song: { title: string; artist: string; art: string; line: string } | null;
   time: string;
 }
+
+/** How long the picture waits for covers and photos to load before it's taken anyway. */
+const SNIPPET_LOAD_WAIT_MS = 4000;
+/** A song in the picture: its sleeve's size and the width of the song's block. */
+const SNIPPET_COVER = 130;
+const SNIPPET_SONG_W = 250;
 
 /**
  * The picked bubbles, as they'd look in a screenshot of the chat (just those, nothing else): a little paper card with
@@ -202,8 +216,24 @@ export function SnippetSheet({ visible, title, bubbles, onAdd, onClose }: { visi
   const reduceMotion = useReducedMotion();
   const card = useRef<ComponentRef<typeof View>>(null);
   const [busy, setBusy] = useState(false);
+  // Covers and photos come from the network or disk: the picture waits until they have drawn (or a few seconds).
+  const images = bubbles.flatMap((b) => [b.page?.photo, b.song?.art].filter((u): u is string => !!u));
+  // Both are kept with the bubbles they were for, so a new pick starts again from nothing loaded.
+  const [loaded, setLoaded] = useState<{ of: readonly SnippetBubble[]; uris: ReadonlySet<string> }>({ of: bubbles, uris: new Set() });
+  const [waitedFor, setWaitedFor] = useState<readonly SnippetBubble[] | null>(null);
+  useEffect(() => {
+    if (!visible) return;
+    const timer = setTimeout(() => setWaitedFor(bubbles), SNIPPET_LOAD_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [visible, bubbles]);
+  const have = loaded.of === bubbles ? loaded.uris : new Set<string>();
+  const ready = waitedFor === bubbles || images.every((u) => have.has(u));
+  const onLoaded = (uri: string) => setLoaded((prev) => {
+    const uris = prev.of === bubbles ? prev.uris : new Set<string>();
+    return uris.has(uri) ? prev : { of: bubbles, uris: new Set([...uris, uri]) };
+  });
   const snap = async () => {
-    if (!card.current || busy) return;
+    if (!card.current || busy || !ready) return;
     setBusy(true);
     try {
       // Skia reads the card's native view (its ref types predate React Native's newer element refs).
@@ -214,42 +244,65 @@ export function SnippetSheet({ visible, title, bubbles, onAdd, onClose }: { visi
       setBusy(false);
     }
   };
+  const ink = colors.ink;
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.6) }]} />
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: spacing.gutter, gap: spacing.md }]}>
         <Animated.View entering={sheetIn(reduceMotion)} style={{ gap: spacing.md }}>
-          {/* This card is what becomes the picture. */}
-          <View ref={card} collapsable={false} style={{ padding: spacing.md, gap: spacing.sm, borderRadius: 12, backgroundColor: colors.paper }}>
-            <Text style={[typography.stamp, { color: colors.gilt, textAlign: 'center', alignSelf: 'stretch' }]}>{title}</Text>
+          {/* This card is what becomes the picture: a sheet of the diary's paper, a gilt edge, the two of you at the top. */}
+          <View ref={card} collapsable={false} style={{
+            paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.sm, gap: spacing.sm, borderRadius: 14, overflow: 'hidden',
+            backgroundColor: colors.paper, borderWidth: 1, borderColor: withAlpha(colors.gilt, 0.6),
+          }}>
+            <Texture kind="paper" opacity={0.6} radius={14} />
+            <View style={{ alignItems: 'center', gap: 4, marginBottom: 2 }}>
+              <Text numberOfLines={1} style={[typography.stamp, { color: colors.gilt, textAlign: 'center', alignSelf: 'stretch' }]}>{title}</Text>
+              <View style={{ width: 56, height: 1, backgroundColor: withAlpha(colors.gilt, 0.6) }} />
+            </View>
             {bubbles.map((b) => (
-              <View key={b.key} style={{ maxWidth: '84%', alignSelf: b.mine ? 'flex-end' : 'flex-start' }}>
-                <View style={{ padding: spacing.sm, borderRadius: 14, borderBottomLeftRadius: b.mine ? 14 : 4, borderBottomRightRadius: b.mine ? 4 : 14, backgroundColor: b.mine ? mixHex(colors.panel, colors.gilt, 0.32) : colors.panel, borderWidth: 1, borderColor: b.mine ? withAlpha(colors.gilt, 0.55) : withAlpha(colors.ink, 0.12) }}>
-                  {b.page ? (
+              <View key={b.key} style={{ maxWidth: '86%', alignSelf: b.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
+                <View style={b.song ? { paddingVertical: spacing.xs } : {
+                  paddingHorizontal: spacing.sm + 2, paddingVertical: spacing.sm, borderRadius: 16,
+                  borderBottomLeftRadius: b.mine ? 16 : 4, borderBottomRightRadius: b.mine ? 4 : 16,
+                  backgroundColor: b.mine ? mixHex(colors.panel, colors.gilt, 0.28) : colors.panel,
+                  borderWidth: 1, borderColor: b.mine ? withAlpha(colors.gilt, 0.55) : withAlpha(ink, 0.1),
+                  boxShadow: `0px 1px 2px ${withAlpha('#000000', 0.12)}`,
+                }}>
+                  {b.song ? (
+                    // The record in its sleeve, as in the chat, then its name, who sings it and the line sent with it.
+                    <View style={{ alignItems: 'center', gap: spacing.xs, width: SNIPPET_SONG_W }}>
+                      <Cover song={b.song} size={SNIPPET_COVER} playing={false} pulled onLoad={() => onLoaded(b.song!.art)} />
+                      <Text numberOfLines={2} style={[typography.label, { color: ink, textAlign: 'center', alignSelf: 'stretch' }]}>{`${b.song.title} `}</Text>
+                      <Text numberOfLines={1} style={[typography.caption, { color: colors.inkMuted, fontSize: 14, lineHeight: 18, textAlign: 'center', alignSelf: 'stretch' }]}>{`♪ ${b.song.artist}`}</Text>
+                      {b.song.line ? <Text numberOfLines={3} style={[typography.hand, { color: colors.inkBlue, fontSize: 19, lineHeight: 23, textAlign: 'center', alignSelf: 'stretch' }]}>{b.song.line}</Text> : null}
+                    </View>
+                  ) : b.page ? (
                     <View style={[styles.row, { gap: spacing.sm }]}>
-                      {b.page.photo ? <Image source={{ uri: b.page.photo }} style={{ width: 52, height: 52, borderRadius: 6 }} contentFit="cover" /> : <Ionicons name="document-text-outline" size={22} color={colors.inkMuted} />}
+                      {b.page.photo ? <Image source={{ uri: b.page.photo }} onLoad={() => onLoaded(b.page!.photo!)} onError={() => onLoaded(b.page!.photo!)} style={{ width: 56, height: 56, borderRadius: 6 }} contentFit="cover" /> : <Ionicons name="document-text-outline" size={22} color={colors.inkMuted} />}
                       <View style={{ flexShrink: 1 }}>
-                        <Text style={[typography.print, { color: colors.ink }]}>{b.page.date}</Text>
+                        <Text style={[typography.print, { color: ink }]}>{b.page.date}</Text>
                         <Text numberOfLines={3} style={[typography.hand, { color: colors.inkBlue, fontSize: 17, lineHeight: 21 }]}>{b.page.line}</Text>
                       </View>
                     </View>
                   ) : b.text !== null ? (
-                    <Text style={[typography.hand, { color: colors.ink, fontSize: 18, lineHeight: 23 }]}>{b.text}</Text>
+                    <Text style={[typography.hand, { color: ink, fontSize: 18, lineHeight: 23 }]}>{b.text}</Text>
                   ) : (
                     <View style={[styles.row, { gap: spacing.sm }]}>
-                      <Ionicons name="play" size={16} color={colors.ink} />
+                      <Ionicons name="play" size={16} color={ink} />
                       <Waveform wave={b.voiceWave} width={120} height={24} color={colors.inkBlue} heart={false} />
                       <Text style={[typography.caption, { color: colors.inkMuted, fontSize: 12 }]}>{fmt(b.voiceMs ?? 0)}</Text>
                     </View>
                   )}
                 </View>
-                <Text style={[typography.caption, { color: colors.inkMuted, fontSize: 11, lineHeight: 14, textAlign: b.mine ? 'right' : 'left', alignSelf: 'stretch' }]}>{`${b.who} · ${b.time}`}</Text>
+                <Text style={[typography.caption, { color: colors.inkMuted, fontSize: 11, lineHeight: 14, textAlign: b.mine ? 'right' : 'left', alignSelf: 'stretch', paddingHorizontal: 4 }]}>{`${b.who} · ${b.time}`}</Text>
               </View>
             ))}
+            <Text style={[typography.caption, { color: withAlpha(colors.inkMuted, 0.8), fontSize: 12, lineHeight: 16, textAlign: 'right', alignSelf: 'stretch' }]}>{'kept in LookBack '}</Text>
           </View>
           <View style={[styles.row, { gap: spacing.md }]}>
             <PillButton label="Keep it" grow onPress={onClose} />
-            <PillButton label={busy ? 'Saving…' : "Add to today's memory"} icon="bookmark-outline" tone="dark" grow disabled={busy} onPress={() => void snap()} />
+            <PillButton label={busy ? 'Saving…' : ready ? "Add to today's memory" : 'Loading…'} icon="bookmark-outline" tone="dark" grow disabled={busy || !ready} onPress={() => void snap()} />
           </View>
         </Animated.View>
       </View>

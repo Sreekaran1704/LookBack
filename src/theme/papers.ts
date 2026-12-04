@@ -160,3 +160,75 @@ export function navColors(paper: Paper, tone: PaperTone): NavColors {
     brassDark: BRASS_DARK,
   };
 }
+
+/**
+ * The leather the streak card is bound in: the paper's own colour (its dots) turned to the opposite side of the colour
+ * wheel and turned to the nearest real leather (cognac, oxblood, navy, forest, teal), at the depth of the cognac that
+ * partners the navy page (navy → cognac, ivory → navy, oxblood → teal, bottle → oxblood…). Lettered in cream and tooled in gold like the diaries; a little deeper by lamplight.
+ */
+const LEATHER_SATURATION = 0.4;
+/** Real leathers: cognac, oxblood, navy, forest green, teal. A complement is turned to the nearest of these hues. */
+const LEATHER_HUES = [24, 352, 214, 150, 182];
+const LEATHER_LIGHTNESS = 0.28;
+/** Greens and yellows look lighter at the same depth: such a leather is taken down until cream reads on it this well. */
+const LEATHER_MAX_LUMINANCE = 0.05;
+
+function hexToHsl(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, sat, l];
+}
+
+function hslToHex(h: number, sat: number, l: number): string {
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = sat * Math.min(l, 1 - l);
+  const f = (n: number) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+  return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const lin = (v: number) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(((n >> 16) & 255) / 255) + 0.7152 * lin(((n >> 8) & 255) / 255) + 0.0722 * lin((n & 255) / 255);
+}
+
+/** The streak card's leather for a paper: its complement, at a fixed depth. */
+export function leatherFor(paper: Paper): string {
+  const [h] = hexToHsl(paper.dots);
+  const opposite = (h + 180) % 360;
+  const gap = (x: number) => Math.min(Math.abs(x - opposite), 360 - Math.abs(x - opposite));
+  const hue = LEATHER_HUES.reduce((best, x) => (gap(x) < gap(best) ? x : best));
+  let l = LEATHER_LIGHTNESS;
+  while (l > 0.12 && luminance(hslToHex(hue, LEATHER_SATURATION, l)) > LEATHER_MAX_LUMINANCE) l -= 0.01;
+  return hslToHex(hue, LEATHER_SATURATION, l);
+}
+const CARD_CREAM = '#F5EAD6';
+const CARD_GOLD = '#E2C27C';
+
+export interface CardColors {
+  /** The leather. */
+  face: string;
+  /** Lettering on it, a quieter line, and the gold tooling. */
+  ink: string;
+  inkMuted: string;
+  gilt: string;
+}
+
+export function cardColors(paper: Paper, tone: PaperTone): CardColors {
+  const leather = leatherFor(paper);
+  return {
+    face: tone === 'dark' ? mixHex(leather, BLACK, 0.12) : leather,
+    ink: CARD_CREAM,
+    inkMuted: mixHex(CARD_CREAM, leather, 0.25),
+    gilt: CARD_GOLD,
+  };
+}

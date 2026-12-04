@@ -9,6 +9,8 @@
  * the mailbox; the magic tells them apart.
  */
 
+import { parseSong, type Song } from './song';
+
 export const CHAT_MAGIC = 'LBCHAT1\n';
 /** The longest text message. */
 export const TEXT_MAX = 2000;
@@ -20,6 +22,8 @@ export const REACTIONS = ['❤️', '😂', '😮', '😢', '😍', '👍'] as c
 export type ChatMessage =
   | { kind: 'text'; id: string; at: string; text: string }
   | { kind: 'voice'; id: string; at: string; ms: number; wave: number[]; ext: string }
+  /** A song from the catalog: ten seconds of its preview, and a line with it (see lib/song.ts). */
+  | { kind: 'song'; id: string; at: string; song: Song }
   | { kind: 'react'; id: string; at: string; target: string; emoji: string }
   /** "I've seen these" (their ticks turn to seen; a seen message can't be deleted for everyone). */
   | { kind: 'read'; id: string; at: string; ids: string[] }
@@ -83,6 +87,11 @@ export function unpackChat(bytes: Uint8Array, expectedId?: string): { message: C
   if (raw.kind === 'unsend') {
     if (typeof raw.target !== 'string' || !ID.test(raw.target)) return null;
     return { message: { kind: 'unsend', id, at, target: raw.target.toLowerCase() }, audio: null };
+  }
+  if (raw.kind === 'song') {
+    const song = parseSong(raw.song);
+    if (!song) return null;
+    return { message: { kind: 'song', id, at, song }, audio: null };
   }
   if (raw.kind === 'voice') {
     const ms = typeof raw.ms === 'number' && Number.isFinite(raw.ms) ? Math.min(Math.max(0, Math.round(raw.ms)), VOICE_MAX_MS) : 0;

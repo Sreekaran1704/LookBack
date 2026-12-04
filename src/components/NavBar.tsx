@@ -1,5 +1,5 @@
 import { router, useFocusEffect, usePathname } from 'expo-router';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { makeMutable, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -36,7 +36,25 @@ const NavBarContext = createContext<NavBarState>({ action: null, setAction: () =
  */
 /** How far the fade under the phone's own buttons reaches up into the page. */
 const FADE_ABOVE = 18;
-const HIDDEN_ON = ['/entry', '/welcome', '/memory/', '/year/', '/letter', '/settings', '/portrait', '/person/', '/friend/'];
+const HIDDEN_ON = [
+  '/entry', '/welcome', '/memory/', '/year/', '/letter', '/settings', '/portrait', '/person/', '/friend/',
+  '/calendar/', '/capsule/', '/review/', '/look', '/account', '/future', '/keepsakes',
+];
+
+/** Something on the page (search, open over it) asks the bar to step aside while it is up. */
+let navHeld = false;
+const heldListeners = new Set<() => void>();
+const subscribeHeld = (listener: () => void) => {
+  heldListeners.add(listener);
+  return () => {
+    heldListeners.delete(listener);
+  };
+};
+export function holdNavBar(hold: boolean) {
+  if (navHeld === hold) return;
+  navHeld = hold;
+  heldListeners.forEach((listener) => listener());
+}
 
 export function NavBarProvider({ children }: { children: ReactNode }) {
   const [action, setAction] = useState<NavAction | null>(null);
@@ -134,7 +152,8 @@ export function NavBar() {
   }, []);
 
   const totalH = PAPER_TABS_H + insets.bottom;
-  const hidden = keyboard || HIDDEN_ON.some((p) => pathname.startsWith(p));
+  const held = useSyncExternalStore(subscribeHeld, () => navHeld);
+  const hidden = keyboard || held || HIDDEN_ON.some((p) => pathname.startsWith(p));
   const shown = useSharedValue(hidden ? 0 : 1);
   useEffect(() => {
     shown.set(reduceMotion ? (hidden ? 0 : 1) : withSpring(hidden ? 0 : 1, motion.lift));
@@ -188,7 +207,12 @@ export function NavBar() {
           ]}
         />
       ) : null}
-      <Animated.View pointerEvents={hidden ? 'none' : 'box-none'} style={[styles.wrap, barStyle]}>
+      <Animated.View
+        pointerEvents={hidden ? 'none' : 'box-none'}
+        importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+        accessibilityElementsHidden={hidden}
+        style={[styles.wrap, barStyle]}
+      >
         <PaperTabs items={items} slide={on >= 0 ? pagerPosition : undefined} bottomInset={insets.bottom} center={<WriteButton />} centerAt={WRITE_AT} />
       </Animated.View>
     </>

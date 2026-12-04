@@ -9,6 +9,7 @@ import { mixHex, withAlpha } from '../../theme/yearColors';
 import { diaryAgeLabel, type DiaryFrame } from './AlbumStack';
 import { Raster } from './Raster';
 import { useSvgId } from './shared';
+import { ENAMELS, GOLD_LIGHT as BRACELET_GOLD } from '../../theme/keepsake';
 
 interface Props {
   year: number;
@@ -23,7 +24,12 @@ interface Props {
   hidden?: boolean;
   /** How full the volume is (0–1): this year's fills up as the year goes on, past ones are full. */
   fill?: number;
+  /** The months whose charm bracelet was finished: each hangs round the spine, its charm dangling at the side. */
+  bracelets?: readonly number[];
 }
+
+/** At most this many bracelets show round a spine (more are counted in its label). */
+const SPINE_BRACELETS = 4;
 
 const LIGHT = '#FFFFFF';
 const DARK = '#000000';
@@ -66,7 +72,7 @@ const LEATHER_DEPTH = 0.62;
  * gets lived in: pages, photos, tapes and letters poke out of the top, its edge tears and is mended with tape, and pale
  * pen doodles appear. Older volumes are rubbed paler and scuffed.
  */
-export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, onPress, hidden = false, fill = 1 }: Props) {
+export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, onPress, hidden = false, fill = 1, bracelets = [] }: Props) {
   const theme = useTheme();
   const { colors, typography, motion } = theme;
   const palette = theme.year(year);
@@ -116,7 +122,7 @@ export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, 
       }}
       disabled={!onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${year} volume, ${diaryAgeLabel(age)}, ${count} ${count === 1 ? 'page' : 'pages'}`}
+      accessibilityLabel={`${year} volume, ${diaryAgeLabel(age)}, ${count} ${count === 1 ? 'page' : 'pages'}${bracelets.length ? `, ${bracelets.length} finished ${bracelets.length === 1 ? 'bracelet' : 'bracelets'}` : ''}`}
       hitSlop={{ top: 8, bottom: 8 }}
       style={{ opacity: hidden ? 0 : 1 }}
     >
@@ -204,6 +210,16 @@ export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, 
                 {count}
               </Text>
             </View>
+            {/* Finished bracelets, slipped over the spine just under its top band, a charm hanging from each. */}
+            {bracelets.slice(0, SPINE_BRACELETS).map((month, i) => {
+              const y = STICK + h * 0.2 + 6 + i * 6;
+              return (
+                <View key={month} pointerEvents="none" style={{ position: 'absolute', left: -2, top: y, width: w + 4, height: 6 }}>
+                  <View style={{ flex: 1, borderRadius: 3, borderWidth: 1.5, borderColor: BRACELET_GOLD, boxShadow: `0px 1px 0px ${withAlpha(DARK, 0.5)}` }} />
+                  <View style={{ position: 'absolute', right: i % 2 ? undefined : -3, left: i % 2 ? -3 : undefined, top: 3, width: 7, height: 7, borderRadius: 4, borderWidth: 1, borderColor: BRACELET_GOLD, backgroundColor: ENAMELS[(month + i) % ENAMELS.length] }} />
+                </View>
+              );
+            })}
           </View>
         </Raster>
       </Animated.View>

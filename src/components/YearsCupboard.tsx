@@ -5,6 +5,7 @@ import { groupByYear, parseLocalDate, yearProgress } from '../lib/dates';
 import { useTheme } from '../theme';
 import { useBookFlight } from './BookFlight';
 import { BookSpine, spineSize } from './scrapbook/BookSpine';
+import { finishedBracelets } from '../lib/keepsake';
 import { BOOK_GAP, CUPBOARD_FRAME, Cupboard, SHELF_INSET } from './scrapbook/Cupboard';
 import { DropIn } from './scrapbook/DropIn';
 
@@ -47,6 +48,7 @@ export function YearsCupboard({ entries, today, width, dropFrom = 0 }: { entries
       shelves={shelves.map((shelf) =>
         shelf.map((group, i) => {
           const age = parseLocalDate(today).year - group.year;
+          const bracelets = finishedBracelets(group.entries.map((e) => e.localDate), group.year, today);
           return (
             <DropIn key={group.year} index={i + dropFrom}>
               <BookSpine
@@ -56,7 +58,8 @@ export function YearsCupboard({ entries, today, width, dropFrom = 0 }: { entries
                 maxHeight={sizes.spineMax}
                 hidden={flight.flying === group.year}
                 fill={age > 0 ? 1 : yearProgress(today)}
-                onPress={(frame) => flight.fly({ year: group.year, count: group.entries.length, age, width: albumW, spineMax: sizes.spineMax, frame })}
+                bracelets={bracelets}
+                onPress={(frame) => flight.fly({ year: group.year, count: group.entries.length, age, width: albumW, spineMax: sizes.spineMax, charmMonths: bracelets, frame })}
               />
             </DropIn>
           );

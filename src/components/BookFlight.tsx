@@ -18,6 +18,7 @@ import { seededRng } from '../lib/seeded';
 import { mixHex, useTheme, withAlpha } from '../theme';
 import { AlbumStack, type DiaryFrame } from './scrapbook/AlbumStack';
 import { BookSpine } from './scrapbook/BookSpine';
+import { CoverCharms } from './Keepsake';
 import { Raster } from './scrapbook/Raster';
 import { LiteShadows } from './ThemeProvider';
 import { Texture } from './scrapbook/Texture';
@@ -30,6 +31,8 @@ export interface Flight {
   width: number;
   /** The shelf's tallest spine (BookSpine's maxHeight), so the flying spine matches the one on the shelf. */
   spineMax: number;
+  /** The year's finished months (every day written): a charm for each hangs on a gold chain across the cover. */
+  charmMonths?: readonly number[];
   /** Where the spine stands on the shelf (window coordinates). */
   frame: DiaryFrame;
 }
@@ -481,6 +484,7 @@ function FlyingDiary({
           <Animated.View style={[coverHinge.box, coverStyle]}>
             <View style={coverHinge.face}>
               <AlbumStack year={flight.year} count={flight.count} width={flight.width} coverUri={null} age={flight.age} raster showLabel={false} coverOnly />
+              {flight.charmMonths?.length ? <CoverCharms months={flight.charmMonths} width={coverW} height={coverH} /> : null}
               <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width: coverW, height: coverH, borderRadius: radii.album, backgroundColor: colors.ink }, coverShade]} />
             </View>
           </Animated.View>

@@ -141,6 +141,26 @@ const MIGRATIONS: readonly string[] = [
   `,
   // v14: a best friend's heart (yours to give, kept on this phone).
   `ALTER TABLE people ADD COLUMN best INTEGER NOT NULL DEFAULT 0;`,
+  // v15: future letters and the deletions carried by private backups.
+  `
+  CREATE TABLE IF NOT EXISTS capsules (
+    id TEXT PRIMARY KEY NOT NULL,
+    written_on TEXT NOT NULL,
+    opens_on TEXT NOT NULL,
+    text TEXT NOT NULL DEFAULT '',
+    photo_path TEXT,
+    voice_path TEXT,
+    voice_wave TEXT,
+    voice_ms INTEGER,
+    opened_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_capsules_opens_on ON capsules (opens_on);
+  CREATE TABLE IF NOT EXISTS deleted_capsules (id TEXT PRIMARY KEY NOT NULL, deleted_at TEXT NOT NULL);
+  `,
+  // v16: friends mentioned on a page (JSON [{ id, name }], lib/mentions.ts).
+  `ALTER TABLE entries ADD COLUMN mentions TEXT;`,
 ];
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;

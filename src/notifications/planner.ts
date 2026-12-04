@@ -1,12 +1,13 @@
+import { capsuleDate, type Capsule } from '../lib/capsule';
 import {
   addDays,
   atLocalTime,
-  onThisDay,
   parseLocalDate,
   yearsAgoLabel,
   yearsBetween,
   type LocalDate,
 } from '../lib/dates';
+import { lookbackFor, type LookbackDay } from '../lib/lookback';
 
 /** iOS caps pending local notifications at 64; 30 leaves plenty of headroom. */
 export const REMINDER_WINDOW_DAYS = 30;
@@ -37,6 +38,18 @@ export function firstLine(text: string, max = MAX_FIRST_LINE): string {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
+type NotificationCopy = Pick<PlannedNotification, 'title' | 'body' | 'year' | 'photoPath'>;
+
+function describeEntry(entry: PlannableEntry, title: string, lead: string): NotificationCopy {
+  const line = firstLine(entry.text) || (entry.photoPath ? 'a photo you saved 📷' : entry.voicePath ? 'a voice note you saved 🎙' : 'a moment you saved');
+  return {
+    title,
+    body: `${lead}: ${line}`,
+    year: parseLocalDate(entry.localDate).year,
+    photoPath: entry.photoPath,
+  };
+}
+
 /**
  * Notification text for a day with at least one matching memory, written as a little letter from
  * your past self:
@@ -46,35 +59,48 @@ export function firstLine(text: string, max = MAX_FIRST_LINE): string {
 export function describeMemories(
   matches: readonly PlannableEntry[],
   day: LocalDate,
-): { title: string; body: string; year: number; photoPath: string | null } {
+): NotificationCopy {
   const newest = matches[0];
   if (!newest) throw new Error('describeMemories needs at least one entry');
   const year = parseLocalDate(newest.localDate).year;
   const lead = yearsAgoLabel(yearsBetween(newest.localDate, day));
-  const line = firstLine(newest.text) || (newest.photoPath ? 'a photo you saved 📷' : newest.voicePath ? 'a voice note you saved 🎙' : 'a moment you saved');
   const more = matches.length - 1;
   const title = more > 0 ? `💌 ${matches.length} little letters from your past self` : `💌 A little letter from ${year}`;
-  const body = more > 0 ? `${lead}: ${line} · and ${more} more 🐰` : `${lead}: ${line}`;
-  return { title, body, year, photoPath: newest.photoPath };
+  const copy = describeEntry(newest, title, lead);
+  if (more > 0) copy.body += ` · and ${more} more 🐰`;
+  return copy;
+}
+
+function describeLookback({ years, halfYear, firstPage }: LookbackDay<PlannableEntry>, day: LocalDate): NotificationCopy | null {
+  if (years.length) return describeMemories(years, day);
+  if (halfYear) return describeEntry(halfYear, '💌 A letter from half a year ago', 'Six months ago today');
+  if (firstPage) return describeEntry(firstPage.entry, `💌 ${firstPage.days} days since your first page`, 'You wrote');
+  return null;
 }
 
 /**
- * Plans one notification per day in the window that has an "On this day" match.
+ * Plans one notification per day in the window that has a returning page.
  * Pure: give it entries, today, the current instant and the reminder time.
  */
 export function planReminders(
   entries: readonly PlannableEntry[],
-  options: { today: LocalDate; now: Date; hour: number; minute: number; days?: number },
+  options: { today: LocalDate; now: Date; hour: number; minute: number; days?: number; capsules?: readonly Pick<Capsule, 'opensOn' | 'writtenOn' | 'openedAt'>[] },
 ): PlannedNotification[] {
-  const { today, now, hour, minute, days = REMINDER_WINDOW_DAYS } = options;
+  const { today, now, hour, minute, days = REMINDER_WINDOW_DAYS, capsules = [] } = options;
   const plan: PlannedNotification[] = [];
   for (let i = 0; i < days; i++) {
     const day = addDays(today, i);
     const fireAt = atLocalTime(day, hour, minute);
     if (fireAt.getTime() <= now.getTime()) continue;
-    const matches = onThisDay(entries, day);
-    if (matches.length === 0) continue;
-    plan.push({ identifier: `memory-${day}`, fireAt, localDate: day, ...describeMemories(matches, day) });
+    const capsule = capsules.find((letter) => letter.opensOn === day && !letter.openedAt);
+    const copy = capsule ? {
+      title: `💌 A letter you sealed in ${parseLocalDate(capsule.writtenOn).year} is open`,
+      body: `You wrote this on ${capsuleDate(capsule.writtenOn)}`,
+      year: parseLocalDate(capsule.writtenOn).year,
+      photoPath: null,
+    } : describeLookback(lookbackFor(entries, day), day);
+    if (!copy) continue;
+    plan.push({ identifier: `memory-${day}`, fireAt, localDate: day, ...copy });
   }
   return plan;
 }

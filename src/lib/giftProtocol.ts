@@ -66,6 +66,11 @@ export interface Hello {
   cut?: string | null;
   /** Pages the sender got from you, so your phone can list what you gave them (lib/friendship.ts). */
   got: GotPage[];
+  /**
+   * The sender's portrait code (lib/portrait.ts), so a friend shows as they drew themselves before they've given you
+   * a page. Left out by older apps and when it doesn't read.
+   */
+  portrait?: string;
 }
 /**
  * `mail`: a sealed envelope for this gift is waiting in your mailbox (lib/mailbox.ts). `seen`: the receiver's phone
@@ -120,7 +125,8 @@ export function parseSignal(raw: unknown, me: string): Signal | null {
     // "added" is only worth anything with a name to show.
     if (m.t === 'added' && !name) return null;
     const cut = typeof m.c === 'string' && m.c.length <= 40 ? m.c : m.c === null ? null : undefined;
-    return { t: m.t, from, name, key, friend: typeof m.f === 'boolean' ? m.f : null, ...(cut === undefined ? {} : { cut }), got: parseGot(m.got) };
+    const portrait = typeof m.p === 'string' && parsePortrait(m.p) ? m.p : undefined;
+    return { t: m.t, from, name, key, friend: typeof m.f === 'boolean' ? m.f : null, ...(cut === undefined ? {} : { cut }), got: parseGot(m.got), ...(portrait ? { portrait } : {}) };
   }
   if (!isId(m.gift)) return null;
   const gift = m.gift.toLowerCase();

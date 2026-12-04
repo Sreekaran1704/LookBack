@@ -22,7 +22,7 @@ export function PortraitChoices({ value, onChange }: { value: Portrait; onChange
   const [tab, setTab] = useState(PORTRAIT_TABS[0]!.key);
   const parts = PORTRAIT_TABS.find((t) => t.key === tab)?.parts ?? [];
   return (
-    <Panel>
+    <Panel single>
       <View style={{ marginBottom: spacing.sm }}>
         <PartTabs value={tab} onChange={setTab} />
       </View>

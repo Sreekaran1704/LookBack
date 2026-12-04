@@ -5,3 +5,4 @@ export { resolvePhotoUri, widgetPhoto } from './photoStore';
 export { resolveVoiceUri } from './voiceStore';
 export type { BackupInfo, Entry, EntryStyle, PhotoChange, ReminderSettings, SaveEntryInput, VoiceChange } from './types';
 export { accountRepository, type AccountStatus } from './accountRepository';
+export { capsulesRepository, type CapsulesRepository } from './capsulesRepository';

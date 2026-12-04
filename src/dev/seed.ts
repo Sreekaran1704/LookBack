@@ -71,14 +71,34 @@ function textFor(i: number): string {
   return SHORT[i % SHORT.length] ?? '';
 }
 
+/** Words only the samples use (beyond the lists above), so a sample that lost its id can still be told apart. */
+const FIXED = {
+  picnic: 'Picnic in the park with the whole crew.\nWe stayed until the lights came on.',
+  moved: 'Moved into the new place. Boxes everywhere.',
+  begin: '"Begin anywhere." — painted on the café wall',
+  road: 'Road trip, day one.',
+  leap: 'Leap day! An extra day, spent on pancakes.',
+  feb28: 'Regular Feb 28, should show next to the leap day entry.',
+};
+const SAMPLE_TEXTS = new Set([...SHORT, ...QUOTES, ...LONG, ...Object.values(FIXED)]);
+const isSampleFile = (path: string | null | undefined) => !!path && (path.split('/').pop() ?? '').startsWith(SEED_PREFIX);
+
+/**
+ * A sample memory: a seed id, or (one that came back from an older backup under a new id) a sample's words or its
+ * painted photo / hummed voice file.
+ */
+export function isSampleEntry(e: Pick<Entry, 'id' | 'text' | 'photoPath' | 'voicePath'>): boolean {
+  return e.id.startsWith(SEED_PREFIX) || SAMPLE_TEXTS.has(e.text.trim()) || isSampleFile(e.photoPath) || isSampleFile(e.voicePath);
+}
+
 /** The entries we seed, relative to `today`. Exported for inspection. */
 export function seedPlan(today: LocalDate): SeedItem[] {
   const out: SeedItem[] = [];
   // 1–4 years ago today: fills the "On this day" pile with a mix of objects.
-  out.push({ localDate: shiftYears(today, -1), text: 'Picnic in the park with the whole crew.\nWe stayed until the lights came on.', photo: true, voice: true });
-  out.push({ localDate: shiftYears(today, -2), text: 'Moved into the new place. Boxes everywhere.', photo: false, voice: true });
-  out.push({ localDate: shiftYears(today, -3), text: '"Begin anywhere." — painted on the café wall', photo: false });
-  out.push({ localDate: shiftYears(today, -4), text: 'Road trip, day one.', photo: true });
+  out.push({ localDate: shiftYears(today, -1), text: FIXED.picnic, photo: true, voice: true });
+  out.push({ localDate: shiftYears(today, -2), text: FIXED.moved, photo: false, voice: true });
+  out.push({ localDate: shiftYears(today, -3), text: FIXED.begin, photo: false });
+  out.push({ localDate: shiftYears(today, -4), text: FIXED.road, photo: true });
   // The next 10 days, one year back, so the notification window has something to schedule.
   for (let i = 1; i <= 10; i++) out.push({ localDate: shiftYears(addDays(today, i), -1), text: textFor(i), photo: i % 3 === 0 });
   // A spread across the last four years for the albums.
@@ -86,8 +106,8 @@ export function seedPlan(today: LocalDate): SeedItem[] {
     out.push({ localDate: addDays(shiftYears(today, -1), -(i * 27 + 5)), text: textFor(i + 2), photo: i % 4 === 0 });
   }
   // Leap day case: Feb 29, 2024 should surface on Feb 28 in 2025, 2026, 2027.
-  out.push({ localDate: '2024-02-29', text: 'Leap day! An extra day, spent on pancakes.', photo: false });
-  out.push({ localDate: '2025-02-28', text: 'Regular Feb 28, should show next to the leap day entry.', photo: false });
+  out.push({ localDate: '2024-02-29', text: FIXED.leap, photo: false });
+  out.push({ localDate: '2025-02-28', text: FIXED.feb28, photo: false });
   return out;
 }
 
@@ -110,7 +130,7 @@ export async function seedSampleEntries(today: LocalDate = toLocalDate()): Promi
 
 export async function clearSampleEntries(): Promise<number> {
   const all = await entriesRepository.getAll();
-  const seeded = all.filter((e) => e.id.startsWith(SEED_PREFIX));
+  const seeded = all.filter(isSampleEntry);
   for (const e of seeded) await entriesRepository.remove(e.id);
   return seeded.length;
 }

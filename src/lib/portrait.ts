@@ -182,6 +182,15 @@ export function portraitFor(code: string | null | undefined, name: string): Port
   return parsePortrait(code) ?? defaultPortrait(name);
 }
 
+/**
+ * The portrait code someone's own phone shows for them: the one they made, or else the face made from their own name.
+ * Sent to friends so they see the same face, not one made from whatever name the friend saved them under.
+ */
+export function shownPortraitCode(code: string | null | undefined, name: string): string | null {
+  if (parsePortrait(code)) return code as string;
+  return name.trim() ? encodePortrait(defaultPortrait(name)) : null;
+}
+
 /** Head coverings that hide the hair (and, for a hijab, the ears and neck). */
 export function coversHair(p: Portrait): boolean {
   const cover = PORTRAIT_OPTIONS.cover[p.cover];

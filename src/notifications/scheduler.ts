@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { Platform } from 'react-native';
-import { entriesRepository, resolvePhotoUri, settingsRepository } from '../data';
+import { capsulesRepository, entriesRepository, resolvePhotoUri, settingsRepository } from '../data';
 import { onThisDay, toLocalDate } from '../lib/dates';
 import { yearPalette } from '../theme/yearColors';
 import { describeMemories, planReminders } from './planner';
@@ -130,8 +130,9 @@ export function refreshReminders(): Promise<number> {
     const settings = await settingsRepository.getReminder();
     if (!settings.enabled || !(await hasPermission())) return 0;
 
-    const entries = await entriesRepository.getAll();
+    const [entries, capsules] = await Promise.all([entriesRepository.getAll(), capsulesRepository.list()]);
     const plan = planReminders(entries, {
+      capsules,
       today: toLocalDate(),
       now: new Date(),
       hour: settings.hour,

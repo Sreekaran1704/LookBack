@@ -18,6 +18,7 @@ interface Props {
   single?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  onDismiss?: () => void;
 }
 
 /**
@@ -25,17 +26,17 @@ interface Props {
  * resting on its top edge, and two buttons (the quiet one keeps things as they are). Tapping outside or the back
  * button is the same as the quiet one.
  */
-export function ConfirmSheet({ visible, title, message, confirmLabel, confirmIcon, cancelLabel = 'Keep it', mood = 'peek', single = false, onConfirm, onCancel }: Props) {
+export function ConfirmSheet({ visible, title, message, confirmLabel, confirmIcon, cancelLabel = 'Keep it', mood = 'peek', single = false, onConfirm, onCancel, onDismiss = onCancel }: Props) {
   const theme = useTheme();
   const { colors, spacing, sizes, typography } = theme;
   const reduceMotion = useReducedMotion();
   const stamp = sizes.buddy * 0.9;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onCancel}>
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onDismiss}>
       {/* The dimmed page fades in and out with the dialog (the Modal's fade); the card eases up into place. */}
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.55) }]}>
-        <Pressable accessibilityLabel={cancelLabel} onPress={onCancel} style={StyleSheet.absoluteFill} />
+        <Pressable accessibilityLabel={onDismiss === onCancel ? cancelLabel : 'Close'} onPress={onDismiss} style={StyleSheet.absoluteFill} />
         <View pointerEvents="box-none" style={[styles.center, { padding: spacing.gutter }]}>
           {/* Eases up a little and settles, no bounce: a springy zoom on a question felt jarring. */}
           <Animated.View

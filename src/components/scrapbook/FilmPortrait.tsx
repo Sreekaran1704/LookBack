@@ -4,7 +4,7 @@ import { coversHair, filmTone, PORTRAIT_OPTIONS, type Portrait, type PortraitExp
 import { mixHex } from '../../theme';
 
 /**
- * Someone's portrait, as one frame cut from a strip of 35mm film: sprocket holes along both edges, the dark film base,
+ * Someone's portrait, as one frame cut from a strip of 35mm film running top to bottom: sprocket holes down both sides, the dark film base,
  * orange edge printing, and the picture inside with a soft vignette. The portrait is drawn from its parts (face shape,
  * build, eyes, brows, nose, mouth, hair, facial hair, head covering, top, accessory); the film stock tones every colour.
  * Drawing constants live here (a scrapbook piece); the choices are in `lib/portrait.ts`.
@@ -41,7 +41,15 @@ const FILM_BASE = '#1E1A16';
 const EDGE_PRINT = '#D9963C';
 const PICTURE_BG = ['#E6D2AE', '#DAD7D0', '#E7C7A0', '#2E2A3A'];
 const FRAME_W = 64;
+const CHAIN = '#F2D27A';
+const CHAIN_DARK = '#9C7426';
 const FRAME_H = 78;
+/** Sprocket holes down each side of the frame. */
+const HOLES = 7;
+/** The picture between the hole columns, with the edge printing in the band under it. */
+const PIC = { x: 8, y: 3, w: 48, h: 66 };
+/** The portrait (drawn on a 64-wide canvas) at its own proportions, its shoulders on the picture's foot; the sides crop. */
+const ART = { x: 0.64, y: 6.3, scale: 0.98 };
 
 const FACE: Record<string, string> = {
   oval: 'M32 14 C42 14 45.5 21 45.5 29 C45.5 38 40 45 32 45 C24 45 18.5 38 18.5 29 C18.5 21 22 14 32 14Z',
@@ -456,19 +464,24 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
  * The portrait in its film frame. `size` is its height; it is 64:78 wide. `hole` is the colour behind the sprocket
  * holes (the card or page it sits on). `frame` is the number printed on the film's edge.
  */
-export const FilmPortrait = memo(function FilmPortrait({ portrait, size, hole, frame = '24A', face = null }: { portrait: Portrait; size: number; hole: string; frame?: string; face?: PortraitExpression | null }) {
+export const FilmPortrait = memo(function FilmPortrait({ portrait, size, hole, frame = '24A', face = null, charms }: {
+  portrait: Portrait; size: number; hole: string; frame?: string; face?: PortraitExpression | null;
+  /** This month's charms (their enamel colours), worn as a necklace: a gold chain round the neck, a charm per day written. */
+  charms?: readonly string[];
+}) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const holes = [];
-  for (let k = 0; k < 6; k++) {
-    const x = 6 + k * 10.4;
-    holes.push(<Rect key={`t${k}`} x={x} y={2.4} width={5.2} height={4} rx={1} fill={hole} />, <Rect key={`b${k}`} x={x} y={FRAME_H - 6.4} width={5.2} height={4} rx={1} fill={hole} />);
+  // The film runs top to bottom: a column of sprocket holes down each side.
+  for (let k = 0; k < HOLES; k++) {
+    const y = 2.6 + k * 10.6;
+    holes.push(<Rect key={`l${k}`} x={1.6} y={y} width={4} height={5.2} rx={1} fill={hole} />, <Rect key={`r${k}`} x={FRAME_W - 5.6} y={y} width={4} height={5.2} rx={1} fill={hole} />);
   }
   const lamplight = PORTRAIT_OPTIONS.film[portrait.film] === 'Lamplight';
   return (
     <Svg width={(size * FRAME_W) / FRAME_H} height={size} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}>
       <Defs>
         <ClipPath id={`c${id}`}>
-          <Rect x={4} y={13} width={56} height={52} rx={2.5} />
+          <Rect x={PIC.x} y={PIC.y} width={PIC.w} height={PIC.h} rx={2.5} />
         </ClipPath>
         <RadialGradient id={`v${id}`} cx="50%" cy="45%" r="72%">
           <Stop offset="0.6" stopColor={BLACK} stopOpacity={0} />
@@ -479,25 +492,67 @@ export const FilmPortrait = memo(function FilmPortrait({ portrait, size, hole, f
       {holes}
       {size >= 60 ? (
         <>
-          <SvgText x={4} y={11.8} fontSize={3.4} fill={EDGE_PRINT} fontFamily="monospace">
+          <SvgText x={PIC.x} y={FRAME_H - 2.6} fontSize={3.4} fill={EDGE_PRINT} fontFamily="monospace">
             {frame}
           </SvgText>
-          <SvgText x={FRAME_W - 4} y={11.8} fontSize={3.4} fill={EDGE_PRINT} fontFamily="monospace" textAnchor="end">
+          <SvgText x={PIC.x + PIC.w} y={FRAME_H - 2.6} fontSize={3.4} fill={EDGE_PRINT} fontFamily="monospace" textAnchor="end">
             LB 400
           </SvgText>
         </>
       ) : null}
       <G clipPath={`url(#c${id})`}>
-        <Rect x={4} y={13} width={56} height={52} fill={PICTURE_BG[portrait.film] ?? PICTURE_BG[2]} />
-        <G transform="translate(4 12.5) scale(0.875 0.82)">
+        <Rect x={PIC.x} y={PIC.y} width={PIC.w} height={PIC.h} fill={PICTURE_BG[portrait.film] ?? PICTURE_BG[2]} />
+        <G transform={`translate(${ART.x} ${ART.y}) scale(${ART.scale})`}>
           <Art p={portrait} face={face} />
+          {charms?.length ? <Necklace charms={charms} build={pick(portrait, 'build')} /> : null}
         </G>
-        {lamplight ? <Rect x={4} y={13} width={56} height={52} fill={GOLD} opacity={0.08} /> : null}
-        <Rect x={4} y={13} width={56} height={52} fill={`url(#v${id})`} />
+        {lamplight ? <Rect x={PIC.x} y={PIC.y} width={PIC.w} height={PIC.h} fill={GOLD} opacity={0.08} /> : null}
+        <Rect x={PIC.x} y={PIC.y} width={PIC.w} height={PIC.h} fill={`url(#v${id})`} />
       </G>
     </Svg>
   );
 });
+
+/** The most charms the necklace shows (the newest); more would crowd it. */
+const NECKLACE_MAX = 5;
+
+/**
+ * A fine gold chain worn over the top: it comes out from under the collar either side of the neck, dips onto the chest, and the
+ * charms hang together at its lowest point (the newest in the middle). Sized to the build's neck.
+ */
+function Necklace({ charms, build }: { charms: readonly string[]; build: string }) {
+  const shown = charms.slice(-NECKLACE_MAX);
+  const nw = ({ slim: 7, medium: 8.5, broad: 10.5 } as Record<string, number>)[build] ?? 8.5;
+  // The chain comes out from under the collar either side of the neck (the neck is too short to show it there: it
+  // would cross the chin) and dips onto the chest.
+  const a = { x: 32 - nw / 2 - 1.2, y: 48.6 };
+  const b = { x: 32 + nw / 2 + 1.2, y: 48.6 };
+  const c = { x: 32, y: 57 };
+  const at = (t: number) => ({
+    x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t ** 2 * b.x,
+    y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t ** 2 * b.y,
+  });
+  // The charms sit close together round the bottom of the chain.
+  const spread = Math.min(0.5, 0.11 * (shown.length - 1));
+  return (
+    <G>
+      <Path d={`M${a.x} ${a.y} Q${c.x} ${c.y} ${b.x} ${b.y}`} stroke={CHAIN_DARK} strokeWidth={0.75} fill="none" strokeLinecap="round" />
+      <Path d={`M${a.x} ${a.y - 0.25} Q${c.x} ${c.y - 0.25} ${b.x} ${b.y - 0.25}`} stroke={CHAIN} strokeWidth={0.45} fill="none" strokeLinecap="round" />
+      {shown.map((color, i) => {
+        const t = shown.length === 1 ? 0.5 : 0.5 - spread / 2 + (spread * i) / (shown.length - 1);
+        const { x, y } = at(t);
+        return (
+          <G key={i}>
+            <Path d={`M${x} ${y} L${x} ${y + 0.9}`} stroke={CHAIN} strokeWidth={0.4} />
+            <Circle cx={x} cy={y + 2.2} r={1.55} fill={CHAIN_DARK} />
+            <Circle cx={x} cy={y + 2.05} r={1.15} fill={color} />
+            <Circle cx={x - 0.4} cy={y + 1.65} r={0.35} fill={WHITE} opacity={0.75} />
+          </G>
+        );
+      })}
+    </G>
+  );
+}
 
 /**
  * Just the person, out of the film: a round die-cut sticker of them (a white edge, the film's backdrop behind), drawn

@@ -5,7 +5,7 @@
  */
 
 /** Which drawing a card shows (WhatsNewSheet draws each live from the app's own pieces). */
-export type WhatsNewPicture = 'cassettes' | 'recording' | 'mailbox' | 'people' | 'widgets' | 'portrait';
+export type WhatsNewPicture = 'cassettes' | 'recording' | 'mailbox' | 'people' | 'widgets' | 'portrait' | 'lookback' | 'search' | 'calendar' | 'capsule' | 'review' | 'same-day' | 'song' | 'charms';
 
 export interface WhatsNewCard {
   picture: WhatsNewPicture;
@@ -21,10 +21,22 @@ export interface WhatsNewRelease {
 /** Newest first. */
 export const RELEASES: WhatsNewRelease[] = [
   {
+    version: '1.4.0',
+    cards: [
+      { picture: 'charms', title: 'A charm for every day', body: 'Each day you write hangs a little charm on that month\u2019s diary. Fill a month and it rides on the cover, and on your portrait.' },
+      { picture: 'lookback', title: 'A little sooner', body: 'A page can come back after six months. And every so often, your very first page comes back to say hello.' },
+      { picture: 'search', title: 'Find that little moment', body: 'Search your diary for a word, a friend, or a month. Even the labels on your tapes can lead you back.' },
+      { picture: 'capsule', title: 'Dear future me', body: 'Write a letter, pick a day, and seal it. It waits quietly until the day you chose.' },
+      { picture: 'review', title: 'Your year, bound', body: 'Turn through a year of pages, runs, and little moments. Share a card if you like.' },
+      { picture: 'song', title: 'Send a song', body: 'In a chat, search any song, choose 5 to 30 seconds that say it, add a line, and send. It plays right in their chat.' },
+    ],
+  },
+  {
     version: '1.3.3',
     cards: [
-      { picture: 'people', title: 'Friends, and a chat', body: 'Add each other to be friends. Once a page has passed between you, chat, send voice notes, react ❤️, and quote lines into your page.' },
+      { picture: 'people', title: 'Friends, and a chat', body: 'Scan each other\'s code to be friends. Once a page has passed between you, chat, send voice notes, react ❤️ and save bits to your memory.' },
       { picture: 'mailbox', title: 'Kept in your own Drive', body: 'Pages you give and get back up to your own Google Drive. A sealed page waits on our server a week at most, and only until they have it.' },
+      { picture: 'cassettes', title: 'Metal, the new tape', body: 'The metal cassette is the new default. Fancy another? Pick yours in You → Look.' },
       { picture: 'portrait', title: 'A portrait that reacts', body: 'Making your portrait is shorter now, in four tabs. Scroll down and the little you hops out to watch, pulling a face at each change.' },
     ],
   },

@@ -1,4 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { mentionLine } from '../../lib/mentions';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
@@ -6,6 +7,7 @@ import { PageFooter, PageHeader, usePageContentStyle, type BarAction } from '../
 import { BuddySays } from '../../components/scrapbook/Buddy';
 import { DropIn } from '../../components/scrapbook/DropIn';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
+import { SameDayPages } from '../../components/scrapbook/SameDayPages';
 import { MemoryCard } from '../../components/scrapbook/MemoryCard';
 import { WritableText } from '../../components/scrapbook/WritableText';
 import { Texture } from '../../components/scrapbook/Texture';
@@ -166,7 +168,7 @@ export default function MemoryScreen() {
         {/* The date is the title (it always fits one line); how long ago it was goes under it. */}
         <PageHeader
           title={entry ? formatMonthDay(entry.localDate) : 'A memory'}
-          subtitle={entry ? `${kicker} · ${parseLocalDate(entry.localDate).year}` : undefined}
+          subtitle={entry ? `${kicker} · ${parseLocalDate(entry.localDate).year}${entry.mentions?.length ? ` · ${mentionLine(entry.mentions)}` : ''}` : undefined}
           accent={palette.secondary}
           buddyAccent={palette.primary}
           buddy={false}
@@ -217,6 +219,7 @@ export default function MemoryScreen() {
               ) : null}
               <Text style={[typography.caption, { color: colors.onDeskMuted, fontSize: 14, alignSelf: 'stretch', textAlign: 'center' }]}>sealed on {savedOn} </Text>
             </View>
+            {arrived && !writing && !labeling ? <SameDayPages date={entry.localDate} /> : null}
             <PageFooter label={`a page from ${parseLocalDate(entry.localDate).year}`} />
           </>
         ) : null}

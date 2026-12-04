@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { mixHex, useTheme, withAlpha } from '../theme';
 import { Texture } from './scrapbook/Texture';
-import { PaperTabs, Stitches, WashIn } from './PaperTabs';
+import { PaperTabs, Stitches, WashIn, useBarPaper } from './PaperTabs';
 import { Raster } from './scrapbook/Raster';
 import type { IconName } from './Buttons';
 import { PressableScale } from './PressableScale';
@@ -265,25 +265,140 @@ interface PanelProps {
   accent2?: string;
   paper?: string;
   sticker?: boolean;
+  /** Makes it a `DeskCard` (Home and friends only). */
+  desk?: boolean;
+  /** Made like the bottom bar (Home's tiles, Chat). */
+  bar?: boolean;
+  /** One sheet, without the page peeking out behind it. */
+  single?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
-/** A stack of diary pages, with a red margin, fibres and a soft paper edge. */
-export function Panel({ children, paper, style }: PanelProps) {
+/**
+ * A card: a stack of diary pages, with a red margin, fibres and a soft paper edge. With `desk`, it is a `DeskCard`
+ * instead (the page's own colour, lifted): that look is for Home and your friends; settings stay on paper.
+ */
+export function Panel({ children, paper, desk, bar, single, style }: PanelProps) {
   const theme = useTheme();
   const { colors, spacing } = theme;
+  if (bar) {
+    return <BarCard style={[{ paddingHorizontal: spacing.gutter, paddingTop: spacing.lg, paddingBottom: spacing.md }, style]}>{children}</BarCard>;
+  }
+  if (desk) {
+    return <DeskCard style={[{ paddingHorizontal: spacing.gutter, paddingTop: spacing.lg, paddingBottom: spacing.md }, style]}>{children}</DeskCard>;
+  }
   const shape = { borderTopLeftRadius: 2, borderBottomLeftRadius: 2, borderTopRightRadius: 7, borderBottomRightRadius: 7 };
   return (
     <Raster>
       <View>
-        <View style={[StyleSheet.absoluteFill, shape, { backgroundColor: mixHex(colors.paper, '#000000', 0.14), transform: [{ translateX: 3 }, { translateY: 3 }], opacity: 0.75 }]} />
+        {single ? null : <View style={[StyleSheet.absoluteFill, shape, { backgroundColor: mixHex(colors.paper, '#000000', 0.14), transform: [{ translateX: 3 }, { translateY: 3 }], opacity: 0.75 }]} />}
         <View style={[shape, { backgroundColor: paper ?? colors.panel, paddingLeft: spacing.gutter + spacing.sm, paddingRight: spacing.gutter, paddingTop: spacing.lg, paddingBottom: spacing.md, boxShadow: theme.shadow(undefined, 1) }, style]}>
           <Texture kind="paper" radius={7} opacity={0.35} />
-          <View pointerEvents="none" style={{ position: 'absolute', left: 14, top: 0, bottom: 0, width: 1, backgroundColor: colors.marginLine }} />
           {children}
         </View>
       </View>
     </Raster>
+  );
+}
+
+/**
+ * A card bound in leather like the diaries and the cupboard: a partner colour for the chosen paper (`theme.card`:
+ * cognac on navy, oxblood on ivory…), the leather grain, a gold line tooled just inside the edge, light catching its
+ * top edge and a soft deep shadow under it. Text on it uses `theme.card.ink` / `inkMuted` / `gilt`. Still, so it's a
+ * texture. For Home and Chat; settings stay on paper.
+ */
+export function DeskCard({ children, style, raster = true, radius = 18 }: { children: ReactNode; style?: StyleProp<ViewStyle>; raster?: boolean; radius?: number }) {
+  const theme = useTheme();
+  const { card } = theme;
+  return (
+    <Raster enabled={raster}>
+      <View style={[{
+        borderRadius: radius, backgroundColor: card.face, overflow: 'hidden',
+        borderWidth: 1, borderColor: withAlpha('#000000', 0.45),
+        boxShadow: `${theme.shadow(undefined, 1.4)}, inset 0px 1px 0px ${withAlpha('#FFFFFF', 0.14)}, inset 0px -3px 8px ${withAlpha('#000000', 0.3)}`,
+      }, style]}>
+        <Texture kind="leather" radius={radius} opacity={0.5} />
+        {/* Light falling from the top left across the leather. */}
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(160deg, ${withAlpha('#FFFFFF', 0.1)} 0%, ${withAlpha('#FFFFFF', 0)} 45%, ${withAlpha('#000000', 0.18)} 100%)` }]} />
+        {/* The tooled gold line, like the border pressed into the diaries' covers. */}
+        <View pointerEvents="none" style={{ position: 'absolute', left: 5, right: 5, top: 5, bottom: 5, borderRadius: radius - 5, borderWidth: 1, borderColor: withAlpha(card.gilt, 0.55) }} />
+        {children}
+      </View>
+    </Raster>
+  );
+}
+
+/**
+ * Made like the bottom bar (the user's pick for Home's tiles, Chat, Charms and the round search / Add friend buttons):
+ * the bar's own paper (`useBarPaper()`: a brighter sheet of the paper by day, the lamp-lit deep shade by night), its
+ * grain, the fine gilt rule just inside the edge and the bar's shadow. Text uses `useInkCard()`'s `ink` / `muted` /
+ * `accent` (the bar's ink); small icons sit on a `BarBadge`. Still, so it's a texture.
+ */
+export function useInkCard(): { bg: string; ink: string; muted: string; accent: string; texture: number } {
+  const bar = useBarPaper();
+  return { bg: bar.bg, ink: bar.ink, muted: bar.muted, accent: bar.ink, texture: bar.texture };
+}
+
+/** How much lighter than the bar a card is by lamplight, so it stands off the dark page. */
+const CARD_LIFT_NIGHT = 0.07;
+
+export function BarCard({ children, style, raster = true, radius = 18 }: { children: ReactNode; style?: StyleProp<ViewStyle>; raster?: boolean; radius?: number }) {
+  const theme = useTheme();
+  const card = useInkCard();
+  return (
+    <Raster enabled={raster}>
+      <View style={[{
+        // Lifted off the page so each card reads on its own: a touch lighter than the bar by lamplight, a soft glow of
+        // the gilt behind it, a lit top edge, and a fine rim.
+        borderRadius: radius, backgroundColor: theme.dark ? mixHex(card.bg, '#FFFFFF', CARD_LIFT_NIGHT) : card.bg, overflow: 'hidden',
+        borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(theme.colors.gilt, theme.dark ? 0.35 : 0.3),
+        boxShadow: `${theme.shadow(undefined, theme.dark ? 1.4 : 1.8)}, 0px 0px 18px ${withAlpha(theme.colors.gilt, theme.dark ? 0.22 : 0.16)}, inset 0px 1px 0px ${withAlpha('#FFFFFF', theme.dark ? 0.12 : 0.7)}`,
+      }, style]}>
+        <Texture kind="paper" opacity={card.texture} radius={radius} />
+        <Stitches radius={radius} />
+        {children}
+      </View>
+    </Raster>
+  );
+}
+
+/** A round button made like the bar's Write button: the bar's paper and grain, the gilt rule, a soft shadow. */
+export function BarButton({ size, children }: { size: number; children?: ReactNode }) {
+  const theme = useTheme();
+  const card = useInkCard();
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: card.bg, alignItems: 'center', justifyContent: 'center', boxShadow: theme.shadow(undefined, 1.6) }}>
+      <Texture kind="paper" opacity={card.texture} radius={size / 2} />
+      <Stitches radius={size / 2} />
+      {children}
+    </View>
+  );
+}
+
+/** An icon disc on a bar card: the bar's soft gilt wash with a fine gilt ring. */
+export function BarBadge({ children, size, style }: { children?: ReactNode; size: number; style?: StyleProp<ViewStyle> }) {
+  const { colors } = useTheme();
+  return (
+    <View style={[{
+      width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: withAlpha(colors.gilt, 0.14), borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(colors.gilt, 0.6),
+    }, style]}>
+      {children}
+    </View>
+  );
+}
+
+/** Something small on a desk card (an icon disc, a marker): a disc pressed into the leather with a fine gold ring. */
+export function DeskBadge({ children, size, fill, style }: { children?: ReactNode; size: number; fill?: string; style?: StyleProp<ViewStyle> }) {
+  const { card } = useTheme();
+  return (
+    <View style={[{
+      width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: fill ?? mixHex(card.face, '#000000', 0.25), borderWidth: 1, borderColor: withAlpha(card.gilt, 0.75),
+      boxShadow: `inset 0px 1px 3px ${withAlpha('#000000', 0.5)}, 0px 1px 0px ${withAlpha('#FFFFFF', 0.12)}`,
+    }, style]}>
+      {children}
+    </View>
   );
 }
 

@@ -1,3 +1,4 @@
+import type { Mention } from '../lib/mentions';
 import type { LocalDate } from '../lib/dates';
 
 export interface Entry {
@@ -31,6 +32,8 @@ export interface Entry {
   /** What you wrote back to your past self when this memory came back (sepia, under the original), and when. */
   /** Optional handwritten cassette label; older entries have none. */
   voiceTitle?: string | null;
+  /** Friends mentioned on this page ("with Anitha"). */
+  mentions?: Mention[];
   reply: string | null;
   repliedAt: string | null;
 }
@@ -65,6 +68,8 @@ export interface SaveEntryInput {
   voice?: VoiceChange;
   /** Fields left out keep their current value. */
   style?: Partial<EntryStyle>;
+  /** Friends mentioned on the page; left out = keep the current ones. */
+  mentions?: Mention[];
 }
 
 export interface BackupInfo {

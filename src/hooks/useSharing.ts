@@ -25,6 +25,7 @@ function useShared<T>(read: () => Promise<T>, initial: T): T {
 }
 const EMPTY: never[] = [];
 export const usePeople = (): Person[] => useShared(() => sharingRepository.people(), EMPTY);
+export const useAllGivenPages = (): GivenPage[] => useShared(() => sharingRepository.given(), EMPTY);
 export const useReceivedLetters = (): ReceivedLetter[] => useShared(() => sharingRepository.letters(), EMPTY);
 export const useOutbox = (): OutboxItem[] => useShared(() => sharingRepository.outbox(), EMPTY);
 /** Every reaction (yours and your people's), latest per person and thing. */
@@ -37,7 +38,7 @@ export function useMessages(personId: string): ChatRow[] {
   const [value, setValue] = useState<ChatRow[]>(EMPTY);
   useEffect(() => {
     let live = true;
-    const load = () => void sharingRepository.messages(personId).then((v) => live && setValue(v.filter((m) => m.kind === 'text' || m.kind === 'voice')), () => undefined);
+    const load = () => void sharingRepository.messages(personId).then((v) => live && setValue(v.filter((m) => m.kind === 'text' || m.kind === 'voice' || m.kind === 'song')), () => undefined);
     load();
     const unsubscribe = sharingRepository.subscribe(load);
     return () => {

@@ -11,8 +11,10 @@ import { PaperBackground } from '../components/scrapbook/PaperBackground';
 import { cycleAppIcon } from '../device/appIcon';
 import { clearSampleEntries, seedSampleEntries } from '../dev/seed';
 import { useToday } from '../hooks/useData';
-import { parseLocalDate } from '../lib/dates';
+import { parseLocalDate, toLocalDate } from '../lib/dates';
+import { revealKeepsake } from '../components/KeepsakeReveal';
 import { SHOW_DEV_TOOLS } from '../lib/flags';
+import { settingsRepository } from '../data';
 import { sendTestNotification } from '../notifications/scheduler';
 import { useTheme, type YearPalette } from '../theme';
 
@@ -63,6 +65,8 @@ function DeveloperCard({ palette }: { palette: YearPalette }) {
       <CardTitle icon="construct-outline" title="Developer" />
       <ActionRow label="Seed sample memories" onPress={async () => statusPill.show(`Added ${await seedSampleEntries()} sample memories`)} />
       <ActionRow divider label="Clear sample memories" onPress={async () => statusPill.show(`Removed ${await clearSampleEntries()} sample memories`)} />
+      <ActionRow divider label="Show What's new on next start" onPress={async () => { await settingsRepository.setWhatsNewSeen('0.0.0'); statusPill.show("What's new shows the next time LookBack starts"); }} />
+      <ActionRow divider label="Show the charm pop-up" onPress={() => revealKeepsake(toLocalDate(new Date()))} />
       <ActionRow divider label="Next icon mood" onPress={async () => statusPill.show(`Icon: ${await cycleAppIcon()} (see your app drawer)`)} />
       <ActionRow
         divider

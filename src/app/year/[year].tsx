@@ -18,15 +18,20 @@ import { Raster } from '../../components/scrapbook/Raster';
 import { ScrapObject } from '../../components/scrapbook/ScrapObject';
 import { resolvePhotoUri, type Entry } from '../../data';
 import { DiaryDock } from '../../components/DiaryDock';
+import { PAPER_TABS_H } from '../../components/PaperTabs';
+import { PageSearch, useSearchPillSpace } from '../../components/PageSearch';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MemoryLine, MemoryPeg } from '../../components/scrapbook/MemoryLine';
 import { Polaroid } from '../../components/scrapbook/Polaroid';
-import { formatMonthDay } from '../../lib/dates';
+import { formatMonthDay, parseLocalDate } from '../../lib/dates';
 import { PressableScale } from '../../components/PressableScale';
-import { useYearEntries } from '../../hooks/useData';
+import { useToday, useYearEntries } from '../../hooks/useData';
 import { useAfterTransition } from '../../hooks/useAfterTransition';
 import { useBookFlight } from '../../components/BookFlight';
 import { tapHaptic } from '../../lib/haptics';
 import { hashString, lookForEntry } from '../../lib/seeded';
+import { keepsake, keepsakeLine, type Keepsake as KeepsakeData } from '../../lib/keepsake';
+import { CharmDiary, charmDiaryWidth } from '../../components/Keepsake';
 import { groupByMonth, monthName, scatterLayout, tidyLayout, type Slot } from '../../lib/yearSpread';
 import { useTheme, type YearPalette } from '../../theme';
 
@@ -71,6 +76,8 @@ const EMPTY_ENTRIES: Entry[] = [];
 export default function YearScreen() {
   const { year: yearParam } = useLocalSearchParams<{ year: string }>();
   const year = Number(yearParam);
+  const today = useToday();
+  const currentYear = parseLocalDate(today).year;
   const theme = useTheme();
   const { spacing, scrap, typography, motion } = theme;
   const palette = theme.year(year);
@@ -97,7 +104,8 @@ export default function YearScreen() {
   const gap = 18;
   const itemW = (contentW - gap * (scrap.tidyColumns - 1)) / scrap.tidyColumns;
   const cellH = itemW * CELL_RATIO;
-  const headerH = (typography.month.lineHeight ?? 0) + spacing.sm + 12;
+  // Room for the month's keepsake beside its name.
+  const headerH = Math.max(typography.month.lineHeight ?? 0, KEEPSAKE_H) + spacing.sm + 12;
 
   const { groups, items, scatterH, tidyH, headers, rowTops } = useMemo(() => {
     const months = groupByMonth(entries);
@@ -134,6 +142,12 @@ export default function YearScreen() {
       rowTops: tidied.rowTops,
     };
   }, [entries, itemW, cellH, contentW, gap, headerH, scrap, spacing.md]);
+
+  // Each month's keepsake, as far as it got (this month's still building).
+  const keepsakes = useMemo(() => {
+    const dates = entries.map((e) => e.localDate);
+    return groups.map((g) => keepsake(dates, year, g.month, today));
+  }, [entries, groups, year, today]);
 
   const visibleItems = useMemo(() => {
     const top = windowTop - pileTop - screenH * WINDOW_SCREENS;
@@ -199,6 +213,8 @@ export default function YearScreen() {
     setTidy((t) => !t);
   };
   const pageContent = usePageContentStyle({ gap: false, thumbBar: true });
+  const insets = useSafeAreaInsets();
+  const pillSpace = useSearchPillSpace();
 
   return (
     <View style={{ flex: 1 }} onLayout={() => setDrawn(true)}>
@@ -235,7 +251,8 @@ export default function YearScreen() {
               <MonthHeader
                 key={group.month}
                 month={group.month}
-                count={group.entries.length}
+                keepsake={keepsakes[i]}
+                active={tidy}
                 top={headers[i] ?? 0}
                 progress={progress}
                 palette={palette}
@@ -252,17 +269,23 @@ export default function YearScreen() {
           </LiteShadows>
         )}
         {entries.length > 0 ? <PageFooter label={`${year} · ${entries.length} ${entries.length === 1 ? 'page' : 'pages'}`} /> : null}
+        {/* Room for the search pill above the dock. */}
+        {entries.length > 0 ? <View style={{ height: pillSpace }} /> : null}
       </ScrollView>
       {/* Back, at the foot where a thumb reaches it (Tidy up / Scatter is in the bar). */}
       {/* Inside a diary the page's own buttons replace the main bar: Back, and Tidy up / Scatter. */}
       <DiaryDock
         actions={[
           { key: 'back', icon: 'chevron-back', label: 'Back', onPress: () => router.back() },
+          { key: 'calendar', icon: 'calendar-outline', label: 'Days', accessibilityLabel: 'Calendar', onPress: () => router.push({ pathname: '/calendar/[year]', params: { year } }) },
+          ...(entries.length > 0 && year < currentYear ? [{ key: 'review', icon: 'book-outline' as const, label: 'Review', onPress: () => router.push(`/review/${year}`) }] : []),
           ...(entries.length > 1
             ? [{ key: 'tidy', icon: tidy ? ('shuffle' as const) : ('albums-outline' as const), label: tidy ? 'Scatter' : 'Tidy up', tint: theme.colors.giltBright, active: tidy, onPress: toggle }]
             : []),
         ]}
       />
+      {/* Search this year, right here over the diary: the pill sits just above the dock. */}
+      {entries.length > 0 ? <PageSearch year={year} bottom={PAPER_TABS_H + insets.bottom + spacing.md} /> : null}
     </View>
   );
 }
@@ -337,34 +360,48 @@ const SpreadItem = memo(function SpreadItem({ entry, z, from, to, width, height,
 
 interface MonthHeaderProps {
   month: number;
-  count: number;
+  keepsake: KeepsakeData | undefined;
   top: number;
   progress: SharedValue<number>;
   palette: YearPalette;
+  /** Tidied (the heading shows): its charm diary opens Charms. */
+  active: boolean;
 }
 
-/** Month heading for the tidy view: the month in gilt italic over a tooled gold rule, and its count. Fades in as things settle. */
-function MonthHeader({ month, count, top, progress }: MonthHeaderProps) {
+/**
+ * Month heading for the tidy view: the month in gilt italic over a tooled gold rule, and beside it the keepsake that
+ * month built (its charm bracelet, as far as it got). Fades in as things settle.
+ */
+function MonthHeader({ month, keepsake: k, top, progress, active }: MonthHeaderProps) {
   const { colors, typography, spacing } = useTheme();
   const style = useAnimatedStyle(() => ({
     opacity: progress.get(),
     transform: [{ translateY: (1 - progress.get()) * -spacing.md }],
   }));
   return (
-    <Animated.View pointerEvents="none" style={[styles.month, { top, gap: spacing.xs }, style]}>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>
-        <Text numberOfLines={1} textBreakStrategy="simple" style={[typography.month, { color: colors.giltBright }]}>
+    // Only the charm diary takes a tap, and only while the heading shows (tidied); the rest lets touches through.
+    <Animated.View pointerEvents={active ? 'box-none' : 'none'} style={[styles.month, { top, gap: spacing.xs }, style]}>
+      <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, minHeight: KEEPSAKE_H }}>
+        <Text pointerEvents="none" numberOfLines={1} textBreakStrategy="simple" style={[typography.month, { color: colors.giltBright, flex: 1 }]}>
           {monthName(month)}
           {HAND_TAIL}
         </Text>
-        <Text numberOfLines={1} style={[typography.caption, { color: colors.onDeskMuted, flex: 1, textAlign: 'right' }]}>
-          {count} {count === 1 ? 'page' : 'pages'}
-        </Text>
+        {k ? (
+          <PressableScale onPress={() => router.push('/keepsakes')} hitSlop={10} accessibilityRole="button"
+            accessibilityLabel={`${monthName(month)}'s charms: ${keepsakeLine(k)}. See all your charms`}>
+            <Raster>
+              <CharmDiary keepsake={k} width={charmDiaryWidth(KEEPSAKE_H)} mini />
+            </Raster>
+          </PressableScale>
+        ) : null}
       </View>
-      <GiltRule />
+      <View pointerEvents="none"><GiltRule /></View>
     </Animated.View>
   );
 }
+
+/** How tall a month's keepsake stands beside its name. */
+const KEEPSAKE_H = 52;
 
 const styles = StyleSheet.create({
   item: { position: 'absolute', left: 0, top: 0 },

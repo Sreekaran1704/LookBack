@@ -1,120 +1,45 @@
 import { router } from 'expo-router';
-import { memo, useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { Text, TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { ActionRow, CardTitle, CheckRow, Help, Row } from '../../components/CardParts';
-import { ConfirmSheet } from '../../components/ConfirmSheet';
-import { HardwareButton } from '../../components/Hardware';
+import { ListGroup, ListRow, Toggle } from '../../components/ListParts';
 import { useNavScroll } from '../../components/NavBar';
-import { PressableScale } from '../../components/PressableScale';
 import { PersonSeal } from '../../components/PersonSeal';
-import { PageFooter, PageHeader, Panel, usePageContentStyle } from '../../components/Screen';
-import { LookCard, ReminderCard } from '../../components/SettingsCards';
-import { useStatusPill } from '../../components/StatusPill';
+import { useWornCharms } from '../../components/Keepsake';
+import { PressableScale } from '../../components/PressableScale';
+import { HAND_TAIL, PageFooter, usePageContentStyle } from '../../components/Screen';
+import { ReminderGroup } from '../../components/SettingsCards';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { accountRepository, backupRepository, settingsRepository, type AccountStatus, type BackupStatus } from '../../data';
-import { useProfile, useToday } from '../../hooks/useData';
-import { useOutbox, usePeople, useReceivedLetters } from '../../hooks/useSharing';
-import { formatDisplayDate, parseLocalDate, toLocalDate } from '../../lib/dates';
-import { useTheme, type YearPalette } from '../../theme';
+import { tellFriendsAboutMe } from '../../data/social/postman';
+import { useCapsules } from '../../hooks/useCapsules';
+import { useAllEntries, useProfile, useToday } from '../../hooks/useData';
+import { usePeople, useReceivedLetters } from '../../hooks/useSharing';
+import { formatDisplayDate, formatMonthDay, toLocalDate } from '../../lib/dates';
+import { paperByName } from '../../theme/papers';
+import { useLook, useTheme } from '../../theme';
 
 /**
- * You: your name, the look and reminders, the way into Settings, your Google account (one connection: your Drive
- * backup, and who you are when people give you pages), and the people and pages passed between you.
+ * You: who you are at the top (your portrait, your name, how long you've kept the diary), then short grouped lists like
+ * a phone's settings: your diary (its look, letters to your future self), reminders, your account and friends, and
+ * Settings. Anything with more to it opens its own page.
  */
 function YouScreen() {
-  const theme = useTheme();
   const pageContent = usePageContentStyle();
   const onScroll = useNavScroll();
-  const palette = theme.year(parseLocalDate(useToday()).year);
+  const today = useToday();
   const { data: profile } = useProfile();
+  const { data: entries = [] } = useAllEntries();
+  const { look } = useLook();
+  const theme = useTheme();
   const name = profile?.name ?? '';
-  return (
-    <View style={{ flex: 1 }}>
-      <PaperBackground variant="dots" desk />
-      <Animated.ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={pageContent} onScroll={onScroll} scrollEventThrottle={16}>
-        <PageHeader title="You" subtitle={name ? `${name}'s diary` : 'whose diary is this?'} accent={palette.primary} />
-        <NameCard palette={palette} name={name} portrait={profile?.portrait ?? null} />
-        <LookCard palette={palette} />
-        <ReminderCard palette={palette} />
-        <Panel seed="settings" accent={palette.primary} accent2={palette.secondary}>
-          <CardTitle icon="settings-outline" title="Settings" />
-          <Help>About the diary, and reading the first page again.</Help>
-          <ActionRow label="Open settings" divider onPress={() => router.push('/settings')} />
-        </Panel>
-        <AccountCard palette={palette} />
-        <PeopleCard palette={palette} />
-        <PageFooter label="you · your account" />
-      </Animated.ScrollView>
-    </View>
-  );
-}
-
-function NameCard({ palette, name, portrait }: { palette: YearPalette; name: string; portrait: string | null }) {
-  const { colors, spacing, typography } = useTheme();
-  // Plain text until tapped: a text box on a bar page gets focus whenever the page appears (a stall, and sometimes the
-  // keyboard popping up by itself).
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(name);
-  const save = () => {
-    const next = draft.trim();
-    setEditing(false);
-    if (next !== name) settingsRepository.setProfile({ name: next }).catch(() => undefined);
-  };
-  return (
-    <Panel seed="you" accent={palette.primary} accent2={palette.secondary}>
-      <CardTitle icon="happy-outline" title="You" />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.lg, paddingVertical: spacing.sm }}>
-        <PressableScale onPress={() => router.push('/portrait')} accessibilityRole="button" accessibilityLabel="Your portrait. Tap to change it">
-          <PersonSeal name={name} portrait={portrait} size={96} />
-        </PressableScale>
-        <View style={{ flex: 1 }}>
-          <Text style={[typography.caption, { color: colors.inkMuted }]}>{portrait ? 'Your portrait, on the pages you give.' : 'Make a portrait of yourself for the pages you give.'}</Text>
-        </View>
-      </View>
-      <ActionRow label={portrait ? 'Change your portrait' : 'Make your portrait'} divider onPress={() => router.push('/portrait')} />
-      <Row label="Name" divider>
-        {editing ? (
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            onBlur={save}
-            onSubmitEditing={save}
-            autoFocus
-            placeholder="your name"
-            placeholderTextColor={colors.inkMuted}
-            returnKeyType="done"
-            maxLength={24}
-            style={[typography.hand, { color: colors.ink, minWidth: 110, textAlign: 'right', paddingVertical: spacing.xs }]}
-            accessibilityLabel="Your name"
-          />
-        ) : (
-          <PressableScale
-            onPress={() => {
-              setDraft(name);
-              setEditing(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={name ? `Your name, ${name}. Tap to change` : 'Add your name'}
-          >
-            <Text style={[typography.hand, { color: name ? colors.ink : colors.inkMuted, minWidth: 110, textAlign: 'right', paddingVertical: spacing.xs }]}>{name || 'add ✎'}</Text>
-          </PressableScale>
-        )}
-      </Row>
-      <Help>People you give a page to see it from this name.</Help>
-    </Panel>
-  );
-}
-
-/** Your Google account: connect once for the Drive backup and for being findable; back up now; disconnect. */
-function AccountCard({ palette }: { palette: YearPalette }) {
-  const { colors, spacing, typography, sizes } = useTheme();
-  const statusPill = useStatusPill();
+  const people = usePeople();
+  const letters = useReceivedLetters();
+  const sealed = useCapsules().filter((c) => c.opensOn > today).length;
+  const friends = people.filter((p) => p.friends).length;
   const [account, setAccount] = useState<AccountStatus | null>(null);
   const [backup, setBackup] = useState<BackupStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [askDisconnect, setAskDisconnect] = useState(false);
-  const [askDelete, setAskDelete] = useState(false);
+  const [autoAccept, setAutoAccept] = useState(true);
   useEffect(() => {
     const load = () => {
       accountRepository.getStatus().then(setAccount, () => undefined);
@@ -123,135 +48,112 @@ function AccountCard({ palette }: { palette: YearPalette }) {
     load();
     return accountRepository.subscribe(load);
   }, []);
-  async function run(task: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await task();
-    } catch (error) {
-      Alert.alert("That didn't finish", error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-  const backUp = () =>
-    run(async () => {
-      const result = await backupRepository.syncNow();
-      statusPill.show(result.restored > 0 ? `Brought back ${result.restored}, ${result.total} safe in Drive` : `${result.total} memories safe in Drive`);
-    });
-  const connect = () =>
-    run(async () => {
-      if (!(await accountRepository.connect())) return;
-      const result = await backupRepository.syncNow();
-      statusPill.show(`Connected · ${result.total} memories safe in Drive`);
-    });
-  const last = backup?.lastBackupAt ? formatDisplayDate(toLocalDate(new Date(backup.lastBackupAt))) : 'not yet';
-  return (
-    <Panel seed="account" accent={palette.secondary} accent2={palette.primary}>
-      <CardTitle icon="logo-google" title="Google account" />
-      {!account ? null : account.email ? (
-        <>
-          {/* The address goes under its label: beside it, a long one squeezed the label onto two lines. */}
-          <View style={{ minHeight: sizes.rowHeight, justifyContent: 'center' }}>
-            <Text style={[typography.print, { color: colors.ink }]}>Connected</Text>
-            <Text numberOfLines={1} style={[typography.handSmall, { color: colors.inkMuted }]}>
-              {account.email}
-            </Text>
-          </View>
-          <Row label="Last backup" divider>
-            <Text style={[typography.printItalic, { color: colors.ink }]}>{busy ? 'working…' : last}</Text>
-          </Row>
-          <Row label="People can give you pages" divider>
-            <Text style={[typography.printItalic, { color: colors.ink }]}>{account.findable ? 'yes' : 'reconnect'}</Text>
-          </Row>
-          <View style={[styles.row, { gap: spacing.sm, paddingTop: spacing.md }]}>
-            <HardwareButton label={busy ? 'Saving…' : 'Back up'} icon="cloud-upload-outline" tone="primary" grow onPress={backUp} disabled={busy} />
-            <HardwareButton label="Disconnect" icon="unlink-outline" tone="danger" grow onPress={() => setAskDisconnect(true)} disabled={busy} />
-          </View>
-          {account.findable ? null : (
-            <>
-              <View style={{ height: spacing.sm }} />
-              <HardwareButton label={busy ? 'Connecting…' : 'Connect again'} icon="logo-google" tone="primary" onPress={connect} disabled={busy} />
-            </>
-          )}
-          <Help>{`Your diary is backed up to a "${backup?.folder ?? 'LookBack'}" folder in your Drive once a day. Pages you give go straight from your phone to theirs, or wait sealed so only their phone can open them.`}</Help>
-          <View style={{ height: spacing.sm }} />
-          <HardwareButton label="Delete sharing account" icon="trash-outline" tone="danger" onPress={() => setAskDelete(true)} disabled={busy} />
-        </>
-      ) : account.available ? (
-        <>
-          <Help>{`One connection for two things: a private copy of your diary in your own Drive (a "${backup?.folder ?? 'LookBack'}" folder only you can see), and letting the people you trust give you pages.`}</Help>
-          <HardwareButton label={busy ? 'Connecting…' : 'Connect Google'} icon="logo-google" tone="primary" onPress={connect} disabled={busy} />
-          <View style={{ height: spacing.sm }} />
-        </>
-      ) : (
-        <Help>Google isn&apos;t switched on in this build yet.</Help>
-      )}
-      <ConfirmSheet
-        visible={askDisconnect}
-        title="Disconnect Google?"
-        message="Backups stop and people can't give you pages. Your diary, your Drive folder and the pages you were given all stay."
-        confirmLabel="Disconnect"
-        confirmIcon="unlink-outline"
-        onCancel={() => setAskDisconnect(false)}
-        onConfirm={() => {
-          setAskDisconnect(false);
-          void run(() => accountRepository.disconnect());
-        }}
-      />
-      <ConfirmSheet
-        visible={askDelete}
-        title="Delete your sharing account?"
-        message="LookBack's server forgets you: your sign-in, your name and where to reach your phone. Your diary, your Drive folder and the pages you were given all stay. People will need to add you again."
-        confirmLabel="Delete"
-        confirmIcon="trash-outline"
-        onCancel={() => setAskDelete(false)}
-        onConfirm={() => {
-          setAskDelete(false);
-          void run(() => accountRepository.deleteAccount());
-        }}
-      />
-    </Panel>
-  );
-}
-
-/** The people you give pages to, and the pages given to you: a doorway to Shared. */
-function PeopleCard({ palette }: { palette: YearPalette }) {
-  const { colors, typography } = useTheme();
-  const people = usePeople();
-  const letters = useReceivedLetters();
-  const outbox = useOutbox();
-  const unread = letters.filter((l) => !l.openedAt).length;
-  const [autoAccept, setAutoAccept] = useState(true);
   useEffect(() => {
     const load = () => void settingsRepository.getAutoAccept().then(setAutoAccept, () => undefined);
     load();
     return settingsRepository.subscribe(load);
   }, []);
+
+  const first = useMemo(() => entries.reduce<string | null>((min, e) => (!min || e.localDate < min ? e.localDate : min), null), [entries]);
+  const facts = [
+    first ? `since ${formatDisplayDate(first)}` : null,
+    `${entries.length} ${entries.length === 1 ? 'page' : 'pages'}`,
+    `${friends} ${friends === 1 ? 'friend' : 'friends'}`,
+  ].filter(Boolean).join(' · ');
+  const lookValue = `${paperByName(look.paper).label} · ${look.tone === 'dark' ? 'Night' : 'Day'} · ${theme.cassette.name}`;
+  const accountValue = !account ? '' : account.email
+    ? (backup?.lastBackupAt ? `Backed up ${formatMonthDay(toLocalDate(new Date(backup.lastBackupAt)))}` : 'Connected')
+    : account.available ? 'Not connected' : 'Not in this build';
+  const unread = letters.filter((l) => !l.openedAt).length;
+  const charms = useWornCharms(entries, today);
+
   return (
-    <Panel seed="people" accent={palette.primary} accent2={palette.secondary}>
-      <CardTitle icon="mail-outline" title="Shared" />
-      <Row label="Your people">
-        <Text style={[typography.printItalic, { color: colors.ink }]}>{people.length}</Text>
-      </Row>
-      <Row label="Pages given to you" divider>
-        <Text style={[typography.printItalic, { color: colors.ink }]}>{unread ? `${letters.length} · ${unread} new` : letters.length}</Text>
-      </Row>
-      {outbox.length ? (
-        <Row label="Waiting to go" divider>
-          <Text style={[typography.printItalic, { color: colors.ink }]}>{outbox.length}</Text>
-        </Row>
-      ) : null}
-      <CheckRow label="Pages from my people arrive by themselves" checked={autoAccept} onPress={() => void settingsRepository.setAutoAccept(!autoAccept)} />
-      <Help>Only from people you added. Anyone else still asks first.</Help>
-      <ActionRow label="Open Shared" divider onPress={() => router.navigate('/shared')} />
-    </Panel>
+    <View style={{ flex: 1 }}>
+      <PaperBackground variant="dots" desk />
+      <Animated.ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={pageContent} onScroll={onScroll} scrollEventThrottle={16}>
+        <Profile name={name} portrait={profile?.portrait ?? null} facts={facts} charms={charms} />
+
+        <ListGroup title="Your diary">
+          <ListRow icon="color-palette-outline" label="Look" sub={lookValue} onPress={() => router.push('/look')} />
+          <ListRow icon="mail-outline" label="Letters to future you" sub={sealed ? `${sealed} sealed, waiting for their day` : 'Seal one for a day to come'} onPress={() => router.push('/future')} />
+        </ListGroup>
+
+        <ReminderGroup />
+
+        <ListGroup title="Account" note="Anyone you haven’t added still asks before a page comes in.">
+          <ListRow icon="logo-google" label="Google & backup" sub={accountValue} onPress={() => router.push('/account')} />
+          <ListRow icon="people-outline" label="Friends" sub={`${friends} ${friends === 1 ? 'friend' : 'friends'}${unread ? ` · ${unread} new ${unread === 1 ? 'page' : 'pages'}` : ''}`} onPress={() => router.navigate('/shared')} />
+          <ListRow icon="download-outline" label="Accept pages" sub="From friends, without asking"
+            right={<Toggle value={autoAccept} onChange={(next) => void settingsRepository.setAutoAccept(next)} label="Pages from friends arrive by themselves" />} />
+        </ListGroup>
+
+        <ListGroup>
+          <ListRow icon="settings-outline" label="Settings" sub="About the diary" onPress={() => router.push('/settings')} />
+        </ListGroup>
+
+        <PageFooter label="you · your account" />
+      </Animated.ScrollView>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center' },
-});
+/**
+ * The top of You: your portrait big in the middle (tap to change it), your name under it in gilt (tap to change it),
+ * one line of how the diary is going, and Portrait / Name as rows like the rest of the page.
+ */
+function Profile({ name, portrait, facts, charms }: { name: string; portrait: string | null; facts: string; charms: readonly string[] }) {
+  const { colors, spacing, typography } = useTheme();
+  // Plain text until tapped: a text box on a bar page gets focus whenever the page appears (a stall, and sometimes the
+  // keyboard popping up by itself).
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const save = () => {
+    const next = draft.trim();
+    setEditing(false);
+    if (next !== name) settingsRepository.setProfile({ name: next }).then(tellFriendsAboutMe, () => undefined);
+  };
+  const edit = () => {
+    setDraft(name);
+    setEditing(true);
+  };
+  return (
+    <View style={{ alignItems: 'center', gap: spacing.sm, paddingTop: spacing.md }}>
+      <PressableScale onPress={() => router.push('/portrait')} accessibilityRole="button" accessibilityLabel="Your portrait. Tap to change it">
+        <PersonSeal name={name || 'you'} portrait={portrait} size={128} charms={charms} />
+      </PressableScale>
+      {editing ? (
+        <TextInput
+          value={draft}
+          onChangeText={setDraft}
+          onBlur={save}
+          onSubmitEditing={save}
+          autoFocus
+          placeholder="your name"
+          placeholderTextColor={colors.onDeskMuted}
+          returnKeyType="done"
+          maxLength={24}
+          style={[typography.title, { color: colors.giltBright, alignSelf: 'stretch', textAlign: 'center', paddingVertical: 0 }]}
+          accessibilityLabel="Your name"
+        />
+      ) : (
+        <PressableScale onPress={edit} accessibilityRole="button" accessibilityLabel={name ? `Your name, ${name}. Tap to change` : 'Add your name'} style={{ alignSelf: 'stretch' }}>
+          <Text numberOfLines={1} style={[typography.title, { color: name ? colors.giltBright : colors.onDeskMuted, textAlign: 'center' }]}>
+            {name || 'Your name'}
+            {HAND_TAIL}
+          </Text>
+        </PressableScale>
+      )}
+      <Text style={[typography.caption, { color: colors.onDeskMuted, alignSelf: 'stretch', textAlign: 'center' }]}>{facts}</Text>
+      {/* Like every other setting on this page: rows in a paper card. */}
+      <View style={{ alignSelf: 'stretch', paddingTop: spacing.xs }}>
+        <ListGroup>
+          <ListRow icon="happy-outline" label="Portrait" sub="How your people see you" onPress={() => router.push('/portrait')} />
+          <ListRow icon="create-outline" label="Name" sub={name || 'Add your name'} onPress={edit} />
+        </ListGroup>
+      </View>
+    </View>
+  );
+}
 
 // Memoised, ignoring props, like the other bar pages: the page slider re-renders every page when the route changes.
 export default memo(YouScreen, () => true);

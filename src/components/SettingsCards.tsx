@@ -1,20 +1,19 @@
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Platform, Text, View } from 'react-native';
-import { DEFAULT_REMINDER, settingsRepository } from '../data';
+import { Alert, View } from 'react-native';
+import { capsulesRepository, DEFAULT_REMINDER, settingsRepository } from '../data';
 import { useReminderSettings } from '../hooks/useData';
-import { tapHaptic } from '../lib/haptics';
 import { REMINDER_WINDOW_DAYS } from '../notifications/planner';
 import { hasPermission, refreshReminders, requestPermission } from '../notifications/scheduler';
 import { useLook, useTheme, type PaperTone, type YearPalette } from '../theme';
-import { CardTitle, CheckRow, Help, Row } from './CardParts';
+import { CardTitle, Help } from './CardParts';
+import { ListGroup, ListRow, Toggle } from './ListParts';
 import { SlideSwitch } from './Hardware';
 import { usePageActive } from './PageActive';
 import { CassettePicker, PaperPicker } from './Pickers';
-import { PressableScale } from './PressableScale';
 import { Panel } from './Screen';
+import { TimeSheet } from './TimeSheet';
 
-/** The Look and Reminders cards, shown on the You page (and kept here so any page can show them). */
+/** The Look card (on its own page, from You) and the Reminders rows on You. */
 
 function formatTime(hour: number, minute: number): string {
   return new Date(2000, 0, 1, hour, minute).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -44,12 +43,15 @@ export function LookCard({ palette }: { palette: YearPalette }) {
   );
 }
 
-export function ReminderCard({ palette }: { palette: YearPalette }) {
-  const { colors, typography } = useTheme();
+/**
+ * Reminders as rows on You: a switch for the letters from your past self and, while it's on, the time they arrive (tap
+ * for the clock); under the card, when they come and how many are on their way.
+ */
+export function ReminderGroup() {
   const { data: reminder = DEFAULT_REMINDER } = useReminderSettings();
   const [permitted, setPermitted] = useState<boolean | null>(null);
   const [scheduled, setScheduled] = useState<number | null>(null);
-  const [showAndroidPicker, setShowAndroidPicker] = useState(false);
+  const [picking, setPicking] = useState(false);
 
   const recount = useCallback(() => {
     hasPermission().then(setPermitted);
@@ -62,11 +64,12 @@ export function ReminderCard({ palette }: { palette: YearPalette }) {
   useEffect(() => {
     if (!shown) return undefined;
     recount();
-    return settingsRepository.subscribe(recount);
+    const unsubscribeSettings = settingsRepository.subscribe(recount);
+    const unsubscribeCapsules = capsulesRepository.subscribe(recount);
+    return () => { unsubscribeSettings(); unsubscribeCapsules(); };
   }, [recount, shown]);
 
   async function toggle() {
-    tapHaptic();
     const enabled = !reminder.enabled;
     if (enabled && !(await requestPermission())) {
       setPermitted(false);
@@ -75,44 +78,22 @@ export function ReminderCard({ palette }: { palette: YearPalette }) {
     }
     await settingsRepository.setReminder({ enabled });
   }
-  const setTime = (date: Date) => settingsRepository.setReminder({ hour: date.getHours(), minute: date.getMinutes() });
   const time = formatTime(reminder.hour, reminder.minute);
-  const pickerValue = new Date(2000, 0, 1, reminder.hour, reminder.minute);
+  const note = reminder.enabled && permitted === false
+    ? 'Notifications are turned off for LookBack in your phone settings.'
+    : `Only on days when a page or a sealed letter comes back.${reminder.enabled && scheduled !== null ? ` ${scheduled} coming up in the next ${REMINDER_WINDOW_DAYS} days.` : ''}`;
 
   return (
-    <Panel seed="reminder" accent={palette.primary} accent2={palette.secondary}>
-      <CardTitle icon="notifications-outline" title="Reminders" />
-      <CheckRow label="Letters from past years" checked={reminder.enabled} onPress={toggle} />
-      {reminder.enabled ? (
-        <Row label="Arrive at" divider>
-          {Platform.OS === 'ios' ? (
-            <DateTimePicker value={pickerValue} mode="time" display="compact" onValueChange={(_, d) => setTime(d)} />
-          ) : (
-            <PressableScale onPress={() => setShowAndroidPicker(true)} accessibilityRole="button" accessibilityLabel={`Reminder time ${time}`}>
-              <Text style={[typography.handLarge, { color: colors.ink }]}>{time}</Text>
-            </PressableScale>
-          )}
-        </Row>
-      ) : null}
-      <Help>
-        {reminder.enabled && permitted === false
-          ? 'Notifications are turned off for LookBack in your phone settings.'
-          : `Only on days that have a memory from an earlier year.${
-              reminder.enabled && scheduled !== null ? ` ${scheduled} coming up in the next ${REMINDER_WINDOW_DAYS} days.` : ''
-            }`}
-      </Help>
-      {showAndroidPicker ? (
-        <DateTimePicker
-          value={pickerValue}
-          mode="time"
-          onValueChange={(_, date) => {
-            setShowAndroidPicker(false);
-            setTime(date);
-          }}
-          onDismiss={() => setShowAndroidPicker(false)}
-        />
-      ) : null}
-    </Panel>
+    <>
+      <ListGroup title="Reminders" note={note}>
+        <ListRow icon="notifications-outline" label="Remind me" sub="When a letter from your past self comes back" right={<Toggle value={reminder.enabled} onChange={() => void toggle()} label="Letters from your past self" />} />
+        {reminder.enabled ? <ListRow icon="time-outline" label="Arrive at" value={time} onPress={() => setPicking(true)} /> : null}
+      </ListGroup>
+      <TimeSheet visible={picking} hour={reminder.hour} minute={reminder.minute} onClose={() => setPicking(false)}
+        onSet={(hour, minute) => {
+          setPicking(false);
+          void settingsRepository.setReminder({ hour, minute });
+        }} />
+    </>
   );
 }
-

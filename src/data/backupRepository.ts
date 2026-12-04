@@ -7,6 +7,7 @@ import {
   restoreGoogleAccount,
 } from './backup/googleAuth';
 import { File, Paths } from 'expo-file-system';
+import { capsulesRepository } from './capsulesRepository';
 import { entriesRepository } from './entriesRepository';
 import { sharingRepository } from './sharingRepository';
 import { listPhotoNames, readPhotoBytes, writePhotoBytes } from './photoStore';
@@ -16,6 +17,8 @@ import {
   LOCAL_ONLY_PREFIX,
   MANIFEST_NAME,
   buildManifest,
+  entryFiles,
+  mergeCapsules,
   mergeEntries,
   parseManifest,
   photoName,
@@ -77,7 +80,12 @@ function createBackupRepository(): BackupRepository {
 
     const local = (await entriesRepository.getAll()).filter((e) => !e.id.startsWith(LOCAL_ONLY_PREFIX));
     const plan = mergeEntries(local, remote?.entries ?? [], await entriesRepository.listDeleted(), remote?.deleted ?? []);
-    const photos = planPhotos(plan.merged, new Set([...listPhotoNames(), ...listVoiceNames()]), new Set(remoteByName.keys()));
+    const capsulePlan = mergeCapsules(
+      await capsulesRepository.list(), remote?.capsules ?? [],
+      await capsulesRepository.listDeleted(), remote?.deletedCapsules ?? [],
+    );
+    const kept = [...plan.merged, ...capsulePlan.merged];
+    const photos = planPhotos(kept, new Set([...listPhotoNames(), ...listVoiceNames()]), new Set(remoteByName.keys()));
 
     // Bring photos and voice notes down before the entries that show them.
     for (const path of photos.download) {
@@ -91,16 +99,22 @@ function createBackupRepository(): BackupRepository {
     for (const id of plan.removeLocal) await entriesRepository.remove(id, { remember: false });
     for (const entry of plan.writeLocal) await entriesRepository.insertRaw(entry);
 
+    await capsulesRepository.applyBackup(capsulePlan.writeLocal, capsulePlan.newLocalTombstones);
+
     // Send photos and voice notes up before the manifest that refers to them, so a backup is never half-written.
     for (const path of photos.upload) {
       await drive.write(folderId, photoName(path), await readPhotoBytes(path), mimeOf(path));
     }
-    if (plan.remoteChanged || !manifestFile) {
-      const manifest = buildManifest(plan.merged, new Date().toISOString(), plan.deleted);
+    if (plan.remoteChanged || capsulePlan.remoteChanged || !manifestFile) {
+      const manifest = buildManifest(plan.merged, new Date().toISOString(), plan.deleted, {
+        capsules: capsulePlan.merged, deleted: capsulePlan.deleted,
+      });
       await drive.write(folderId, MANIFEST_NAME, JSON.stringify(manifest), 'application/json', manifestFile?.id);
     }
     // Only after the manifest stops pointing at them: photos of deleted memories leave the Drive too.
-    for (const path of plan.orphanPhotos) {
+    const keptFiles = new Set(kept.flatMap(entryFiles));
+    for (const path of new Set([...plan.orphanPhotos, ...capsulePlan.orphanPhotos])) {
+      if (keptFiles.has(path)) continue;
       const file = remoteByName.get(photoName(path));
       if (file) await drive.remove(file.id);
     }
@@ -136,7 +150,7 @@ function createBackupRepository(): BackupRepository {
         given: await sharingRepository.given(),
         people: await sharingRepository.people(),
         removed: await sharingRepository.removedLetters(),
-        messages: (await sharingRepository.allMessages()).map((m) => ({ id: m.id, personId: m.personId, mine: m.mine, kind: m.kind === 'voice' ? 'voice' : 'text', body: m.body, voicePath: m.voicePath, voiceMs: m.voiceMs, voiceWave: m.voiceWave, at: m.at })),
+        messages: (await sharingRepository.allMessages()).map((m) => ({ id: m.id, personId: m.personId, mine: m.mine, kind: m.kind === 'voice' ? 'voice' : m.kind === 'song' ? 'song' : 'text', body: m.body, voicePath: m.voicePath, voiceMs: m.voiceMs, voiceWave: m.voiceWave, at: m.at })),
         reactions: await sharingRepository.reactions(),
       },
       remote,

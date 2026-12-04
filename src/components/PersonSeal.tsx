@@ -14,11 +14,11 @@ const LIST_PORTRAIT = 52;
  * their name gives them until then) in its film frame. `hole` is what shows through the sprocket holes: the card it
  * sits on.
  */
-export function PersonSeal({ name, portrait, size = LIST_PORTRAIT, hole }: { id?: string; name: string; portrait?: string | null; size?: number; hole?: string }) {
+export function PersonSeal({ name, portrait, size = LIST_PORTRAIT, hole, charms }: { id?: string; name: string; portrait?: string | null; size?: number; hole?: string; charms?: readonly string[] }) {
   const { colors } = useTheme();
   return (
     <View accessible={false}>
-      <FilmPortrait portrait={portraitFor(portrait, name)} size={size} hole={hole ?? colors.panel} />
+      <FilmPortrait portrait={portraitFor(portrait, name)} size={size} hole={hole ?? colors.panel} charms={charms} />
     </View>
   );
 }

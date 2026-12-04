@@ -6,6 +6,8 @@ import { KeyboardAvoidingView, ScrollView, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { IconName } from '../../components/Buttons';
 import { Composer, MessageMenu, ReactionChips, SnippetSheet, VoiceBubble, type SnippetBubble } from '../../components/Chat';
+import { SongCard, SongSheet } from '../../components/Songs';
+import { parseSong, type Song } from '../../lib/song';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { DiaryDock } from '../../components/DiaryDock';
 import { PersonSeal } from '../../components/PersonSeal';
@@ -57,6 +59,7 @@ export default function PersonScreen() {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const [memoryMode, setMemoryMode] = useState(false);
   const [menu, setMenu] = useState<Item | null>(null);
+  const [songs, setSongs] = useState(false);
   /** One tap on a message: just the reactions. A long press: the other options (menu). */
   const [reactFor, setReactFor] = useState<Item | null>(null);
   const [selecting, setSelecting] = useState(false);
@@ -134,7 +137,8 @@ export default function PersonScreen() {
   const chat: Item[] = messages.map((m) => ({
     key: `msg-${m.id}`,
     target: m.id,
-    kind: m.kind === 'voice' ? 'voice' : 'text',
+    kind: m.kind === 'voice' ? 'voice' : m.kind === 'song' ? 'song' : 'text',
+    song: m.kind === 'song' ? songFrom(m.body) : null,
     mine: m.mine,
     at: m.at,
     date: null,
@@ -149,7 +153,7 @@ export default function PersonScreen() {
     icon: m.mine ? (ticks[m.state] ?? null) : null,
     iconOn: m.state === 'seen',
     state: m.state,
-    label: m.kind === 'voice' ? 'A voice message' : m.body,
+    label: m.kind === 'voice' ? 'A voice message' : m.kind === 'song' ? `A song: ${songFrom(m.body)?.title ?? ''}` : m.body,
     open: null,
   }));
   const thread = [...pages, ...(memoryMode ? [] : chat)].sort((a, b) => a.at.localeCompare(b.at));
@@ -183,6 +187,7 @@ export default function PersonScreen() {
         voiceMs: t.voiceMs,
         voiceWave: t.voiceWave,
         page: t.kind === 'page' ? { date: t.date ? formatDisplayDate(t.date) : 'a page', line: t.line, photo: t.photo } : null,
+        song: t.kind === 'song' && t.song ? { title: t.song.title, artist: t.song.artist, art: t.song.art, line: t.song.line } : null,
         time: formatDisplayDate(toLocalDate(new Date(t.at))),
       })),
     );
@@ -252,6 +257,7 @@ export default function PersonScreen() {
                   <View key={it.key}>
                     <Bubble
                       mine={it.mine}
+                      bare={it.kind === 'song' && !!it.song}
                       label={it.label}
                       picked={selecting ? picked.includes(it.key) : null}
                       // One tap: a page opens, a message gets the reaction bar. Long press: add to today's memory, delete.
@@ -262,6 +268,8 @@ export default function PersonScreen() {
                         <Text style={[typography.hand, { color: colors.ink, fontSize: 19, lineHeight: 24 }]}>{it.line}</Text>
                       ) : it.kind === 'voice' ? (
                         <VoiceBubble uri={it.voiceUri} wave={it.voiceWave} ms={it.voiceMs} />
+                      ) : it.kind === 'song' ? (
+                        it.song ? <SongCard song={it.song} bare /> : <Text style={[typography.caption, { color: colors.inkMuted }]}>a song</Text>
                       ) : (
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
                           <MemoryTile item={it} size={THUMB} />
@@ -276,10 +284,10 @@ export default function PersonScreen() {
                         </View>
                       )}
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, marginTop: 2 }}>
-                        <Text numberOfLines={1} style={[typography.caption, { color: colors.inkMuted, fontSize: 13, lineHeight: 17, flex: 1, textAlign: 'right' }]}>
+                        <Text numberOfLines={1} style={[typography.caption, { color: it.kind === 'song' && it.song ? colors.onDeskMuted : colors.inkMuted, fontSize: 13, lineHeight: 17, flex: 1, textAlign: 'right' }]}>
                           {it.foot}
                         </Text>
-                        {it.icon ? <Ionicons name={it.icon} size={15} color={it.iconOn ? colors.gilt : colors.inkMuted} /> : null}
+                        {it.icon ? <Ionicons name={it.icon} size={15} color={it.iconOn ? colors.gilt : it.kind === 'song' && it.song ? colors.onDeskMuted : colors.inkMuted} /> : null}
                         {it.unread ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: colors.sepia }} /> : null}
                       </View>
                     </Bubble>
@@ -328,10 +336,12 @@ export default function PersonScreen() {
           {/* The message box, once a page has passed between you (and you're friends). */}
           {/* (Built after the page has opened: its text box and recorder are the heaviest part of the first frame.) */}
           {open.ready && canChat && !selecting && !memoryMode ? (
-            <Composer onSendText={(text) => sendChat(id, { kind: 'text', text }).catch(fail)} onSendVoice={(v) => sendChat(id, { kind: 'voice', uri: v.uri, ms: v.ms, wave: v.wave }).catch(fail)} />
+            <Composer onSendText={(text) => sendChat(id, { kind: 'text', text }).catch(fail)} onSendVoice={(v) => sendChat(id, { kind: 'voice', uri: v.uri, ms: v.ms, wave: v.wave }).catch(fail)}
+              onSong={() => setSongs(true)} />
           ) : null}
         </DiaryDock>
       </KeyboardAvoidingView>
+      <SongSheet visible={songs} name={name} onClose={() => setSongs(false)} onSend={(song) => void sendChat(id, { kind: 'song', song }).catch(fail)} />
       {/* One tap on a message: react. */}
       <MessageMenu
         visible={!!reactFor}
@@ -412,11 +422,22 @@ export default function PersonScreen() {
   );
 }
 
+/** A song message's body (JSON) → the song, or null if it can't be read. */
+function songFrom(body: string): Song | null {
+  try {
+    return parseSong(JSON.parse(body));
+  } catch {
+    return null;
+  }
+}
+
 interface Item {
   key: string;
   /** What a reaction is on: the page's gift id or the message's id (the same on both phones). */
   target: string;
-  kind: 'page' | 'text' | 'voice';
+  kind: 'page' | 'text' | 'voice' | 'song';
+  /** A song message's song (lib/song.ts). */
+  song?: Song | null;
   mine: boolean;
   at: string;
   date: string | null;
@@ -485,12 +506,13 @@ function MemoryCard({ item, tilt, who }: { item: Item; tilt: number; who: string
  * left, yours on the right washed in gilt with its corner tucked in at the bottom right. Paper stays light, so the
  * words are ink in both tones.
  */
-function Bubble({ mine, onPress, onLongPress, picked, label, children }: { mine: boolean; onPress: (() => void) | null; onLongPress: (() => void) | null; picked: boolean | null; label: string; children: ReactNode }) {
+function Bubble({ mine, onPress, onLongPress, picked, label, bare = false, children }: { mine: boolean; onPress: (() => void) | null; onLongPress: (() => void) | null; picked: boolean | null; label: string; bare?: boolean; children: ReactNode }) {
   const theme = useTheme();
   const { colors, spacing } = theme;
   const body = (
     <View
-      style={{
+      // Bare (a song): no bubble round it, just the record on the page (a ring only while it's picked).
+      style={bare ? { padding: spacing.xs, borderRadius: 16, borderWidth: picked ? 2 : 0, borderColor: colors.onDesk } : {
         padding: spacing.sm,
         borderRadius: 16,
         borderBottomLeftRadius: mine ? 16 : 4,

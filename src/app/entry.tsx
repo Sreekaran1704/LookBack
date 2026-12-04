@@ -1,4 +1,11 @@
 import * as ImagePicker from 'expo-image-picker';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { revealKeepsake } from '../components/KeepsakeReveal';
+import { MentionSheet } from '../components/MentionSheet';
+import { PressableScale } from '../components/PressableScale';
+import { giveMemory } from '../data/social/postman';
+import { usePeople } from '../hooks/useSharing';
+import { mentionLine, type Mention } from '../lib/mentions';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -29,6 +36,8 @@ const SEALED_RATIO = 0.7;
 const SEAL_SIZE = 92;
 const SEAL_FROM = 1.8;
 const SEAL_DELAY_MS = 260;
+/** Let the writing page slide away before the keepsake reveal comes up. */
+const REVEAL_DELAY_MS = 450;
 
 /**
  * Today's page. The diary page itself is the text box: you write on its ruled lines, in your own hand. Photo adds
@@ -51,6 +60,11 @@ export default function EntryScreen() {
   const [photo, setPhoto] = useState<PhotoChange>({ kind: 'keep' });
   const [previewUri, setPreviewUri] = useState<string | null>(null);
   const [photoSheet, setPhotoSheet] = useState(false);
+  // Friends mentioned on the page, and the ones to send it to when it's sealed.
+  const [friendSheet, setFriendSheet] = useState(false);
+  const [mentions, setMentions] = useState<Mention[]>([]);
+  const [notify, setNotify] = useState<string[]>([]);
+  const friends = usePeople().filter((p) => p.friends);
   // Known before saving, so the page you see is exactly the one saved.
   const [entryId, setEntryId] = useState(newEntryId);
   const [existingEntry, setExistingEntry] = useState<Entry | null>(null);
@@ -73,6 +87,7 @@ export default function EntryScreen() {
         setPreviewUri(existing.photoPath ? resolvePhotoUri(existing.photoPath) : null);
         setEntryId(existing.id);
         setExistingEntry(existing);
+        setMentions(existing.mentions ?? []);
         if (existing.voicePath) setVoiceDraft({ uri: resolveVoiceUri(existing.voicePath), wave: existing.voiceWave ?? [], ms: existing.voiceMs ?? 0 });
       }
       setLoaded(true);
@@ -115,18 +130,26 @@ export default function EntryScreen() {
     if (!canSave) return;
     setSaving(true);
     try {
-      const saved = await entriesRepository.saveForDate({ localDate: today, text, photo, voice, id: entryId });
+      const saved = await entriesRepository.saveForDate({ localDate: today, text, photo, voice, id: entryId, mentions });
       successHaptic();
-      const message = `Sealed until ${comesBack}`;
+      // A new page earns this month's keepsake a piece: show it arriving once the writing page has gone.
+      const earned = existingEntry === null;
+      const reveal = () => earned && setTimeout(() => revealKeepsake(today), REVEAL_DELAY_MS);
+      // Friends you chose to send it to get it in your chat with them (straight to their phone, or sealed in the mailbox).
+      const sendTo = mentions.filter((m) => notify.includes(m.id));
+      for (const m of sendTo) void giveMemory(saved.id, m.id).catch(() => undefined);
+      const message = sendTo.length ? `Sealed · sent to ${sendTo.map((m) => m.name).join(', ')}` : `Sealed until ${comesBack}`;
       if (reduceMotion) {
         statusPill.show(message);
         router.back();
+        reveal();
         return;
       }
       setSealing(saved);
       setTimeout(() => {
         statusPill.show(message);
         router.back();
+        reveal();
       }, theme.motion.celebrationMs + SEAL_DELAY_MS);
     } catch (error) {
       setSaving(false);
@@ -163,7 +186,22 @@ export default function EntryScreen() {
       label: 'Photo',
       tint: colors.giltBright,
       active: photoSheet,
-      onPress: () => setPhotoSheet((open) => !open),
+      onPress: () => {
+        setFriendSheet(false);
+        setPhotoSheet((open) => !open);
+      },
+    },
+    {
+      key: 'with',
+      icon: 'people-outline',
+      label: 'With',
+      tint: colors.giltBright,
+      active: friendSheet || mentions.length > 0,
+      accessibilityLabel: 'Mention friends who were with you',
+      onPress: () => {
+        setPhotoSheet(false);
+        setFriendSheet((open) => !open);
+      },
     },
     // Voice starts a recording (and stops it). Once there is a tape, the strip above has Listen / Re-record / Remove.
     ...(voiceDraft && !rec.recording
@@ -178,6 +216,7 @@ export default function EntryScreen() {
             accessibilityLabel: rec.recording ? 'Stop recording' : 'Record a voice note',
             onPress: () => {
               setPhotoSheet(false);
+              setFriendSheet(false);
               void (rec.recording ? rec.stop() : rec.start());
             },
           },
@@ -214,14 +253,28 @@ export default function EntryScreen() {
                       onChangeText: setText,
                       placeholder: 'What is weighing on you today?',
                       autoFocus: !isEdit && !voiceDraft,
-                      onFocus: () => setPhotoSheet(false),
+                      onFocus: () => {
+                        setPhotoSheet(false);
+                        setFriendSheet(false);
+                      },
                       accessibilityLabel: "Today's page",
                     }
                   : undefined
               }
             />
+            {mentions.length ? (
+              <PressableScale onPress={() => setFriendSheet(true)} accessibilityRole="button" accessibilityLabel={`${mentionLine(mentions)}. Change`}>
+                <View style={[styles.row, { gap: spacing.xs, alignItems: 'center' }]}>
+                  <Ionicons name="people" size={18} color={colors.giltBright} />
+                  <Text style={[typography.print, { color: colors.giltBright }]}>{mentionLine(mentions)}</Text>
+                  {notify.length ? <Ionicons name="paper-plane" size={15} color={colors.giltBright} /> : null}
+                </View>
+              </PressableScale>
+            ) : null}
             <Text style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
-              {canSave ? `Seal it, and it comes back to you on ${comesBack}.` : 'Write it as it is. No one reads this but you, a year from now.'}
+              {notify.length
+                ? `${mentions.filter((m) => notify.includes(m.id)).map((m) => m.name).join(', ')} will get it in your chat when you seal it.`
+                : canSave ? `Seal it, and it comes back to you on ${comesBack}.` : 'Write it as it is. No one reads this but you, a year from now.'}
             </Text>
           </View>
         </ScrollView>
@@ -241,6 +294,7 @@ export default function EntryScreen() {
             {previewUri ? <PillButton label="Take the photo out" icon="close" onPress={removePhoto} /> : null}
           </Animated.View>
         ) : null}
+        {friendSheet ? <MentionSheet friends={friends} mentions={mentions} notify={notify} onChange={setMentions} onNotify={setNotify} /> : null}
         {/* The page's buttons at the foot, where a thumb reaches them; they ride up with the keyboard. */}
         <VoiceStrip rec={rec} value={rec.recording ? null : voiceDraft} player={voicePlayer} onRemove={() => setAskRemoveVoice(true)} accent={colors.giltBright} />
         <ActionBar withNavBar={false} actions={actions} />

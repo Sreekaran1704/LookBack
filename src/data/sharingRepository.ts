@@ -52,7 +52,7 @@ export interface ChatRow {
   personId: string;
   mine: boolean;
   /** `read` / `unsend` are yours in flight (seen ticks, delete for everyone): kept only until delivered. */
-  kind: 'text' | 'voice' | 'react' | 'read' | 'unsend';
+  kind: 'text' | 'voice' | 'song' | 'react' | 'read' | 'unsend';
   body: string;
   voicePath: string | null;
   voiceMs: number | null;
@@ -123,7 +123,7 @@ function toChat(r: MessageRow): ChatRow {
     id: r.id,
     personId: r.person_id,
     mine: r.mine === 1,
-    kind: (['voice', 'react', 'read', 'unsend'] as const).find((k) => k === r.kind) ?? 'text',
+    kind: (['voice', 'song', 'react', 'read', 'unsend'] as const).find((k) => k === r.kind) ?? 'text',
     body: r.body,
     voicePath: r.voice_path,
     voiceMs: r.voice_ms,
@@ -226,6 +226,12 @@ export const sharingRepository = {
     const db = await getDb();
     await db.runAsync('UPDATE people SET portrait = ? WHERE id = ?', portrait, id.toLowerCase());
     changes.emit();
+  },
+  /** Only when there's none yet (a face made from their own name, until they send the one they drew). */
+  async setPortraitIfMissing(id: string, portrait: string): Promise<void> {
+    const db = await getDb();
+    const r = await db.runAsync('UPDATE people SET portrait = ? WHERE id = ? AND portrait IS NULL', portrait, id.toLowerCase());
+    if (r.changes > 0) changes.emit();
   },
   async removePerson(id: string): Promise<void> {
     const db = await getDb();
@@ -335,7 +341,7 @@ export const sharingRepository = {
   /** Every text and voice message (for the Drive backup). */
   async allMessages(): Promise<ChatRow[]> {
     const db = await getDb();
-    return (await db.getAllAsync<MessageRow>("SELECT * FROM messages WHERE kind IN ('text', 'voice') ORDER BY at")).map(toChat);
+    return (await db.getAllAsync<MessageRow>("SELECT * FROM messages WHERE kind IN ('text', 'voice', 'song') ORDER BY at")).map(toChat);
   },
   /** Yours that haven't reached them yet (retried on hellos and app open). */
   async undelivered(): Promise<ChatRow[]> {
@@ -402,7 +408,7 @@ export const sharingRepository = {
   /** Unread messages per person. */
   async unreadMessages(): Promise<Map<string, number>> {
     const db = await getDb();
-    const rows = await db.getAllAsync<{ person_id: string; n: number }>("SELECT person_id, COUNT(*) AS n FROM messages WHERE mine = 0 AND state = 'new' AND kind IN ('text', 'voice') GROUP BY person_id");
+    const rows = await db.getAllAsync<{ person_id: string; n: number }>("SELECT person_id, COUNT(*) AS n FROM messages WHERE mine = 0 AND state = 'new' AND kind IN ('text', 'voice', 'song') GROUP BY person_id");
     return new Map(rows.map((r) => [r.person_id, r.n]));
   },
   /** Where a voice message's recording lives: chat/<id>.<ext>. */

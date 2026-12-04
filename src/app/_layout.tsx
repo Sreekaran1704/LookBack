@@ -21,9 +21,10 @@ import { NavBar, NavBarProvider } from '../components/NavBar';
 import { preloadBuddy } from '../components/scrapbook/Buddy';
 import { StatusPillProvider } from '../components/StatusPill';
 import { WhatsNewSheet } from '../components/WhatsNewSheet';
+import { KeepsakeRevealHost } from '../components/KeepsakeReveal';
 import { preloadLook, ThemeProvider } from '../components/ThemeProvider';
 import { syncAppIcon } from '../device/appIcon';
-import { backupRepository, entriesRepository, settingsRepository } from '../data';
+import { backupRepository, capsulesRepository, entriesRepository, settingsRepository } from '../data';
 import { startPostman } from '../data/social/postman';
 import { preloadEntries, useAllEntries, useToday } from '../hooks/useData';
 import { configureNotifications, refreshReminders } from '../notifications/scheduler';
@@ -117,6 +118,7 @@ export default function RootLayout() {
       refreshWidget(); // the widget is drawn on the chosen paper
     });
     // A page from your person arrived, was opened or removed: their widget shows the newest.
+    const unsubCapsules = capsulesRepository.subscribe(refresh);
     const unsubSharing = sharingRepository.subscribe(refreshPersonWidget);
     return () => {
       cancelled = true;
@@ -124,6 +126,7 @@ export default function RootLayout() {
       tapped.remove();
       unsubEntries();
       unsubSettings();
+      unsubCapsules();
       unsubSharing();
     };
   }, []);
@@ -216,17 +219,26 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
         {/* Pages you open into are transparent modals: they look and move exactly like a push, but Android keeps the
             pages underneath attached, so going back shows Home as it was instead of repainting it (a 270 ms frame). */}
         <Stack.Screen name="entry" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="capsule/new" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+        <Stack.Screen name="capsule/[id]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+        <Stack.Screen name="review/[year]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+        <Stack.Screen name="calendar/[year]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
         <Stack.Screen name="memory/[id]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
         {/* Opens hidden under the diary's page (BookFlight), which then fades away; going back fades too. */}
         <Stack.Screen name="year/[year]" options={{ presentation: 'transparentModal', animation: 'fade', animationDuration: 1 }} />
         <Stack.Screen name="welcome" options={{ animation: 'fade', gestureEnabled: false }} />
         <Stack.Screen name="settings" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+        <Stack.Screen name="look" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+        <Stack.Screen name="account" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+        <Stack.Screen name="keepsakes" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+        <Stack.Screen name="future" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
         <Stack.Screen name="portrait" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
         {/* Chat and a friend's profile open like apps on a Samsung phone (useAppOpen): no stack slide of their own. */}
         <Stack.Screen name="person/[id]" options={{ presentation: 'transparentModal', animation: 'none' }} />
         <Stack.Screen name="friend/[id]" options={{ presentation: 'transparentModal', animation: 'none' }} />
       </Stack>
       <NavBar />
+      <KeepsakeRevealHost />
       <GiftArrival />
       <AddBackArrival />
       {news.length > 0 ? <WhatsNewSheet visible version={APP_VERSION} cards={news} onDone={closeNews} /> : null}

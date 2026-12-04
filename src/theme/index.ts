@@ -14,7 +14,7 @@ import {
   type ColorTokens,
 } from './tokens';
 import { cassetteStyle, type CassetteStyle } from './cassettes';
-import { DAY_CARD_LIFT, DEFAULT_LOOK, navColors, paperByName, type Look, type NavColors, type Paper } from './papers';
+import { cardColors, DAY_CARD_LIFT, DEFAULT_LOOK, navColors, paperByName, type CardColors, type Look, type NavColors, type Paper } from './papers';
 import { mixHex, withAlpha, yearPalette, type YearPalette } from './yearColors';
 
 export interface Theme {
@@ -26,6 +26,8 @@ export interface Theme {
   paper: Paper;
   /** The bottom bar's colors, matched to the paper and tone. */
   nav: NavColors;
+  /** The partner leather the cards on Home and Chat are bound in, and its lettering (`DeskCard`). */
+  card: CardColors;
   /** The cassette the person picked: the app icon and every cassette drawn in the app. */
   cassette: CassetteStyle;
   colors: ColorTokens;
@@ -89,6 +91,7 @@ export function makeTheme(look: Look): Theme {
     lite: false,
     paper,
     nav: navColors(paper, look.tone),
+    card: cardColors(paper, look.tone),
     cassette: cassetteStyle(look.cassette),
     colors,
     ...base,

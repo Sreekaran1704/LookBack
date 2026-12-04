@@ -7,6 +7,7 @@ import type { Entry, SaveEntryInput } from './types';
 import { LOCAL_ONLY_PREFIX, type Tombstone } from '../lib/backup';
 import { isValidLocalDate, type LocalDate } from '../lib/dates';
 import { encodeWave, parseWave } from '../lib/voice';
+import { encodeMentions, parseMentions } from '../lib/mentions';
 
 /**
  * The only way the app reads or writes entries. UI code must not touch SQLite or the file
@@ -57,10 +58,11 @@ interface EntryRow {
   reply: string | null;
   replied_at: string | null;
   voice_title: string | null;
+  mentions: string | null;
 }
 
-const COLUMNS = 'id, local_date, text, photo_uri, created_at, updated_at, object_type, tape_pattern, sticker, sticker_color, tape_color, voice_uri, voice_wave, voice_ms, reply, replied_at, voice_title';
-const PLACEHOLDERS = '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+const COLUMNS = 'id, local_date, text, photo_uri, created_at, updated_at, object_type, tape_pattern, sticker, sticker_color, tape_color, voice_uri, voice_wave, voice_ms, reply, replied_at, voice_title, mentions';
+const PLACEHOLDERS = '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
 
 function toEntry(row: EntryRow): Entry {
   return {
@@ -81,11 +83,12 @@ function toEntry(row: EntryRow): Entry {
     reply: row.reply,
     repliedAt: row.replied_at,
     voiceTitle: row.voice_title ?? null,
+    mentions: parseMentions(row.mentions),
   };
 }
 
 function rowValues(e: Entry) {
-  return [e.id, e.localDate, e.text, e.photoPath, e.createdAt, e.updatedAt, e.objectType, e.tapePattern, e.sticker, e.stickerColor, e.tapeColor, e.voicePath, encodeWave(e.voiceWave), e.voiceMs, e.reply, e.repliedAt, e.voiceTitle ?? null] as const;
+  return [e.id, e.localDate, e.text, e.photoPath, e.createdAt, e.updatedAt, e.objectType, e.tapePattern, e.sticker, e.stickerColor, e.tapeColor, e.voicePath, encodeWave(e.voiceWave), e.voiceMs, e.reply, e.repliedAt, e.voiceTitle ?? null, encodeMentions(e.mentions)] as const;
 }
 
 function createSqliteEntriesRepository(): EntriesRepository {
@@ -139,7 +142,7 @@ function createSqliteEntriesRepository(): EntriesRepository {
       return rows.map((r) => r.local_date);
     },
 
-    async saveForDate({ id, localDate, text, photo, voice = { kind: 'keep' }, style }) {
+    async saveForDate({ id, localDate, text, photo, voice = { kind: 'keep' }, style, mentions: mentionsIn }) {
       if (!isValidLocalDate(localDate)) throw new Error(`Invalid local date: ${localDate}`);
       const db = await getDb();
       const existing = await getByDate(localDate);
@@ -180,9 +183,10 @@ function createSqliteEntriesRepository(): EntriesRepository {
         tapeColor: style?.tapeColor !== undefined ? style.tapeColor : (existing?.tapeColor ?? null),
       };
       let saved: Entry;
+      const mentions = mentionsIn ?? existing?.mentions ?? [];
       if (existing) {
         await db.runAsync(
-          'UPDATE entries SET text = ?, photo_uri = ?, updated_at = ?, object_type = ?, tape_pattern = ?, sticker = ?, sticker_color = ?, tape_color = ?, voice_uri = ?, voice_wave = ?, voice_ms = ? WHERE id = ?',
+          'UPDATE entries SET text = ?, photo_uri = ?, updated_at = ?, object_type = ?, tape_pattern = ?, sticker = ?, sticker_color = ?, tape_color = ?, voice_uri = ?, voice_wave = ?, voice_ms = ?, mentions = ? WHERE id = ?',
           trimmed,
           photoPath,
           now,
@@ -194,9 +198,10 @@ function createSqliteEntriesRepository(): EntriesRepository {
           voicePath,
           encodeWave(voiceWave),
           voiceMs,
+          encodeMentions(mentions),
           existing.id,
         );
-        saved = { ...existing, text: trimmed, photoPath, voicePath, voiceWave, voiceMs, updatedAt: now, ...nextStyle };
+        saved = { ...existing, text: trimmed, photoPath, voicePath, voiceWave, voiceMs, mentions, updatedAt: now, ...nextStyle };
       } else {
         saved = {
           id: id ?? Crypto.randomUUID(),
@@ -210,6 +215,7 @@ function createSqliteEntriesRepository(): EntriesRepository {
           repliedAt: null,
           createdAt: now,
           updatedAt: now,
+          mentions,
           ...nextStyle,
         };
         await db.runAsync(`INSERT INTO entries (${COLUMNS}) VALUES (${PLACEHOLDERS})`, ...rowValues(saved));
