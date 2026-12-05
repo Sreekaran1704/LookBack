@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, Platform, View } from 'react-native';
 import { capsulesRepository, DEFAULT_REMINDER, settingsRepository } from '../data';
 import { useReminderSettings } from '../hooks/useData';
 import { REMINDER_WINDOW_DAYS } from '../notifications/planner';
@@ -10,6 +10,7 @@ import { ListGroup, ListRow, Toggle } from './ListParts';
 import { SlideSwitch } from './Hardware';
 import { usePageActive } from './PageActive';
 import { CassettePicker, PaperPicker } from './Pickers';
+import { applyChosenIcon } from '../device/appIcon';
 import { Panel } from './Screen';
 import { TimeSheet } from './TimeSheet';
 
@@ -36,9 +37,12 @@ export function LookCard({ palette }: { palette: YearPalette }) {
       </View>
       <Help>The colour of your paper. Night is the same paper by lamplight.</Help>
       <View style={{ paddingTop: spacing.md }}>
-        <CassettePicker value={look.cassette} onChange={(cassette) => setLook({ ...look, cassette, cassetteChosen: true })} />
+        <CassettePicker value={look.cassette} onChange={(cassette) => {
+          setLook({ ...look, cassette, cassetteChosen: true });
+          void applyChosenIcon(cassette);
+        }} />
       </View>
-      <Help>Your cassette: the app icon and every tape in the diary. The icon changes once you leave the app.</Help>
+      <Help>{Platform.OS === 'ios' ? 'Your cassette: the app icon and every tape in the diary.' : 'Your cassette: the app icon and every tape in the diary. The icon changes once you leave the app.'}</Help>
     </Panel>
   );
 }

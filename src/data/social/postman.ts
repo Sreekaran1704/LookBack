@@ -432,6 +432,8 @@ async function applyHello(note: Hello) {
  * otherwise they hear it with your next hello). Use this wherever a person adds someone (scan, nearby, link).
  */
 export async function addPersonAndTell(id: string, name: string, key: string | null = null, trust: 'scanned' | 'learned' = 'learned'): Promise<void> {
+  // Adding someone you'd blocked (scanning their code again) is your choice to hear from them again.
+  await sharingRepository.unblock(id);
   const known = await sharingRepository.person(id);
   await sharingRepository.addPerson(id, name, key, trust);
   // They asked first ("added you"), so adding them back makes you friends at once.
@@ -557,6 +559,8 @@ async function hear(raw: unknown) {
   if (!me || !firstTime(raw)) return;
   const note = parseSignal(raw, me);
   if (!note) return;
+  // Someone you blocked: nothing of theirs is heard (no hello, "added you", knock or message).
+  if (await sharingRepository.isBlocked(note.from)) return;
   if (note.t === 'knock' || note.t === 'yes') {
     const key = `${note.t}:${note.gift}`;
     if (handling.has(key)) return;
@@ -1094,6 +1098,11 @@ export function collectMail(): Promise<void> {
 async function takeEnvelope(path: string) {
   const at = parseMailPath(path);
   if (!me || !at || at.to !== me.toLowerCase()) return;
+  // From someone you blocked: thrown away unopened.
+  if (await sharingRepository.isBlocked(at.from)) {
+    await removeEnvelope(path).catch(() => undefined);
+    return;
+  }
   const waiting = mailWaiting.get(at.gift);
   if (waiting) {
     // Still waiting for your yes: keep the question on screen.

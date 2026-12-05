@@ -133,6 +133,7 @@ export function MessageMenu({
   onSelect,
   onDeleteMe,
   onDeleteAll,
+  onReport = null,
   onClose,
 }: {
   visible: boolean;
@@ -141,6 +142,8 @@ export function MessageMenu({
   onSelect: (() => void) | null;
   onDeleteMe: (() => void) | null;
   onDeleteAll: (() => void) | null;
+  /** Their message or page: report it (and block them), App Store rule 1.2. */
+  onReport?: (() => void) | null;
   onClose: () => void;
 }) {
   const theme = useTheme();
@@ -162,11 +165,12 @@ export function MessageMenu({
               ))}
             </View>
           ) : null}
-          {onSelect || onDeleteMe || onDeleteAll ? (
+          {onSelect || onDeleteMe || onDeleteAll || onReport ? (
             <View style={{ borderRadius: 14, backgroundColor: colors.panel, boxShadow: theme.shadow(undefined, 2), overflow: 'hidden' }}>
               {onSelect ? <MenuRow icon="bookmark-outline" label="Add to today's memory" onPress={onSelect} /> : null}
               {onDeleteMe ? <MenuRow icon="trash-outline" label="Delete for me" onPress={onDeleteMe} /> : null}
               {onDeleteAll ? <MenuRow icon="trash" label="Delete for everyone" onPress={onDeleteAll} danger /> : null}
+              {onReport ? <MenuRow icon="flag-outline" label="Report" onPress={onReport} danger /> : null}
             </View>
           ) : null}
         </Animated.View>

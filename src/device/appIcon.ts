@@ -29,13 +29,29 @@ export async function cycleAppIcon(): Promise<IconState> {
  * icon is an activity alias, and swapping it in the foreground can close the open screen.
  */
 export async function syncAppIcon(now: Date = new Date()): Promise<void> {
-  if (!supportsAlternateIcons || Platform.OS === 'web' || now.getTime() < manualUntil) return;
+  // iOS only lets the open app change its icon, and says so in a pop-up every time: there the icon is just the cassette
+  // you chose (applyChosenIcon), without moods.
+  if (!supportsAlternateIcons || Platform.OS !== 'android' || now.getTime() < manualUntil) return;
   try {
     const [dates, look] = await Promise.all([entriesRepository.listDates(), settingsRepository.getLook()]);
     const state = iconStateFor(dates, toLocalDate(now), now.getHours());
     const want = iconNameFor(look.cassette, state);
     if ((getAppIconName() ?? null) === want) return;
     await setAlternateAppIcon(want as IconName);
+  } catch (error) {
+    console.warn('[app icon] could not switch', error);
+  }
+}
+
+/**
+ * iPhone: picking a cassette (You → Look) switches the icon there and then, while the app is open (iOS shows its own
+ * "You have changed the icon" note). Android follows on leaving the app, with moods (syncAppIcon).
+ */
+export async function applyChosenIcon(cassette: Parameters<typeof iconNameFor>[0]): Promise<void> {
+  if (Platform.OS !== 'ios' || !supportsAlternateIcons) return;
+  const want = iconNameFor(cassette, 'Default');
+  try {
+    if ((getAppIconName() ?? null) !== want) await setAlternateAppIcon(want as IconName);
   } catch (error) {
     console.warn('[app icon] could not switch', error);
   }

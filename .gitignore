@@ -45,6 +45,12 @@ yarn-error.*
 # Private: kept on this machine, not published
 .claude/
 CLAUDE.md
+# Working notes for the assistant (rules, briefs, launch checklists, server status). README.md stays public.
+AGENTS.md
+docs/brief-new-features.md
+docs/app-store/
+docs/play-store/CHECKLIST.md
+supabase/README.md
 __tests__/
 screenshots/
 

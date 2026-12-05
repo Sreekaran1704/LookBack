@@ -161,6 +161,9 @@ const MIGRATIONS: readonly string[] = [
   `,
   // v16: friends mentioned on a page (JSON [{ id, name }], lib/mentions.ts).
   `ALTER TABLE entries ADD COLUMN mentions TEXT;`,
+  // v17: people you blocked (report / block, App Store rule 1.2). Their notes, pages and messages are ignored and their
+  // sealed envelopes thrown away; scanning their code again unblocks them.
+  `CREATE TABLE IF NOT EXISTS blocked (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, blocked_at TEXT NOT NULL);`,
 ];
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;

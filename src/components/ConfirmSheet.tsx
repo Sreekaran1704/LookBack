@@ -19,6 +19,8 @@ interface Props {
   onConfirm: () => void;
   onCancel: () => void;
   onDismiss?: () => void;
+  /** Choices asked with the question (the report sheet's reasons), between the words and the buttons. */
+  children?: React.ReactNode;
 }
 
 /**
@@ -26,7 +28,7 @@ interface Props {
  * resting on its top edge, and two buttons (the quiet one keeps things as they are). Tapping outside or the back
  * button is the same as the quiet one.
  */
-export function ConfirmSheet({ visible, title, message, confirmLabel, confirmIcon, cancelLabel = 'Keep it', mood = 'peek', single = false, onConfirm, onCancel, onDismiss = onCancel }: Props) {
+export function ConfirmSheet({ visible, title, message, confirmLabel, confirmIcon, cancelLabel = 'Keep it', mood = 'peek', single = false, onConfirm, onCancel, onDismiss = onCancel, children }: Props) {
   const theme = useTheme();
   const { colors, spacing, sizes, typography } = theme;
   const reduceMotion = useReducedMotion();
@@ -53,6 +55,7 @@ export function ConfirmSheet({ visible, title, message, confirmLabel, confirmIco
                 {HAND_TAIL}
               </Text>
               <Text style={[typography.caption, { color: colors.inkMuted, marginTop: spacing.sm, textAlign: 'center', alignSelf: 'stretch' }]}>{message}</Text>
+              {children}
               <View style={[styles.row, { gap: spacing.md, marginTop: spacing.lg, marginBottom: spacing.sm }]}>
                 <PillButton label={cancelLabel} icon="heart-outline" grow onPress={onCancel} />
                 {single ? null : <PillButton label={confirmLabel} icon={confirmIcon} tone="dark" grow onPress={onConfirm} />}

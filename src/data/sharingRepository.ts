@@ -243,6 +243,28 @@ export const sharingRepository = {
     changes.emit();
   },
 
+  /**
+   * Blocks someone: removes them (as `removePerson`) and remembers them, so nothing from them is heard again (no hello,
+   * "added you", page or message; their sealed envelopes are thrown away). Scanning their code again unblocks them.
+   */
+  async block(id: string, name: string): Promise<void> {
+    const key = id.toLowerCase();
+    await this.removePerson(key);
+    const db = await getDb();
+    await db.runAsync('INSERT OR REPLACE INTO blocked (id, name, blocked_at) VALUES (?, ?, ?)', key, name, new Date().toISOString());
+    await db.runAsync('DELETE FROM requests WHERE id = ?', key).catch(() => undefined);
+    changes.emit();
+  },
+  async unblock(id: string): Promise<void> {
+    const db = await getDb();
+    const r = await db.runAsync('DELETE FROM blocked WHERE id = ?', id.toLowerCase());
+    if (r.changes > 0) changes.emit();
+  },
+  async isBlocked(id: string): Promise<boolean> {
+    const db = await getDb();
+    return !!(await db.getFirstAsync('SELECT 1 FROM blocked WHERE id = ?', id.toLowerCase()));
+  },
+
   async letters(): Promise<ReceivedLetter[]> {
     const db = await getDb();
     return (await db.getAllAsync<LetterRow>('SELECT * FROM received_letters ORDER BY received_at DESC')).map(toLetter);

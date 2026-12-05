@@ -7,12 +7,14 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.yearbook.app",
       "infoPlist": {
-        "NSCameraUsageDescription": "LookBack uses the camera so you can save a photo as today’s moment.",
-        "NSPhotoLibraryUsageDescription": "LookBack lets you pick a photo as today’s moment."
-      }
+        "NSCameraUsageDescription": "LookBack uses the camera so you can save a photo as today’s moment, or scan a friend's code.",
+        "NSPhotoLibraryUsageDescription": "LookBack lets you pick a photo as today’s moment.",
+        "NSMicrophoneUsageDescription": "LookBack uses the microphone so you can save a little voice note as today’s moment, or send a friend a voice message."
+      },
+      "usesAppleSignIn": true
     },
     "android": {
       "adaptiveIcon": {
@@ -43,7 +45,7 @@
         "expo-image-picker",
         {
           "photosPermission": "LookBack lets you pick a photo as today’s moment.",
-          "cameraPermission": "LookBack uses the camera so you can save a photo as today’s moment."
+          "cameraPermission": "LookBack uses the camera so you can save a photo as today’s moment, or scan a friend's code."
         }
       ],
       [
@@ -330,7 +332,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "LookBack uses the microphone so you can save a little voice note as today’s moment.",
+          "microphonePermission": "LookBack uses the microphone so you can save a little voice note as today’s moment, or send a friend a voice message.",
           "enableBackgroundRecording": false,
           "enableBackgroundPlayback": false
         }
@@ -339,7 +341,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "LookBack uses the camera to scan the code on a friend's screen when they give you a memory.",
+          "cameraPermission": "LookBack uses the camera so you can save a photo as today’s moment, or scan a friend's code.",
           "microphonePermission": false,
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
@@ -348,7 +350,8 @@
       "@config-plugins/react-native-webrtc",
       "./plugins/withWebRtcKeepRules",
       "./plugins/withGradleMemory",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-apple-authentication"
     ],
     "scheme": "yearbook",
     "experiments": {

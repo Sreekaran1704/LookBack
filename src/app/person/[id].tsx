@@ -12,6 +12,7 @@ import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { DiaryDock } from '../../components/DiaryDock';
 import { PersonSeal } from '../../components/PersonSeal';
 import { PressableScale } from '../../components/PressableScale';
+import { ReportSheet } from '../../components/ReportSheet';
 import { PageFooter, PageHeader, usePageContentStyle } from '../../components/Screen';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { useStatusPill } from '../../components/StatusPill';
@@ -67,6 +68,8 @@ export default function PersonScreen() {
   const [snippet, setSnippet] = useState<SnippetBubble[] | null>(null);
   const [replacePhoto, setReplacePhoto] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
+  /** Their message or page being reported (its words go with the report). */
+  const [reporting, setReporting] = useState<Item | null>(null);
   // Looking at the chat: their new messages are read, and their phone hears they've been seen.
   useEffect(() => {
     if (messages.some((m) => !m.mine && m.state === 'new')) void seeChat(id);
@@ -393,7 +396,24 @@ export default function PersonScreen() {
               }
             : null
         }
+        onReport={
+          menu && !menu.mine
+            ? () => {
+                setReporting(menu);
+                setMenu(null);
+              }
+            : null
+        }
         onClose={() => setMenu(null)}
+      />
+      <ReportSheet
+        visible={reporting !== null}
+        mode="report"
+        personId={id}
+        name={name}
+        excerpt={reporting ? `${reporting.kind}${reporting.at ? ` · ${reporting.at}` : ''}: ${reporting.kind === 'song' && reporting.song ? `${reporting.song.title} · ${reporting.song.artist}` : reporting.line}` : null}
+        onClose={() => setReporting(null)}
+        onBlocked={() => router.dismissTo('/shared')}
       />
       <SnippetSheet
         visible={snippet !== null && replacePhoto === null}

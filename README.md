@@ -89,7 +89,7 @@ The first build takes about ten minutes; later ones are quick.
 Copy `.env.example` to `.env` to switch on the optional parts. Without them the app still works, and it says the feature isn't switched on in this build.
 
 - **Drive backup:** a Google OAuth *Web application* client id, plus an *Android* OAuth client in the same Google Cloud project for the package `com.yearbook.app` and your signing key's SHA-1.
-- **Friends and chat:** a Supabase project URL and its publishable key (never a service-role key). Set the project up from [`supabase/`](supabase/README.md).
+- **Friends and chat:** a Supabase project URL and its publishable key (never a service-role key). Set the project up by running the SQL files in `supabase/migrations/` in order and deploying `supabase/functions/`.
 
 After changing an `EXPO_PUBLIC_*` value, clear Metro's cache (`rm -rf $TMPDIR/metro-*`) so the old value doesn't stay in the bundle.
 

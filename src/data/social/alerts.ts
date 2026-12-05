@@ -5,7 +5,8 @@ import { rpc } from './repository';
 
 /**
  * Alerts like Blip's: when you give someone a page and their LookBack is closed, they get a notification ("Sree has a
- * page for you") through Firebase Cloud Messaging, sent by the server's `alert` function. The alert carries no part of
+ * page for you"), sent by the server's `alert` function: through Firebase Cloud Messaging to Android, and straight to
+ * Apple (APNs) for an iPhone, whose push address is its APNs device token. The alert carries no part of
  * the memory: tapping it opens LookBack, and the page comes across phone to phone.
  */
 
@@ -13,13 +14,16 @@ let listening = false;
 
 /** Tells the server where to reach this phone (its push address), and keeps it current. */
 export async function registerForAlerts(): Promise<void> {
-  if (Platform.OS !== 'android' || !socialClient) return;
+  if ((Platform.OS !== 'android' && Platform.OS !== 'ios') || !socialClient) return;
+  // Android keeps the one-argument call (an 'android' address), so it works whether or not the server has the
+  // iPhone migration (202612050001_ios_alerts.sql) yet.
+  const save = (token: string) => rpc('save_push_token', Platform.OS === 'ios' ? { p_token: token, p_platform: 'ios' } : { p_token: token });
   const { data } = await Notifications.getDevicePushTokenAsync();
-  if (typeof data === 'string' && data) await rpc('save_push_token', { p_token: data });
+  if (typeof data === 'string' && data) await save(data);
   if (listening) return;
   listening = true;
   Notifications.addPushTokenListener(({ data: next }) => {
-    if (typeof next === 'string' && next) void rpc('save_push_token', { p_token: next }).catch(() => undefined);
+    if (typeof next === 'string' && next) void save(next).catch(() => undefined);
   });
 }
 

@@ -1,6 +1,8 @@
-// Sends one alert, "Sree has a page for you", to a person whose LookBack is closed (Firebase Cloud Messaging v1).
+// Sends one alert, "Sree has a page for you", to a person whose LookBack is closed: Firebase Cloud Messaging v1 for
+// Android, Apple's APNs directly for an iPhone (its push address is an APNs device token).
 // Called by the giver's app with its own session; the alert carries no part of the memory.
-// Secrets: FCM_SERVICE_ACCOUNT (the Firebase service account JSON). SUPABASE_URL and SUPABASE_SECRET_KEYS are built in
+// Secrets: FCM_SERVICE_ACCOUNT (the Firebase service account JSON); for iPhones APNS_KEY_ID, APNS_TEAM_ID,
+// APNS_PRIVATE_KEY (an APNs .p8 auth key, PEM text) and APNS_TOPIC (the bundle id, com.yearbook.app). SUPABASE_URL and SUPABASE_SECRET_KEYS are built in
 // (this project uses the new API keys, so there is no SUPABASE_SERVICE_ROLE_KEY).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -36,6 +38,56 @@ async function googleToken(sa: ServiceAccount): Promise<string> {
   return cached.token;
 }
 
+let apnsCached: { token: string; until: number } | null = null;
+/** APNs provider token: an ES256 JWT, reused for up to 50 minutes (Apple wants it renewed within the hour). */
+async function apnsToken(teamId: string, keyId: string, pemKey: string): Promise<string> {
+  if (apnsCached && apnsCached.until > Date.now()) return apnsCached.token;
+  const head = b64url(JSON.stringify({ alg: 'ES256', kid: keyId }));
+  const claims = b64url(JSON.stringify({ iss: teamId, iat: Math.floor(Date.now() / 1000) }));
+  const pem = pemKey.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(`${head}.${claims}`));
+  apnsCached = { token: `${head}.${claims}.${b64url(sig)}`, until: Date.now() + 50 * 60_000 };
+  return apnsCached.token;
+}
+
+/**
+ * One alert to an iPhone. App Store and TestFlight builds use Apple's production service, builds run from Xcode the
+ * sandbox one: a token the production service calls bad is tried on the sandbox before it is given up on.
+ * expo-notifications reads the app's data from the `body` key.
+ */
+async function sendApns(token: string, title: string, body: string, sender: string): Promise<{ ok: boolean; status: number; gone: boolean }> {
+  const teamId = Deno.env.get('APNS_TEAM_ID');
+  const keyId = Deno.env.get('APNS_KEY_ID');
+  const pemKey = Deno.env.get('APNS_PRIVATE_KEY');
+  const topic = Deno.env.get('APNS_TOPIC');
+  if (!teamId || !keyId || !pemKey || !topic) {
+    console.error('apns secrets missing');
+    return { ok: false, status: 500, gone: false };
+  }
+  const jwt = await apnsToken(teamId, keyId, pemKey);
+  const payload = JSON.stringify({
+    aps: { alert: { title, body }, sound: 'default', 'thread-id': `page-${sender}` },
+    body: { kind: 'page-offer', sender },
+  });
+  let last = { ok: false, status: 0, gone: false };
+  for (const host of ['api.push.apple.com', 'api.sandbox.push.apple.com']) {
+    const res = await fetch(`https://${host}/3/device/${token}`, {
+      method: 'POST',
+      headers: { authorization: `bearer ${jwt}`, 'apns-topic': topic, 'apns-push-type': 'alert', 'apns-priority': '10', 'apns-collapse-id': `page-${sender}` },
+      body: payload,
+    });
+    const reason = res.ok ? '' : ((await res.json().catch(() => ({}))) as { reason?: string }).reason ?? '';
+    if (res.ok) return { ok: true, status: res.status, gone: false };
+    console.error('apns send failed', host, res.status, reason);
+    last = { ok: false, status: res.status, gone: res.status === 410 || reason === 'Unregistered' };
+    if (reason !== 'BadDeviceToken') break;
+    last.gone = true; // Bad on both services: forget it.
+  }
+  return last;
+}
+
 /** A name fit for a notification title: no control or direction-flipping characters, one line, 40 letters at most. */
 function cleanName(name: unknown): string {
   if (typeof name !== 'string') return 'Someone';
@@ -69,9 +121,18 @@ Deno.serve(async (req) => {
   }
   if (!allowed) return reply(429, { error: 'Too many alerts; wait a while.' });
 
-  const { data: row, error: lookup } = await admin.from('push_tokens').select('token').eq('user_id', recipient).maybeSingle();
+  const { data: row, error: lookup } = await admin.from('push_tokens').select('token, platform').eq('user_id', recipient).maybeSingle();
   if (lookup) console.error('push token lookup failed', lookup.message);
   if (!row?.token) return reply(200, { sent: false, reason: lookup ? 'lookup-failed' : 'no-device' });
+
+  const title = `💌 ${from} has a page for you`;
+  const text = 'Open LookBack to receive it, straight from their phone.';
+  if (row.platform === 'ios') {
+    const sent = await sendApns(row.token, title, text, sender);
+    // Old address (the app was deleted or reinstalled): forget it.
+    if (sent.gone) await admin.from('push_tokens').delete().eq('user_id', recipient).eq('token', row.token);
+    return reply(200, { sent: sent.ok, status: sent.status });
+  }
 
   const sa = JSON.parse(Deno.env.get('FCM_SERVICE_ACCOUNT') ?? '{}') as ServiceAccount;
   const access = await googleToken(sa);
@@ -81,7 +142,7 @@ Deno.serve(async (req) => {
     body: JSON.stringify({
       message: {
         token: row.token,
-        notification: { title: `💌 ${from} has a page for you`, body: 'Open LookBack to receive it, straight from their phone.' },
+        notification: { title, body: text },
         data: { kind: 'page-offer', sender },
         android: { priority: 'HIGH', notification: { channel_id: 'pages', tag: `page-${sender}` } },
       },

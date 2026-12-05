@@ -8,6 +8,7 @@ import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { DiaryDock } from '../../components/DiaryDock';
 import { PersonSeal } from '../../components/PersonSeal';
 import { PressableScale } from '../../components/PressableScale';
+import { ReportSheet } from '../../components/ReportSheet';
 import { ActionRow, PageFooter, PageHeader, Panel, usePageContentStyle, useInkCard } from '../../components/Screen';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { settingsRepository } from '../../data';
@@ -25,6 +26,7 @@ const TILE = 100;
 /**
  * A friend's profile, its own page (opened from their portrait at the top of your chat, growing out of it): their
  * portrait big, whether you're friends, the best-friend heart, Show on widget (with a note on what that does), Remove,
+ * Block (and report, App Store rule 1.2),
  * and "Your memories together": only the pages you've given each other, no words.
  */
 export default function FriendScreen() {
@@ -39,6 +41,7 @@ export default function FriendScreen() {
   const given = useGivenPages(id);
   const { data: entries } = useAllEntries();
   const [removing, setRemoving] = useState(false);
+  const [blocking, setBlocking] = useState(false);
   const [widgetNote, setWidgetNote] = useState(false);
   const [pinned, setPinned] = useState(false);
   useEffect(() => {
@@ -73,7 +76,7 @@ export default function FriendScreen() {
           </View>
         ) : null}
         {person ? (
-          // One row of three, like every other control strip in the diary: best friend · widget · remove.
+          // One row, like every other control strip in the diary: best friend · widget · remove · block.
           <ActionRow actions={[
             { key: 'best', icon: best ? 'heart' : 'heart-outline', label: best ? 'Best ❤️' : 'Best friend', active: best,
               accessibilityLabel: best ? 'Best friends. Tap to undo' : 'Make them your best friend', onPress: () => void sharingRepository.setBest(id, !best) },
@@ -88,6 +91,7 @@ export default function FriendScreen() {
                 setWidgetNote(true);
               } },
             { key: 'remove', icon: 'person-remove-outline', label: 'Remove', accessibilityLabel: `Remove ${name}`, onPress: () => setRemoving(true) },
+            { key: 'block', icon: 'hand-left-outline', label: 'Block', accessibilityLabel: `Block or report ${name}`, onPress: () => setBlocking(true) },
           ]} />
         ) : null}
         {open.ready ? (
@@ -139,6 +143,7 @@ export default function FriendScreen() {
         }}
         onCancel={() => setRemoving(false)}
       />
+      <ReportSheet visible={blocking} mode="block" personId={id} name={name} onClose={() => setBlocking(false)} onBlocked={() => router.dismissTo('/shared')} />
     </Animated.View>
   );
 }

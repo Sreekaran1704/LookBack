@@ -3,6 +3,7 @@ import {
   isNoSavedCredentialFoundResponse,
   isSuccessResponse,
 } from 'react-native-nitro-google-signin';
+import { Platform } from 'react-native';
 
 /**
  * Only files and folders this app created are visible to it ("See, edit, create and delete only
@@ -12,14 +13,17 @@ export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 
 /** OAuth "Web application" client id from Google Cloud Console. Not a secret. Empty = backup is not set up in this build. */
 const WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '';
+/** OAuth "iOS" client id (iPhone only; its reversed form is the URL scheme app.config.js puts in the build). */
+const IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? '';
 
-export const googleConfigured = WEB_CLIENT_ID.length > 0;
+export const googleConfigured = WEB_CLIENT_ID.length > 0 && (Platform.OS !== 'ios' || IOS_CLIENT_ID.length > 0);
+const iosClientId = Platform.OS === 'ios' ? IOS_CLIENT_ID : null;
 
 let configured = false;
 function ensureConfigured(): void {
   if (!googleConfigured) throw new Error('Google sign-in is not set up in this build.');
   if (configured) return;
-  GoogleOneTapSignIn.configure({ webClientId: WEB_CLIENT_ID });
+  GoogleOneTapSignIn.configure({ webClientId: WEB_CLIENT_ID, iosClientId });
   configured = true;
 }
 
@@ -45,7 +49,7 @@ export function restoreGoogleAccount(): string | null {
 export async function chooseGoogleIdentity(nonceDigest?: string) {
   ensureConfigured();
   // Each interactive attempt gets its own nonce; backup-only sign-in uses the SDK default.
-  GoogleOneTapSignIn.configure({ webClientId: WEB_CLIENT_ID, nonce: nonceDigest ?? null });
+  GoogleOneTapSignIn.configure({ webClientId: WEB_CLIENT_ID, iosClientId, nonce: nonceDigest ?? null });
   await GoogleOneTapSignIn.checkPlayServices(true);
   // Always show the account chooser: this is "the Drive of their choice", not whichever account signs in silently.
   let response = await GoogleOneTapSignIn.presentExplicitSignIn();

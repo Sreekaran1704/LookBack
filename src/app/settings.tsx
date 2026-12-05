@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { memo } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, Linking, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { DiaryDock } from '../components/DiaryDock';
 import { ActionRow, CardTitle, Help, Row } from '../components/CardParts';
@@ -43,7 +43,11 @@ function SettingsScreen() {
   );
 }
 
-/** Private backup to the person's own Google Drive: connect an account, back up, see when it last ran. */
+const PRIVACY_URL = 'https://sreekaran1704.github.io/LookBack/privacy/';
+/** Where to reach the developer (App Store rule 1.2 wants it in apps where people talk to each other). */
+const CONTACT_URL = 'https://github.com/Sreekaran1704/LookBack/issues';
+
+/** The version, the first page again, the privacy policy and how to reach the developer. */
 function AboutCard({ palette }: { palette: YearPalette }) {
   const { colors, typography } = useTheme();
   return (
@@ -53,6 +57,8 @@ function AboutCard({ palette }: { palette: YearPalette }) {
         <Text style={[typography.handSmall, { color: colors.inkMuted }]}>version {Constants.expoConfig?.version ?? '1.0'}</Text>
       </Row>
       <ActionRow label="Read the first page again" divider onPress={() => router.push('/welcome')} />
+      <ActionRow label="Privacy policy" divider onPress={() => void Linking.openURL(PRIVACY_URL)} />
+      <ActionRow label="Contact us · report a problem" divider onPress={() => void Linking.openURL(CONTACT_URL)} />
       <Help>Write what weighs on you. It comes back to you on the same day next year, so you can see how it feels now.</Help>
     </Panel>
   );

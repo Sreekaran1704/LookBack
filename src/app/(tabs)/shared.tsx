@@ -78,7 +78,7 @@ function SharedScreen() {
             <Text style={[typography.heading, { color: bar.ink }]}>Give a page to someone you trust</Text>
             <Text style={[typography.caption, { color: bar.muted }]}>
               {account.available
-                ? 'Connect your Google account on the You page first. It only lets your phones find each other: a page goes straight from your phone to theirs, encrypted; if their phone is off, it waits sealed so only their phone can open it.'
+                ? `Connect ${account.appleAvailable ? 'Google or Apple' : 'your Google account'} on the You page first. It only lets your phones find each other: a page goes straight from your phone to theirs, encrypted; if their phone is off, it waits sealed so only their phone can open it.`
                 : "Giving pages isn't switched on in this build yet."}
             </Text>
             {account.available ? <PillButton label="Connect on You" icon="person-circle-outline" tone="dark" large onPress={() => router.navigate('/you')} /> : null}

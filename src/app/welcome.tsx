@@ -15,7 +15,8 @@ import { PortraitChoices } from '../components/PortraitChoices';
 import { Buddy } from '../components/scrapbook/Buddy';
 import { FilmPortrait } from '../components/scrapbook/FilmPortrait';
 import { PaperBackground } from '../components/scrapbook/PaperBackground';
-import { accountRepository, backupRepository, DEFAULT_REMINDER, settingsRepository, type BackupStatus } from '../data';
+import { accountRepository, backupRepository, DEFAULT_REMINDER, settingsRepository, type AccountStatus, type BackupStatus } from '../data';
+import { AppleSignInButton } from '../components/AppleSignIn';
 import { useProfile, useReminderSettings, useToday } from '../hooks/useData';
 import { parseLocalDate } from '../lib/dates';
 import { encodePortrait, portraitFor, randomPortrait, type Portrait } from '../lib/portrait';
@@ -245,10 +246,27 @@ function ReminderStep({ onNext }: { onNext: () => void }) {
 
 function BackupStep({ onNext }: { onNext: () => void }) {
   const [status, setStatus] = useState<BackupStatus | null>(null);
+  const [account, setAccount] = useState<AccountStatus | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     backupRepository.getStatus().then(setStatus, () => undefined);
+    accountRepository.getStatus().then(setAccount, () => undefined);
   }, []);
+  // iPhone: Sign in with Apple sits beside Google (App Store rule 4.8). It makes you findable to friends; Drive can be
+  // added later on You → Google & backup.
+  const connectApple = async () => {
+    setBusy(true);
+    try {
+      if (await accountRepository.connectApple()) {
+        successHaptic();
+        onNext();
+      }
+    } catch (error) {
+      Alert.alert("Couldn't sign in", error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
   const connect = async () => {
     setBusy(true);
     try {
@@ -273,6 +291,7 @@ function BackupStep({ onNext }: { onNext: () => void }) {
   return (
     <Page title="Keep a copy?" body={`Your diary lives on this phone. Connect Google to keep a private copy in your own Drive (a "${status?.folder ?? 'LookBack'}" folder only you can see) and to let people you trust give you pages.`}>
       {status?.available ? <PillButton label={busy ? 'Connecting…' : 'Connect Google'} icon="logo-google" tone="dark" large onPress={connect} disabled={busy} /> : null}
+      {account?.appleAvailable ? <AppleSignInButton onPress={connectApple} disabled={busy} /> : null}
       <PillButton label="Maybe later" large onPress={onNext} />
     </Page>
   );
