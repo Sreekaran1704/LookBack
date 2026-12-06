@@ -1,4 +1,4 @@
-import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, type AudioSource } from 'expo-audio';
 import { useEffect } from 'react';
 import { useSharedValue, withTiming } from 'react-native-reanimated';
 import type { VoicePlayer } from '../components/scrapbook/Waveform';
@@ -13,7 +13,7 @@ const REWIND_MS = 600;
  * along it is (a shared value, so only the waveform's clip moves), whether it is playing, and a toggle.
  * At the end it rewinds, ready to be heard again.
  */
-export function useVoicePlayback(uri: string | null): VoicePlayer | undefined {
+export function useVoicePlayback(uri: AudioSource): VoicePlayer | undefined {
   const player = useAudioPlayer(uri, { updateInterval: UPDATE_MS });
   const status = useAudioPlayerStatus(player);
   const progress = useSharedValue(0);

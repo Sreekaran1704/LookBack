@@ -1,15 +1,15 @@
 import * as ImagePicker from 'expo-image-picker';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { revealKeepsake } from '../components/KeepsakeReveal';
-import { MentionSheet } from '../components/MentionSheet';
+import { MentionSheet, MentionSuggest } from '../components/MentionSheet';
 import { PressableScale } from '../components/PressableScale';
 import { giveMemory } from '../data/social/postman';
 import { usePeople } from '../hooks/useSharing';
-import { mentionLine, type Mention } from '../lib/mentions';
-import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
+import { completeMention, finishedMentions, mentionLine, mentionSuggestions, toggleMention, typingMention, type Mention } from '../lib/mentions';
+import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { PillButton } from '../components/Buttons';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { ActionBar, PageHeader, usePageContentStyle, type BarAction } from '../components/Screen';
@@ -21,17 +21,16 @@ import { ShredAway } from '../components/scrapbook/ShredAway';
 import { sheetIn, sheetOut } from '../components/transitions';
 import { VoiceStrip, useVoiceRecording, type VoiceDraft } from '../components/VoiceRecorder';
 import { entriesRepository, newEntryId, resolvePhotoUri, resolveVoiceUri, type Entry, type PhotoChange, type VoiceChange } from '../data';
+import { clearEntryDraft, readEntryDraft, storeEntryDraft } from '../data/entryDraft';
 import { useToday } from '../hooks/useData';
 import { useVoicePlayback } from '../hooks/useVoicePlayback';
 import { formatDisplayDate, resurfaceDate } from '../lib/dates';
-import { rejectHaptic, successHaptic, thudHaptic } from '../lib/haptics';
+import { rejectHaptic, successHaptic } from '../lib/haptics';
 import { useTheme } from '../theme';
 
 const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8 };
 /** The page is what you write on, so it is drawn big. */
 const PAGE_RATIO = 0.92;
-/** On saving, the page is shown this wide while the seal is pressed onto it. */
-const SEALED_RATIO = 0.7;
 /** The wax seal: its size, and how big it starts before it is pressed down. */
 const SEAL_SIZE = 92;
 const SEAL_FROM = 1.8;
@@ -47,6 +46,12 @@ const REVEAL_DELAY_MS = 450;
  */
 export default function EntryScreen() {
   const theme = useTheme();
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const captureStarted = useRef(false);
+  const wrotePage = useRef(false);
+  const saveInProgress = useRef(false);
+  const dismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (dismissTimer.current) clearTimeout(dismissTimer.current); }, []);
   const { colors, spacing, typography } = theme;
   const pageContent = usePageContentStyle({ withNavBar: false, gap: false, thumbBar: true });
   const { width } = useWindowDimensions();
@@ -59,17 +64,28 @@ export default function EntryScreen() {
   const [text, setText] = useState('');
   const [photo, setPhoto] = useState<PhotoChange>({ kind: 'keep' });
   const [previewUri, setPreviewUri] = useState<string | null>(null);
-  const [photoSheet, setPhotoSheet] = useState(false);
+  const [photoSheet, setPhotoSheet] = useState(mode === 'photo');
   // Friends mentioned on the page, and the ones to send it to when it's sealed.
   const [friendSheet, setFriendSheet] = useState(false);
   const [mentions, setMentions] = useState<Mention[]>([]);
   const [notify, setNotify] = useState<string[]>([]);
   const friends = usePeople().filter((p) => p.friends);
+  // "@an" being typed at the end of the words: the friends it could be.
+  const typing = typingMention(text);
+  const suggestions = typing && friends.length ? mentionSuggestions(friends, typing.query, mentions) : [];
+  const addMentions = (people: readonly Mention[]) =>
+    setMentions((list) => people.reduce((acc, p) => (acc.some((m) => m.id === p.id) ? acc : toggleMention(acc, p)), list));
+  const onWords = (next: string) => {
+    // A name written out in full after an @ ("@Anitha ") counts as picking them.
+    const { text: words, found } = friends.length ? finishedMentions(next, friends) : { text: next, found: [] };
+    if (found.length) addMentions(found.map((p) => ({ id: p.id, name: p.name })));
+    setText(words);
+  };
   // Known before saving, so the page you see is exactly the one saved.
   const [entryId, setEntryId] = useState(newEntryId);
   const [existingEntry, setExistingEntry] = useState<Entry | null>(null);
   const [saving, setSaving] = useState(false);
-  const [sealing, setSealing] = useState<Entry | null>(null);
+  const [sealing, setSealing] = useState(false);
   /** Taking the voice note off asks first (only the voice goes; the words and photo stay). */
   const [askRemoveVoice, setAskRemoveVoice] = useState(false);
   const [askDelete, setAskDelete] = useState(false);
@@ -80,7 +96,9 @@ export default function EntryScreen() {
   const rec = useVoiceRecording((draft) => changeVoice(draft));
 
   useEffect(() => {
-    entriesRepository.getByDate(today).then((existing) => {
+    let active = true;
+    Promise.all([entriesRepository.getByDate(today), readEntryDraft(today)]).then(([existing, draft]) => {
+      if (!active) return;
       if (existing) {
         setIsEdit(true);
         setText(existing.text);
@@ -90,9 +108,35 @@ export default function EntryScreen() {
         setMentions(existing.mentions ?? []);
         if (existing.voicePath) setVoiceDraft({ uri: resolveVoiceUri(existing.voicePath), wave: existing.voiceWave ?? [], ms: existing.voiceMs ?? 0 });
       }
+      if (draft && draft.base === (existing?.updatedAt ?? null)) {
+        setText(draft.text);
+        setMentions(draft.mentions);
+        setPhoto(draft.photo);
+        if (draft.photo.kind !== 'keep') setPreviewUri(draft.photo.kind === 'set' ? draft.photo.sourceUri : null);
+        setVoice(draft.voice);
+        if (draft.voice.kind !== 'keep') setVoiceDraft(draft.voice.kind === 'set' ? { uri: draft.voice.sourceUri, wave: draft.voice.wave, ms: draft.voice.ms } : null);
+      }
       setLoaded(true);
-    });
+    }).catch(() => { if (active) Alert.alert("Couldn't open today's page"); });
+    return () => { active = false; };
   }, [today]);
+
+  useEffect(() => {
+    if (!loaded || captureStarted.current || !mode) return;
+    captureStarted.current = true;
+    if (mode === 'voice' && !voiceDraft) void rec.start();
+  }, [loaded, mode, rec, voiceDraft]);
+
+  useEffect(() => {
+    if (!loaded || wrotePage.current) return;
+    const base = existingEntry?.updatedAt ?? null;
+    const changed = text !== (existingEntry?.text ?? '') || photo.kind !== 'keep' || voice.kind !== 'keep'
+      || JSON.stringify(mentions) !== JSON.stringify(existingEntry?.mentions ?? []);
+    void (changed ? storeEntryDraft(today, { base, text, photo, voice, mentions }) : clearEntryDraft(today))
+      .catch(() => undefined);
+  }, [today, loaded, existingEntry, text, photo, voice, mentions]);
+
+  const allowClose = usePreventRemove(saving);
 
   async function pick(source: 'library' | 'camera') {
     if (source === 'camera') {
@@ -127,10 +171,14 @@ export default function EntryScreen() {
   const comesBack = formatDisplayDate(resurfaceDate(today));
 
   async function save() {
-    if (!canSave) return;
+    if (!canSave || rec.recording || saveInProgress.current) return;
+    saveInProgress.current = true;
     setSaving(true);
     try {
       const saved = await entriesRepository.saveForDate({ localDate: today, text, photo, voice, id: entryId, mentions });
+      wrotePage.current = true;
+      void clearEntryDraft(today).catch(() => undefined);
+      Keyboard.dismiss();
       successHaptic();
       // A new page earns this month's keepsake a piece: show it arriving once the writing page has gone.
       const earned = existingEntry === null;
@@ -138,20 +186,23 @@ export default function EntryScreen() {
       // Friends you chose to send it to get it in your chat with them (straight to their phone, or sealed in the mailbox).
       const sendTo = mentions.filter((m) => notify.includes(m.id));
       for (const m of sendTo) void giveMemory(saved.id, m.id).catch(() => undefined);
-      const message = sendTo.length ? `Sealed · sent to ${sendTo.map((m) => m.name).join(', ')}` : `Sealed until ${comesBack}`;
-      if (reduceMotion) {
+      // A diary page isn't locked (you can read and edit it straight away): it's saved, and comes back next year. Only
+      // letters to future you are sealed.
+      const message = sendTo.length ? `Saved · sent to ${sendTo.map((m) => m.name).join(', ')}` : `Saved · back on ${comesBack}`;
+      const finish = () => {
         statusPill.show(message);
+        setSaving(false);
+        allowClose();
         router.back();
         reveal();
-        return;
+      };
+      if (reduceMotion) finish();
+      else {
+        setSealing(true);
+        dismissTimer.current = setTimeout(finish, 620);
       }
-      setSealing(saved);
-      setTimeout(() => {
-        statusPill.show(message);
-        router.back();
-        reveal();
-      }, theme.motion.celebrationMs + SEAL_DELAY_MS);
     } catch (error) {
+      saveInProgress.current = false;
       setSaving(false);
       Alert.alert("Couldn't save", error instanceof Error ? error.message : String(error));
     }
@@ -229,7 +280,7 @@ export default function EntryScreen() {
     <View style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
       {/* padding on both platforms: the page shrinks above the keyboard, so everything can be scrolled into view while typing. */}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+      <KeyboardAvoidingView pointerEvents={sealing ? 'none' : 'auto'} style={{ flex: 1 }} behavior="padding">
         <ScrollView
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -250,9 +301,9 @@ export default function EntryScreen() {
                 loaded
                   ? {
                       value: text,
-                      onChangeText: setText,
+                      onChangeText: onWords,
                       placeholder: 'What is weighing on you today?',
-                      autoFocus: !isEdit && !voiceDraft,
+                      autoFocus: !mode && !isEdit && !voiceDraft,
                       onFocus: () => {
                         setPhotoSheet(false);
                         setFriendSheet(false);
@@ -262,6 +313,7 @@ export default function EntryScreen() {
                   : undefined
               }
             />
+            {sealing ? <SealPress until={comesBack} /> : null}
             {mentions.length ? (
               <PressableScale onPress={() => setFriendSheet(true)} accessibilityRole="button" accessibilityLabel={`${mentionLine(mentions)}. Change`}>
                 <View style={[styles.row, { gap: spacing.xs, alignItems: 'center' }]}>
@@ -294,13 +346,21 @@ export default function EntryScreen() {
             {previewUri ? <PillButton label="Take the photo out" icon="close" onPress={removePhoto} /> : null}
           </Animated.View>
         ) : null}
+        {suggestions.length && typing && !friendSheet ? (
+          <MentionSuggest
+            people={suggestions}
+            onPick={(p) => {
+              setText(completeMention(text, typing.start, p.name));
+              addMentions([{ id: p.id, name: p.name }]);
+            }}
+          />
+        ) : null}
         {friendSheet ? <MentionSheet friends={friends} mentions={mentions} notify={notify} onChange={setMentions} onNotify={setNotify} /> : null}
         {/* The page's buttons at the foot, where a thumb reaches them; they ride up with the keyboard. */}
         <VoiceStrip rec={rec} value={rec.recording ? null : voiceDraft} player={voicePlayer} onRemove={() => setAskRemoveVoice(true)} accent={colors.giltBright} />
         <ActionBar withNavBar={false} actions={actions} />
       </KeyboardAvoidingView>
 
-      {sealing ? <SealPress entry={sealing} width={width * SEALED_RATIO} until={comesBack} /> : null}
       <ConfirmSheet
         visible={askRemoveVoice}
         title="Take the tape out?"
@@ -348,61 +408,26 @@ export default function EntryScreen() {
   );
 }
 
-/**
- * Saving: the page settles in the middle, and a wax seal with the diary's stamp in it comes down onto its corner
- * with a soft thud. Then the line it is sealed until.
- */
-function SealPress({ entry, width, until }: { entry: Entry; width: number; until: string }) {
+/** Press the stamp onto the original sheet, keeping the writing in place. */
+function SealPress({ until }: { until: string }) {
   const theme = useTheme();
-  const { colors, typography, spacing, motion } = theme;
-  const page = useSharedValue(0);
-  const scrim = useSharedValue(0);
+  const { colors, typography } = theme;
   const seal = useSharedValue(0);
   useEffect(() => {
-    scrim.set(withTiming(1, { duration: motion.imageFadeMs }));
-    page.set(withSpring(1, motion.lift));
-    seal.set(withDelay(SEAL_DELAY_MS, withTiming(1, { duration: 240 })));
-    const t = setTimeout(thudHaptic, SEAL_DELAY_MS + 220);
-    return () => clearTimeout(t);
-  }, [page, scrim, seal, motion.imageFadeMs, motion.lift]);
-  const pageStyle = useAnimatedStyle(() => ({ transform: [{ scale: 0.85 + 0.15 * page.get() }], opacity: Math.min(1, page.get() * 2) }));
-  const scrimStyle = useAnimatedStyle(() => ({ opacity: scrim.get() }));
-  const sealStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, seal.get() * 1.6), transform: [{ scale: SEAL_FROM - (SEAL_FROM - 1) * seal.get() }, { rotate: '-12deg' }] }));
-  const lineStyle = useAnimatedStyle(() => ({ opacity: seal.get() }));
+    seal.set(withDelay(70, withTiming(1, { duration: SEAL_DELAY_MS })));
+  }, [seal]);
+  const style = useAnimatedStyle(() => ({
+    opacity: seal.get(),
+    transform: [{ scale: SEAL_FROM - (SEAL_FROM - 1) * seal.get() }, { rotate: '-12deg' }],
+  }));
   return (
-    <View style={[StyleSheet.absoluteFill, styles.center]} pointerEvents="auto">
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, scrimStyle]} />
-      <Animated.View style={pageStyle}>
-        <ScrapObject entry={entry} width={width} numberOfLines={6} lift={2} />
-        {/* The wax seal, pressed onto the page's lower corner, with the diary's stamp in it. */}
-        <Animated.View
-          style={[
-            {
-              position: 'absolute',
-              right: -SEAL_SIZE * 0.25,
-              bottom: -SEAL_SIZE * 0.3,
-              width: SEAL_SIZE,
-              height: SEAL_SIZE,
-              borderRadius: SEAL_SIZE / 2,
-              backgroundColor: colors.wax,
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: `0px 6px 12px rgba(0,0,0,0.5), inset 0px 0px 0px 6px rgba(0,0,0,0.14), inset 0px 3px 6px rgba(255,200,180,0.25)`,
-            },
-            sealStyle,
-          ]}
-        >
-          <Buddy size={SEAL_SIZE * 0.78} entrance={false} />
-        </Animated.View>
+    <View pointerEvents="none" style={{ position: 'absolute', right: 4, bottom: 0, alignItems: 'flex-end', gap: 8 }}>
+      <Animated.View style={[{ width: SEAL_SIZE, height: SEAL_SIZE, borderRadius: SEAL_SIZE / 2, backgroundColor: colors.wax, alignItems: 'center', justifyContent: 'center', boxShadow: theme.shadow(colors.wax) }, style]}>
+        <Buddy size={SEAL_SIZE * 0.78} entrance={false} />
       </Animated.View>
-      <Animated.Text style={[typography.caption, { color: colors.onDesk, marginTop: spacing.xxl, textAlign: 'center', alignSelf: 'stretch' }, lineStyle]}>
-        Sealed until {until}
-      </Animated.Text>
+      <Text style={[typography.caption, { color: colors.onDesk }]}>Back on {until}</Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  row: { flexDirection: 'row' },
-  center: { alignItems: 'center', justifyContent: 'center' },
-});
+const styles = StyleSheet.create({ row: { flexDirection: 'row' } });

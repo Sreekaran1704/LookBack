@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { selectHaptic } from '../lib/haptics';
-import { PORTRAIT_OPTIONS, PORTRAIT_SECTIONS, PORTRAIT_TABS, type Portrait, type PortraitPart } from '../lib/portrait';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import type { IconName } from './Buttons';
+import { offeredOptions, PORTRAIT_OPTIONS, PORTRAIT_SECTIONS, PORTRAIT_TABS, type Portrait, type PortraitPart, type PortraitZoom } from '../lib/portrait';
 import { useTheme, withAlpha } from '../theme';
 import { PressableScale } from './PressableScale';
 import { Panel } from './Screen';
-import { PORTRAIT_SWATCHES } from './scrapbook/FilmPortrait';
+import { PORTRAIT_SWATCHES, PortraitPart as PartPicture } from './scrapbook/FilmPortrait';
 
-const SWATCH = 30;
-const TAB_ICONS: Record<string, IconName> = { face: 'happy-outline', eyes: 'eye-outline', hair: 'cut-outline', style: 'shirt-outline' };
+const SWATCH = 34;
+/** A choice's picture, and the tab's own little picture. */
+const TILE = 62;
+const TAB_PIC = 34;
 
 /**
  * The portrait maker's choices on a paper card, in a few tabs (Face · Eyes · Hair · Style) so it's a short list at a
@@ -24,14 +24,16 @@ export function PortraitChoices({ value, onChange }: { value: Portrait; onChange
   return (
     <Panel single>
       <View style={{ marginBottom: spacing.sm }}>
-        <PartTabs value={tab} onChange={setTab} />
+        <PartTabs value={tab} onChange={setTab} portrait={value} />
       </View>
-      {PORTRAIT_SECTIONS.filter((s) => parts.includes(s.part)).map(({ part, label, swatch }) => (
+      {PORTRAIT_SECTIONS.filter((s) => parts.includes(s.part)).map(({ part, label, zoom, swatch }) => (
         <OptionRow
           key={part}
           part={part}
           label={label}
+          zoom={zoom}
           swatch={!!swatch}
+          portrait={value}
           value={value[part]}
           onPick={(i) => {
             selectHaptic();
@@ -44,10 +46,10 @@ export function PortraitChoices({ value, onChange }: { value: Portrait; onChange
 }
 
 /**
- * The maker's tabs: four equal places in a row, each an icon over a short label; the chosen one is a filled ink tab
- * exactly its own size (no sliding highlight to drift out of line with the words).
+ * The maker's tabs: four equal places in a row, each a little round picture of you looking at that area (your whole
+ * face, your eyes, your hair, your clothes) over a short label; the chosen one is a filled ink tab exactly its own size.
  */
-function PartTabs({ value, onChange }: { value: string; onChange: (key: string) => void }) {
+function PartTabs({ value, onChange, portrait }: { value: string; onChange: (key: string) => void; portrait: Portrait }) {
   const { colors, typography, spacing } = useTheme();
   return (
     <View accessibilityRole="tablist" style={[styles.tabs, { backgroundColor: withAlpha(colors.ink, 0.06), borderColor: withAlpha(colors.ink, 0.15) }]}>
@@ -67,7 +69,9 @@ function PartTabs({ value, onChange }: { value: string; onChange: (key: string) 
             style={{ flex: 1 }}
           >
             <View style={[styles.tab, { backgroundColor: on ? colors.ink : 'transparent', paddingVertical: spacing.xs }]}>
-              <Ionicons name={TAB_ICONS[t.key] ?? 'ellipse-outline'} size={20} color={on ? colors.panel : colors.inkMuted} />
+              <View style={[styles.tabPic, { borderColor: on ? colors.panel : withAlpha(colors.ink, 0.2) }]}>
+                <PartPicture portrait={portrait} zoom={t.zoom} size={TAB_PIC} />
+              </View>
               <Text numberOfLines={1} style={[typography.label, { color: on ? colors.panel : colors.ink, fontSize: 16, lineHeight: 20, textAlign: 'center', alignSelf: 'stretch' }]}>
                 {`${t.label} `}
               </Text>
@@ -83,7 +87,9 @@ function PartTabs({ value, onChange }: { value: string; onChange: (key: string) 
  * One part's choices as a sideways row. It keeps its chosen option in view: placed there when it opens, and slid
  * to it when it changes (Surprise me) and is off to one side.
  */
-function OptionRow({ part, label, swatch, value, onPick }: { part: PortraitPart; label: string; swatch: boolean; value: number; onPick: (i: number) => void }) {
+function OptionRow({ part, label, zoom, swatch, portrait, value, onPick }: {
+  part: PortraitPart; label: string; zoom: PortraitZoom; swatch: boolean; portrait: Portrait; value: number; onPick: (i: number) => void;
+}) {
   const { colors, spacing, typography } = useTheme();
   const scroller = useRef<ScrollViewInstance>(null);
   const items = useRef<{ x: number; w: number }[]>([]);
@@ -103,7 +109,11 @@ function OptionRow({ part, label, swatch, value, onPick }: { part: PortraitPart;
   }, [value]);
   return (
     <View style={{ paddingVertical: spacing.xs }}>
-      <Text style={[typography.caption, { color: colors.inkMuted }]}>{label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>
+        <Text style={[typography.stamp, { color: colors.ink, letterSpacing: 1.6 }]}>{label.toUpperCase()}</Text>
+        {/* The chosen one's name, quietly: the pictures say what it is. */}
+        {swatch ? null : <Text numberOfLines={1} style={[typography.caption, { color: colors.inkMuted, flex: 1 }]}>{`${PORTRAIT_OPTIONS[part][value] ?? ''} `}</Text>}
+      </View>
       <ScrollView
         ref={scroller}
         horizontal
@@ -117,7 +127,8 @@ function OptionRow({ part, label, swatch, value, onPick }: { part: PortraitPart;
         }}
         contentContainerStyle={{ gap: spacing.sm, paddingVertical: spacing.sm, paddingRight: spacing.lg }}
       >
-        {PORTRAIT_OPTIONS[part].map((option, i) => {
+        {offeredOptions(part).map((i) => {
+          const option = PORTRAIT_OPTIONS[part][i]!;
           const chosen = value === i;
           const color = swatch ? PORTRAIT_SWATCHES[part]?.[i] : undefined;
           return (
@@ -141,10 +152,10 @@ function OptionRow({ part, label, swatch, value, onPick }: { part: PortraitPart;
                   <View style={[styles.swatch, { backgroundColor: color, borderColor: withAlpha(colors.ink, 0.25) }]} />
                 </View>
               ) : (
-                <View style={[styles.chip, { backgroundColor: chosen ? colors.ink : 'transparent', borderColor: chosen ? colors.ink : withAlpha(colors.ink, 0.3) }]}>
-                  <Text numberOfLines={1} style={[typography.label, { color: chosen ? colors.panel : colors.ink, fontSize: 16, lineHeight: 20, paddingRight: 0 }]}>
-                    {`${option} `}
-                  </Text>
+                <View style={[styles.tileRing, { borderColor: chosen ? colors.ink : 'transparent' }]}>
+                  <View style={[styles.tile, { borderColor: withAlpha(colors.ink, chosen ? 0.4 : 0.18) }]}>
+                    <PartPicture portrait={{ ...portrait, [part]: i }} zoom={zoom} size={TILE} />
+                  </View>
                 </View>
               )}
             </PressableScale>
@@ -157,8 +168,10 @@ function OptionRow({ part, label, swatch, value, onPick }: { part: PortraitPart;
 
 const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth * 2 },
-  tab: { alignItems: 'center', justifyContent: 'center', borderRadius: 10, minHeight: 52 },
-  chip: { height: 38, paddingHorizontal: 14, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth * 2, alignItems: 'center', justifyContent: 'center' },
+  tab: { alignItems: 'center', justifyContent: 'center', borderRadius: 10, minHeight: 64, gap: 2 },
+  tabPic: { width: TAB_PIC + 4, height: TAB_PIC + 4, borderRadius: (TAB_PIC + 4) / 2, borderWidth: 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  tileRing: { padding: 3, borderRadius: 16, borderWidth: 2 },
+  tile: { width: TILE, height: TILE, borderRadius: 12, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth * 2 },
   swatchRing: { padding: 3, borderRadius: SWATCH, borderWidth: 1.5 },
   swatch: { width: SWATCH, height: SWATCH, borderRadius: SWATCH / 2, borderWidth: StyleSheet.hairlineWidth * 2 },
 });

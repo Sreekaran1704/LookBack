@@ -69,7 +69,7 @@ function MemoriesScreen() {
         today={today}
         width={contentW}
         onOpen={() => todayEntry && router.push(`/memory/${todayEntry.id}`)}
-        onWrite={() => router.push('/entry')}
+        onWrite={(mode) => router.push({ pathname: '/entry', params: { mode } })}
         onStartWriting={() => setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, todayY.current - spacing.md), animated: true }), WRITE_SCROLL_DELAY_MS)}
       />
       {comesBack ? null : extras}

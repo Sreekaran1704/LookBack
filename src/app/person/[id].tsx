@@ -1,12 +1,16 @@
+import { GestureDetector } from 'react-native-gesture-handler';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { KeyboardAvoidingView, ScrollView, Text, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import { BackHandler, Keyboard, KeyboardAvoidingView, ScrollView, Text, View, StyleSheet } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import type { IconName } from '../../components/Buttons';
 import { Composer, MessageMenu, ReactionChips, SnippetSheet, VoiceBubble, type SnippetBubble } from '../../components/Chat';
 import { SongCard, SongSheet } from '../../components/Songs';
+import { Dust } from '../../components/Dust';
+import { FlipItem, dropIn, flyBetween, liftOut, useFlip, useFlipListStyle } from '../../components/FlipList';
+import { makeImageFromView, type SkImage } from '@shopify/react-native-skia';
 import { parseSong, type Song } from '../../lib/song';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { DiaryDock } from '../../components/DiaryDock';
@@ -21,7 +25,7 @@ import { sharingRepository } from '../../data/sharingRepository';
 import { deleteForEveryone, deleteForMe, seeChat, sendChat } from '../../data/social/postman';
 import { useAppOpen } from '../../hooks/useAppOpen';
 import { useAllEntries, useProfile, useToday } from '../../hooks/useData';
-import { useGivenPages, useGonePeople, useMessages, useOutbox, usePeople, useReactions, useReceivedLetters } from '../../hooks/useSharing';
+import { threadLoaded, useGivenPages, useGonePeople, useMessages, useOutbox, usePeople, useReactions, useReceivedLetters } from '../../hooks/useSharing';
 import { canUnsend, chatUnlocked, reactionsOn } from '../../lib/chat';
 import { formatDisplayDate, toLocalDate } from '../../lib/dates';
 import { groupByPerson } from '../../lib/sharedPeople';
@@ -30,6 +34,17 @@ import { mixHex, useTheme, withAlpha } from '../../theme';
 const fileUri = (path: string | null) => (path ? sharingRepository.fileUri(path) : null);
 const SEAL = 48;
 const THUMB = 56;
+/** The memories are built this long after the chat has opened, out of sight (hidden, so they cost nothing to draw). */
+const MEM_BUILD_MS = 600;
+const MEM_BEHIND = 0;
+/** The chat crumbling to dust (and gathering back), and when the memories start to fall in. */
+const DUST_MS = 1000;
+/** The chat's picture for the dust is taken ahead, once the chat has been still this long. */
+const SNAP_AFTER_MS = 450;
+const DROP_AFTER_MS = 380;
+/** Coming back: how long the chat takes to fade in, starting as the cards lift away. */
+const CHAT_BACK_MS = 300;
+const CHAT_BACK_AFTER_MS = 120;
 
 /**
  * Your chat with one friend (opened from Chat, growing out of their row like an app opening): their portrait at the
@@ -41,8 +56,10 @@ const THUMB = 56;
  */
 export default function PersonScreen() {
   const { id, x, y } = useLocalSearchParams<{ id: string; x?: string; y?: string }>();
-  // Opens like an app on a Samsung phone: out of the row you tapped; the thread is built once it has opened.
-  const open = useAppOpen({ x, y });
+  // Slides in like a messaging app, whole: it waits (briefly) for the thread so nothing pops in after.
+  const messages = useMessages(id);
+  const given = useGivenPages(id);
+  const open = useAppOpen({ x, y }, threadLoaded(id));
   const theme = useTheme();
   const { colors, typography, spacing } = theme;
   const content = usePageContentStyle({ thumbBar: true });
@@ -50,8 +67,6 @@ export default function PersonScreen() {
   const letters = useReceivedLetters();
   const outbox = useOutbox();
   const gone = useGonePeople();
-  const given = useGivenPages(id);
-  const messages = useMessages(id);
   const reactions = useReactions();
   const { data: entries } = useAllEntries();
   const { data: profile } = useProfile();
@@ -59,6 +74,132 @@ export default function PersonScreen() {
   const statusPill = useStatusPill();
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const [memoryMode, setMemoryMode] = useState(false);
+  const reduced = useReducedMotion();
+  // Two lists that both stay built: the chat, and the memories (only the pages, as big cards). Switching flies each
+  // page from its bubble to its card (and back) like Tidy up; nothing is built or thrown away on the way.
+  const chatFlip = useFlip(true);
+  const memFlip = useFlip(false);
+  const chatListStyle = useFlipListStyle(chatFlip);
+  const memListStyle = useFlipListStyle(memFlip, MEM_BEHIND);
+  const memScroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [memBuilt, setMemBuilt] = useState(false);
+  const afterBuilt = useRef<(() => void) | null>(null);
+  const memPlaced = useRef(false);
+  const modeWash = useSharedValue(0);
+  const switching = useRef(false);
+  const followsNewest = useRef(true);
+  const userScrolled = useRef(false);
+  const washMotion = useAnimatedStyle(() => ({ opacity: modeWash.get() }));
+  useEffect(() => {
+    if (!open.ready || memBuilt) return;
+    const t = setTimeout(() => setMemBuilt(true), MEM_BUILD_MS);
+    return () => clearTimeout(t);
+  }, [open.ready, memBuilt]);
+  // Chat → Memories: the chat crumbles to dust like a snap, then the memories fall into the box. Back: the cards lift
+  // away while the chat fades back in. (Reduced motion: a plain cross-fade.)
+  const chatView = useRef<ComponentRef<typeof View>>(null);
+  const [chatSize, setChatSize] = useState({ w: 0, h: 0 });
+  const [dust, setDust] = useState<SkImage | null>(null);
+  const dustP = useSharedValue(0);
+  const dustShown = useSharedValue(0);
+  // Kept just above nothing (not 0) so its texture is drawn and ready the moment it's needed.
+  const dustStyle = useAnimatedStyle(() => ({ opacity: Math.max(0.002, dustShown.get()) }));
+  // The picture of the chat is taken ahead of time, while the chat is still (taking it on the tap cost a 50 ms pause
+  // before anything moved). Anything that changes the chat (a scroll, a new message) throws it away and takes another.
+  const snap = useRef<SkImage | null>(null);
+  const snapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inMemories = useRef(false);
+  const takeSnapLater = (ms = SNAP_AFTER_MS) => {
+    snap.current = null;
+    if (snapTimer.current) clearTimeout(snapTimer.current);
+    if (reduced) return;
+    snapTimer.current = setTimeout(() => {
+      if (inMemories.current || switching.current) return;
+      makeImageFromView(chatView as never)
+        .then((image) => {
+          if (!image || inMemories.current || switching.current) return;
+          snap.current = image;
+          setDust(image);
+        })
+        .catch(() => undefined);
+    }, ms);
+  };
+  useEffect(() => () => { if (snapTimer.current) clearTimeout(snapTimer.current); }, []);
+  useEffect(() => {
+    if (open.ready) takeSnapLater(1200);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once the chat has opened
+  }, [open.ready]);
+  const afterFrames = (run: () => void) => requestAnimationFrame(() => requestAnimationFrame(run));
+  const finish = () => { switching.current = false; };
+  /** What to start once the page has switched modes (run a frame after React has drawn it). */
+  const afterSwitch = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const run = afterSwitch.current;
+    if (!run) return;
+    afterSwitch.current = null;
+    const frame = requestAnimationFrame(run);
+    return () => cancelAnimationFrame(frame);
+  }, [memoryMode]);
+  const changeMode = () => {
+    if (switching.current) return;
+    // Tapped before the memories were built: build them now and switch once they're in place.
+    if (!memBuilt) {
+      afterBuilt.current = changeMode;
+      setMemBuilt(true);
+      return;
+    }
+    switching.current = true;
+    Keyboard.dismiss();
+    const next = !memoryMode;
+    setMemoryMode(next);
+    modeWash.set(withTiming(Number(next), { duration: reduced ? 0 : 400 }));
+    if (reduced) {
+      afterFrames(() => (next ? flyBetween(chatFlip, memFlip, true, finish) : flyBetween(memFlip, chatFlip, true, finish)));
+      return;
+    }
+    if (next) {
+      inMemories.current = true;
+      // The picture of the chat, already laid over it: in one frame the chat hides, the picture shows and crumbles.
+      const snapNow = () => {
+        dustShown.set(1);
+        chatFlip.shown.set(0);
+        dustP.set(0);
+        dustP.set(withTiming(1, { duration: DUST_MS, easing: Easing.linear }));
+        dropIn(memFlip, false, DROP_AFTER_MS);
+        setTimeout(() => { dustShown.set(0); dustP.set(0); finish(); }, DUST_MS + 40);
+      };
+      if (snap.current) {
+        // A frame after the page has switched (bar, title), so that work lands before anything moves.
+        afterSwitch.current = snapNow;
+        return;
+      }
+      // No picture ready (it had just changed): take one now.
+      makeImageFromView(chatView as never)
+        .then((image) => {
+          if (!image) throw new Error('no picture');
+          snap.current = image;
+          setDust(image);
+          afterFrames(snapNow);
+        })
+        .catch(() => afterFrames(() => flyBetween(chatFlip, memFlip, false, finish)));
+    } else {
+      inMemories.current = false;
+      liftOut(memFlip, false, () => { finish(); takeSnapLater(); });
+      chatFlip.shown.set(withDelay(CHAT_BACK_AFTER_MS, withTiming(1, { duration: CHAT_BACK_MS, easing: Easing.out(Easing.cubic) })));
+    }
+  };
+  const backToThread = useRef<() => void>(() => undefined);
+  useEffect(() => { backToThread.current = changeMode; });
+  useEffect(() => {
+    if (!memoryMode) return;
+    const handler = BackHandler.addEventListener('hardwareBackPress', () => { backToThread.current(); return true; });
+    return () => handler.remove();
+  }, [memoryMode]);
+  useEffect(() => {
+    if (!open.ready || userScrolled.current) return;
+    const frame = requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false }));
+    return () => cancelAnimationFrame(frame);
+  }, [open.ready]);
   const [menu, setMenu] = useState<Item | null>(null);
   const [songs, setSongs] = useState(false);
   /** One tap on a message: just the reactions. A long press: the other options (menu). */
@@ -159,11 +300,10 @@ export default function PersonScreen() {
     label: m.kind === 'voice' ? 'A voice message' : m.kind === 'song' ? `A song: ${songFrom(m.body)?.title ?? ''}` : m.body,
     open: null,
   }));
-  const thread = [...pages, ...(memoryMode ? [] : chat)].sort((a, b) => a.at.localeCompare(b.at));
+  const thread = [...pages, ...chat].sort((a, b) => a.at.localeCompare(b.at));
+  const memThread = [...pages].sort((a, b) => a.at.localeCompare(b.at));
 
-  const subtitle = memoryMode
-    ? 'just your memories together'
-    : !group
+  const subtitle = !group
       ? 'not on this phone any more'
       : gone.has(id)
         ? 'their account is gone · add them again'
@@ -173,6 +313,8 @@ export default function PersonScreen() {
             ? `${person?.best ? '❤️ best friends · ' : ''}${pages.length === 1 ? 'one page' : `${pages.length} pages`} between you${waiting ? ` · ${waiting} on the way` : ''}`
             : 'give them a page to start your chat';
 
+  /** How many items the thread had when it last scrolled to the newest. */
+  const shownCount = useRef(-1);
   const toggle = (it: Item) => setPicked((p) => (p.includes(it.key) ? p.filter((k) => k !== it.key) : [...p, it.key]));
   const stopSelecting = () => {
     setSelecting(false);
@@ -208,56 +350,79 @@ export default function PersonScreen() {
       setReplacePhoto(null);
       stopSelecting();
       statusPill.show("Added to today's memory");
+      // Straight to today's page, so they can write what the conversation meant beside it.
+      router.push('/entry');
     } catch (e) {
       fail(e);
     }
   };
 
   const best = !!person?.best;
+  const emblem = (
+              group ? (
+      <PressableScale
+        onPress={(e) => router.push({ pathname: '/friend/[id]', params: { id, x: String(Math.round(e.nativeEvent.pageX)), y: String(Math.round(e.nativeEvent.pageY)) } })}
+        accessibilityRole="button"
+        accessibilityLabel={`${name}'s profile`}
+      >
+        <View>
+          {/* The film portrait is an SVG (painted on the CPU): a plain frame stands in until the page has opened. */}
+          {open.ready ? <PersonSeal name={group.name} portrait={group.portrait} size={SEAL} hole={colors.desk} /> : <View style={{ width: (SEAL * 64) / 78, height: SEAL, borderRadius: 2, backgroundColor: colors.ink }} />}
+          {best ? <Text style={{ position: 'absolute', right: -6, bottom: -4, fontSize: 16 }}>❤️</Text> : null}
+        </View>
+      </PressableScale>
+    ) : null
+  );
   return (
+    <>
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, open.scrimStyle]} />
+    <GestureDetector gesture={open.swipe}>
     <Animated.View style={open.style} onLayout={open.onLayout} renderToHardwareTextureAndroid={open.layer} needsOffscreenAlphaCompositing={false}>
       <PaperBackground variant="dots" desk />
       {/* Memory mode: the page warms, like lamplight on old photos. */}
-      {memoryMode ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: withAlpha(colors.gilt, 0.14) }} /> : null}
+      <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: withAlpha(colors.gilt, 0.11) }, washMotion]} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        <View style={{ flex: 1 }}>
+        <Animated.View ref={chatView} collapsable={false} pointerEvents={memoryMode ? 'none' : 'auto'} style={[{ flex: 1 }, chatListStyle]}
+          onLayout={(e) => setChatSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
         <ScrollView
           ref={scroller}
           style={{ flex: 1 }}
           contentContainerStyle={content}
           keyboardShouldPersistTaps="handled"
-          onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}
+          onScroll={({ nativeEvent }) => {
+            if (userScrolled.current) followsNewest.current = nativeEvent.contentSize.height - nativeEvent.layoutMeasurement.height - nativeEvent.contentOffset.y <= 24;
+          }}
+          onScrollBeginDrag={() => { userScrolled.current = true; snap.current = null; }}
+          onScrollEndDrag={() => takeSnapLater()}
+          onMomentumScrollEnd={() => takeSnapLater()}
+          scrollEventThrottle={32}
+          onContentSizeChange={() => {
+            // Built before it slides in: start it at the newest, so the page arrives whole.
+            if (!open.ready) { scroller.current?.scrollToEnd({ animated: false }); shownCount.current = thread.length; return; }
+            // To the newest only when something new arrives (or on opening): picking messages changes the size too,
+            // and used to throw you to the bottom after picking one at the top.
+            if (!memoryMode) takeSnapLater();
+            if (memoryMode || selecting || thread.length === shownCount.current) return;
+            shownCount.current = thread.length;
+            followsNewest.current = true;
+            scroller.current?.scrollToEnd({ animated: false });
+          }}
         >
           <PageHeader
-            title={memoryMode ? `You & ${name}` : name}
+            title={name}
             subtitle={subtitle}
             accent={colors.gilt}
             buddy={false}
-            emblem={
-              group ? (
-                <PressableScale
-                  onPress={(e) => router.push({ pathname: '/friend/[id]', params: { id, x: String(Math.round(e.nativeEvent.pageX)), y: String(Math.round(e.nativeEvent.pageY)) } })}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${name}'s profile`}
-                >
-                  <View>
-                    {/* The film portrait is an SVG (painted on the CPU): a plain frame stands in until the page has opened. */}
-                    {open.ready ? <PersonSeal name={group.name} portrait={group.portrait} size={SEAL} hole={colors.desk} /> : <View style={{ width: (SEAL * 64) / 78, height: SEAL, borderRadius: 2, backgroundColor: colors.ink }} />}
-                    {best ? <Text style={{ position: 'absolute', right: -6, bottom: -4, fontSize: 16 }}>❤️</Text> : null}
-                  </View>
-                </PressableScale>
-              ) : null
-            }
+            emblem={emblem}
           />
 
-          {!open.ready ? null : thread.length ? (
-            <View style={{ gap: memoryMode ? spacing.xl : spacing.md }}>
-              {thread.map((it, i) =>
-                memoryMode ? (
-                  <PressableScale key={it.key} onPress={it.open ?? undefined} disabled={!it.open} accessibilityRole="button" accessibilityLabel={it.label}>
-                    <MemoryCard item={it} tilt={i % 2 ? 2.5 : -2.5} who={it.mine ? myName : name} />
-                  </PressableScale>
-                ) : (
-                  <View key={it.key}>
+          <View>
+          {thread.length ? (
+            <View style={{ gap: spacing.md }}>
+              {thread.map((it) =>
+                (
+                  <FlipItem key={it.key} flip={chatFlip} id={it.key} layer={it.kind === 'page'}>
                     <Bubble
                       mine={it.mine}
                       bare={it.kind === 'song' && !!it.song}
@@ -300,13 +465,13 @@ export default function PersonScreen() {
                       // Tap your reaction to take it away.
                       onRemoveMine={person?.friends ? () => sendChat(id, { kind: 'react', target: it.target, emoji: '' }).catch(fail) : undefined}
                     />
-                  </View>
+                  </FlipItem>
                 ),
               )}
             </View>
           ) : group ? (
             <Text style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
-              {memoryMode ? 'No memories between you yet.' : 'Give them a page and your chat starts here: theirs on the left, yours on the right.'}
+              Give them a page and your chat starts here: theirs on the left, yours on the right.
             </Text>
           ) : null}
           {problem ? (
@@ -315,7 +480,51 @@ export default function PersonScreen() {
             </Text>
           ) : null}
           <PageFooter label={`chat · ${name}`} />
+          </View>
         </ScrollView>
+        </Animated.View>
+        {/* The memories: built once the chat has settled and kept hidden behind it, so switching only moves things. */}
+        {memBuilt ? (
+          <Animated.View pointerEvents={memoryMode ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, memListStyle]}>
+            <ScrollView
+              ref={memScroller}
+              style={{ flex: 1 }}
+              contentContainerStyle={content}
+              scrollEventThrottle={32}
+              onContentSizeChange={() => {
+                if (memPlaced.current) return;
+                // Starts at the newest, like the chat, so the pages in view have their cards in view.
+                memPlaced.current = true;
+                memScroller.current?.scrollToEnd({ animated: false });
+                const then = afterBuilt.current;
+                afterBuilt.current = null;
+                if (then) requestAnimationFrame(() => requestAnimationFrame(then));
+              }}
+            >
+              <PageHeader title={`You & ${name}`} subtitle="just your memories together" accent={colors.gilt} buddy={false} emblem={emblem} />
+              {memThread.length ? (
+                <View style={{ gap: spacing.xl }}>
+                  {memThread.map((it, i) => (
+                    <FlipItem key={it.key} flip={memFlip} id={it.key} layer>
+                      <PressableScale onPress={it.open ?? undefined} disabled={!it.open} accessibilityRole="button" accessibilityLabel={it.label}>
+                        <MemoryCard item={it} tilt={i % 2 ? 2.5 : -2.5} who={it.mine ? myName : name} />
+                      </PressableScale>
+                    </FlipItem>
+                  ))}
+                </View>
+              ) : (
+                <Text style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center', alignSelf: 'stretch' }]}>No memories between you yet.</Text>
+              )}
+              <PageFooter label={`memories · ${name}`} />
+            </ScrollView>
+          </Animated.View>
+        ) : null}
+        {dust && chatSize.w ? (
+          <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, dustStyle]}>
+            <Dust image={dust} width={chatSize.w} height={chatSize.h} progress={dustP} />
+          </Animated.View>
+        ) : null}
+        </View>
         <DiaryDock
           actions={
             selecting
@@ -324,23 +533,27 @@ export default function PersonScreen() {
                   { key: 'quote', label: picked.length ? `Add ${picked.length}` : 'Add', icon: 'bookmark-outline', primary: colors.gilt, accessibilityLabel: "Add the picked ones to today's memory", onPress: openSnippet },
                 ]
               : [
-                  { key: 'back', label: 'Back', icon: 'chevron-back', onPress: open.close },
+                  { key: 'back', label: 'Back', icon: 'chevron-back', onPress: memoryMode ? changeMode : open.close },
                   {
                     key: 'memories',
                     label: 'Memories',
                     icon: memoryMode ? 'images' : 'images-outline',
                     active: memoryMode,
                     accessibilityLabel: memoryMode ? 'Back to the chat' : 'Memory mode: only the pages you shared',
-                    onPress: () => setMemoryMode((v) => !v),
+                    onPress: changeMode,
                   },
                 ]
           }
         >
           {/* The message box, once a page has passed between you (and you're friends). */}
           {/* (Built after the page has opened: its text box and recorder are the heaviest part of the first frame.) */}
-          {open.ready && canChat && !selecting && !memoryMode ? (
+          {/* Kept built and the same size in memory mode, only invisible and lifted out of the column: building it
+              again cost the way back its first frame, and folding it made Android re-measure its text box. */}
+          {open.ready && canChat && !selecting ? (
+            <View pointerEvents={memoryMode ? 'none' : 'auto'} style={memoryMode ? { position: 'absolute', left: 0, right: 0, bottom: 0, opacity: 0 } : null}>
             <Composer onSendText={(text) => sendChat(id, { kind: 'text', text }).catch(fail)} onSendVoice={(v) => sendChat(id, { kind: 'voice', uri: v.uri, ms: v.ms, wave: v.wave }).catch(fail)}
               onSong={() => setSongs(true)} />
+            </View>
           ) : null}
         </DiaryDock>
       </KeyboardAvoidingView>
@@ -439,6 +652,8 @@ export default function PersonScreen() {
         onCancel={() => setReplacePhoto(null)}
       />
     </Animated.View>
+    </GestureDetector>
+    </>
   );
 }
 

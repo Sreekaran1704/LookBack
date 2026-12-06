@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { MemoryPhoto } from './MemoryPhoto';
 import { memo, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
@@ -93,7 +94,7 @@ export const Polaroid = memo(function Polaroid({
   const border = sizes.polaroidBorder;
   const photo = width - border * 2;
   const stripH = Math.max(sizes.polaroidCaption, photo * STRIP_RATIO);
-  const height = border + photo + stripH;
+  const height = polaroidHeight(width, border, sizes.polaroidCaption);
   const fontSize = photo / (POLAROID_CHARS_PER_LINE * LETTER_EM);
   const hand = { ...typography.hand, fontSize, lineHeight: fontSize * LINE_EM };
   const backHand = { ...typography.hand, fontSize: fontSize * BACK_SCALE, lineHeight: fontSize * BACK_SCALE * 1.25 };
@@ -267,7 +268,7 @@ export const Polaroid = memo(function Polaroid({
             {voice && voiceInPrint ? <SoundPrint size={photo} tint={tint} wave={voice.wave} ms={voice.ms} player={voice.player} /> : null}
             {uri ? (
               <View style={[{ width: photo, height: photo }, vintageFilm(theme)]}>
-                <Image source={{ uri }} recyclingKey={uri} cachePolicy="memory" style={{ width: photo, height: photo }} contentFit="cover" transition={theme.lite ? 0 : motion.imageFadeMs} />
+                <MemoryPhoto key={uri} source={{ uri }} recyclingKey={uri} cachePolicy="memory" size={photo} transition={theme.lite ? 0 : motion.imageFadeMs} />
               </View>
             ) : null}
             {uri && film ? (
@@ -390,3 +391,8 @@ export const TapedPhoto = memo(function TapedPhoto({ width, uri, tint, corners =
     </View>
   );
 });
+
+export function polaroidHeight(width: number, border: number, caption: number) {
+  const photo = width - border * 2;
+  return border + photo + Math.max(caption, photo * STRIP_RATIO);
+}

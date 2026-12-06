@@ -33,12 +33,39 @@ export const useReactions = (): Reaction[] => useShared(() => sharingRepository.
 /** Unread messages per person. */
 export const useUnreadMessages = (): Map<string, number> => useShared(() => sharingRepository.unreadMessages(), NO_UNREAD);
 const NO_UNREAD = new Map<string, number>();
+/**
+ * Each person's thread as last read, so a chat opens with its messages in the very first frame (it slides in whole,
+ * nothing pops in after). `warmThreads` fills it ahead, from the Chat page.
+ */
+const messageCache = new Map<string, ChatRow[]>();
+const givenCache = new Map<string, GivenPage[]>();
+const shownMessages = (rows: ChatRow[]) => rows.filter((m) => m.kind === 'text' || m.kind === 'voice' || m.kind === 'song');
+const readMessages = (personId: string) => sharingRepository.messages(personId).then((v) => {
+  const rows = shownMessages(v);
+  messageCache.set(personId, rows);
+  return rows;
+});
+const readGiven = (personId: string) => sharingRepository.given(personId).then((v) => {
+  givenCache.set(personId, v);
+  return v;
+});
+/** Reads these people's threads into the cache (quietly; errors are ignored). */
+export function warmThreads(personIds: readonly string[]) {
+  for (const id of personIds) {
+    if (!messageCache.has(id)) readMessages(id).catch(() => undefined);
+    if (!givenCache.has(id)) readGiven(id).catch(() => undefined);
+  }
+}
+/** Whether this person's thread has been read at least once (the chat waits for it before sliding in). */
+export function threadLoaded(personId: string): boolean {
+  return messageCache.has(personId) && givenCache.has(personId);
+}
 /** The chat with one person, oldest first (reactions in flight aren't shown as messages). */
 export function useMessages(personId: string): ChatRow[] {
-  const [value, setValue] = useState<ChatRow[]>(EMPTY);
+  const [value, setValue] = useState<ChatRow[]>(() => messageCache.get(personId) ?? EMPTY);
   useEffect(() => {
     let live = true;
-    const load = () => void sharingRepository.messages(personId).then((v) => live && setValue(v.filter((m) => m.kind === 'text' || m.kind === 'voice' || m.kind === 'song')), () => undefined);
+    const load = () => void readMessages(personId).then((v) => live && setValue(v), () => undefined);
     load();
     const unsubscribe = sharingRepository.subscribe(load);
     return () => {
@@ -50,10 +77,10 @@ export function useMessages(personId: string): ChatRow[] {
 }
 /** The pages you gave one person, newest first, again whenever anything changes. */
 export function useGivenPages(personId: string): GivenPage[] {
-  const [value, setValue] = useState<GivenPage[]>(EMPTY);
+  const [value, setValue] = useState<GivenPage[]>(() => givenCache.get(personId) ?? EMPTY);
   useEffect(() => {
     let live = true;
-    const load = () => void sharingRepository.given(personId).then((v) => live && setValue(v), () => undefined);
+    const load = () => void readGiven(personId).then((v) => live && setValue(v), () => undefined);
     load();
     const unsubscribe = sharingRepository.subscribe(load);
     return () => {

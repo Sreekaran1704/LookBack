@@ -53,3 +53,44 @@ export function toggleMention(list: readonly Mention[], person: Mention): Mentio
   if (list.some((m) => m.id === person.id)) return list.filter((m) => m.id !== person.id);
   return list.length >= MAX_MENTIONS ? [...list] : [...list, { id: person.id, name: person.name }];
 }
+
+/** The "@na" being typed at the end of the words (what follows the last @, no spaces), or null. */
+export function typingMention(text: string): { start: number; query: string } | null {
+  const m = /(^|\s)@([^\s@]{0,24})$/u.exec(text);
+  if (!m) return null;
+  return { start: m.index + (m[1] ?? '').length, query: m[2] ?? '' };
+}
+
+/** Friends whose name (or any word of it) starts with what's typed after the @, not already mentioned; at most 5. */
+export function mentionSuggestions<T extends Mention>(friends: readonly T[], query: string, mentioned: readonly Mention[]): T[] {
+  const q = query.trim().toLocaleLowerCase();
+  const taken = new Set(mentioned.map((m) => m.id));
+  return friends
+    .filter((f) => !taken.has(f.id))
+    .filter((f) => !q || f.name.toLocaleLowerCase().split(/\s+/u).some((w) => w.startsWith(q)) || f.name.toLocaleLowerCase().startsWith(q))
+    .slice(0, 5);
+}
+
+/** The words with the "@na" being typed swapped for the friend's name and a space, ready to keep writing. */
+export function completeMention(text: string, start: number, name: string): string {
+  return `${text.slice(0, start)}${name} `;
+}
+
+/**
+ * Friends written out in full after an @ and finished with a space or a stop ("@Anitha "), so they can be added
+ * without picking: each found friend once, and the text with those @s taken off ("Anitha ").
+ */
+export function finishedMentions<T extends Mention>(text: string, friends: readonly T[]): { text: string; found: T[] } {
+  let out = text;
+  const found: T[] = [];
+  // Longest names first, so "@Anitha Rao" wins over "@Anitha".
+  for (const f of [...friends].sort((a, b) => b.name.length - a.name.length)) {
+    const name = f.name.trim();
+    if (!name) continue;
+    const re = new RegExp(`(^|\\s)@(${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')})(?=[\\s.,!?;:])`, 'giu');
+    if (!re.test(out)) continue;
+    out = out.replace(re, (_all, lead: string, typed: string) => `${lead}${typed}`);
+    found.push(f);
+  }
+  return { text: out, found };
+}

@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { memo, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -6,11 +7,10 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withSpring,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import { GiltRule, HAND_TAIL, PageFooter, PageHeader, usePageContentStyle } from '../../components/Screen';
+import { PageFooter, PageHeader, usePageContentStyle } from '../../components/Screen';
 import { LiteShadows } from '../../components/ThemeProvider';
 import { BuddySays } from '../../components/scrapbook/Buddy';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
@@ -21,8 +21,7 @@ import { DiaryDock } from '../../components/DiaryDock';
 import { PAPER_TABS_H } from '../../components/PaperTabs';
 import { PageSearch, useSearchPillSpace } from '../../components/PageSearch';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MemoryLine, MemoryPeg } from '../../components/scrapbook/MemoryLine';
-import { Polaroid } from '../../components/scrapbook/Polaroid';
+import { Polaroid, polaroidHeight } from '../../components/scrapbook/Polaroid';
 import { formatMonthDay, parseLocalDate } from '../../lib/dates';
 import { PressableScale } from '../../components/PressableScale';
 import { useToday, useYearEntries } from '../../hooks/useData';
@@ -30,10 +29,10 @@ import { useAfterTransition } from '../../hooks/useAfterTransition';
 import { useBookFlight } from '../../components/BookFlight';
 import { tapHaptic } from '../../lib/haptics';
 import { hashString, lookForEntry } from '../../lib/seeded';
-import { keepsake, keepsakeLine, type Keepsake as KeepsakeData } from '../../lib/keepsake';
-import { CharmDiary, charmDiaryWidth } from '../../components/Keepsake';
+import { monthlyKeepsake, type MonthlyKeepsake } from '../../lib/memoryKeepsakes';
+import { MemoryKeepsake } from '../../components/MemoryKeepsake';
 import { groupByMonth, monthName, scatterLayout, tidyLayout, type Slot } from '../../lib/yearSpread';
-import { useTheme, type YearPalette } from '../../theme';
+import { useTheme, withAlpha } from '../../theme';
 
 /** Height of a tidy cell relative to its width: fits a polaroid with its caption. */
 const CELL_RATIO = 1.3;
@@ -60,11 +59,11 @@ const MINIATURE = 1.7;
  * it and takes FALL_MS to fall, turn and settle with a soft overshoot. One UI-thread clock (in ms) drives them all, so no
  * work happens in React while it plays (the cards are already built and painted under the cover).
  */
-const STACK_STEP_MS = 70;
-const FALL_MS = 460;
+const STACK_STEP_MS = 26;
+const FALL_MS = 270;
 /** How far past "landed" the settle overshoots (0 = none). Soft: a paper dropping, not a ball. */
-const SETTLE_OVERSHOOT = 0.9;
-const SCATTER_DROP_PX = 520;
+const SETTLE_OVERSHOOT = 0.32;
+const SCATTER_DROP_PX = 100;
 /** The clock once the stack-up is over: far past every turn, so memories scrolled into view later are simply there. */
 const LANDED = 1e9;
 const EMPTY_ENTRIES: Entry[] = [];
@@ -87,7 +86,20 @@ export default function YearScreen() {
   const reduceMotion = useReducedMotion();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [tidy, setTidy] = useState(false);
+  const [closedMonths, setClosedMonths] = useState<ReadonlySet<number>>(() => new Set());
+  const toggleMonth = (month: number) => {
+    setClosedMonths((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(month)) next.add(month);
+      return next;
+    });
+  };
   const progress = useSharedValue(0);
+  const monthFolds = useSharedValue<number[]>(Array.from({ length: 12 }, () => 0));
+  useEffect(() => {
+    const target = Array.from({ length: 12 }, (_, i) => Number(closedMonths.has(i + 1)));
+    monthFolds.set(reduceMotion ? target : withTiming(target, { duration: 320, easing: Easing.bezier(0.25, 0, 0.2, 1) }));
+  }, [closedMonths, monthFolds, reduceMotion]);
   // One UI-thread clock reveals already-drawn cards; React does no work during their entrance.
   const entrance = useSharedValue(0);
   const transitioned = useAfterTransition(motion.screenMs + 80);
@@ -105,13 +117,21 @@ export default function YearScreen() {
   const itemW = (contentW - gap * (scrap.tidyColumns - 1)) / scrap.tidyColumns;
   const cellH = itemW * CELL_RATIO;
   // Room for the month's keepsake beside its name.
-  const headerH = Math.max(typography.month.lineHeight ?? 0, KEEPSAKE_H) + spacing.sm + 12;
+  const headerH = Math.max(typography.month.lineHeight ?? 0, KEEPSAKE_H) + 36;
+  const mountInset = 14;
+  const indexGap = 12;
+  const indexInnerWidth = contentW - mountInset * 2;
+  const indexColumns = indexInnerWidth >= 4 * 112 + 3 * indexGap ? 4 : 3;
+  const indexWidth = (indexInnerWidth - (indexColumns - 1) * indexGap) / indexColumns;
 
-  const { groups, items, scatterH, tidyH, headers, rowTops } = useMemo(() => {
+  const { groups, items, scatterH, tidyH, headers, monthRows } = useMemo(() => {
     const months = groupByMonth(entries);
     const tidied = tidyLayout(
-      months.map((g) => g.entries.map((e) => e.id)),
-      { itemW, cellH, columns: scrap.tidyColumns, gap, headerH, groupGap: spacing.md, maxTilt: scrap.tidyTilt, heights: months.map((g) => g.entries.map((e) => tidyHeight(e, itemW, cellH))) },
+      months.map(({ entries: pages }) => pages.map((entry) => entry.id)),
+      {
+        itemW: indexWidth, cellH: indexWidth * CELL_RATIO, columns: indexColumns, gap: indexGap, headerH,
+        groupGap: MONTH_GAP, maxTilt: 0, heights: months.map(({ entries: pages }) => pages.map((e) => tidyHeight(e, indexWidth, indexWidth * CELL_RATIO))),
+      },
     );
     const flat = months.flatMap((g) => g.entries);
     // The pile is in a shuffled (but stable) order, so months are mixed up until it is tidied.
@@ -129,32 +149,51 @@ export default function YearScreen() {
       },
     );
     const pileIndex = new Map(shuffled.map((e, i) => [e.id, i]));
+    const monthRows = Array.from({ length: 12 }, () => 0);
+    const monthBottoms = Array.from({ length: 12 }, () => 0);
+    months.forEach(({ month }, i) => {
+      const end = tidied.headers[i + 1] ?? tidied.height;
+      monthRows[month - 1] = Math.max(0, end - (tidied.headers[i] ?? 0) - headerH - MONTH_GAP);
+      monthBottoms[month - 1] = end - 16;
+    });
     const fallback: Slot = { x: 0, y: 0, rotate: 0, scale: 1 };
     return {
       groups: months,
+      monthRows,
       items: flat.map((entry, i) => {
         const z = pileIndex.get(entry.id) ?? 0;
-        return { entry, z, from: scattered.slots[z] ?? fallback, to: tidied.slots[i] ?? fallback };
+        const from = scattered.slots[z] ?? fallback;
+        const indexed = tidied.slots[i] ?? fallback;
+        const scale = indexWidth / itemW;
+        const to = {
+          ...indexed, scale,
+          x: indexed.x + mountInset + (indexWidth - itemW) / 2,
+          y: indexed.y + (scale - 1) * cellH / 2,
+        };
+        const month = parseLocalDate(entry.localDate).month;
+        const printBottom = indexed.y + tidyHeight(entry, indexWidth, indexWidth * CELL_RATIO);
+        const roomBelow = Math.max(0, (monthBottoms[month - 1] ?? 0) - printBottom);
+        return { entry, z, from, to, month, roomBelow };
       }),
       scatterH: scattered.height,
       tidyH: tidied.height,
       headers: tidied.headers,
-      rowTops: tidied.rowTops,
     };
-  }, [entries, itemW, cellH, contentW, gap, headerH, scrap, spacing.md]);
+  }, [entries, itemW, cellH, contentW, headerH, indexColumns, indexWidth, scrap]);
 
   // Each month's keepsake, as far as it got (this month's still building).
   const keepsakes = useMemo(() => {
     const dates = entries.map((e) => e.localDate);
-    return groups.map((g) => keepsake(dates, year, g.month, today));
+    return groups.map((g) => monthlyKeepsake(dates, year, g.month, today));
   }, [entries, groups, year, today]);
 
+  const closedTargets = useMemo(() => Array.from({ length: 12 }, (_, i) => Number(closedMonths.has(i + 1))), [closedMonths]);
   const visibleItems = useMemo(() => {
     const top = windowTop - pileTop - screenH * WINDOW_SCREENS;
     const bottom = windowTop - pileTop + screenH * (1 + WINDOW_SCREENS);
     const near = (y: number) => y + cellH * 1.5 > top && y < bottom;
-    return items.filter(({ from, to }) => near(from.y) || near(to.y));
-  }, [items, windowTop, pileTop, screenH, cellH]);
+    return items.filter(({ from, to, month }) => near(from.y) || near(to.y) || near(to.y - foldedHeight(monthRows, closedTargets, month - 1)));
+  }, [items, windowTop, pileTop, screenH, cellH, monthRows, closedTargets]);
 
   // Each visible memory's turn in the stack-up: its place in the pile among those on screen (bottom first).
   const turnOf = useMemo(() => {
@@ -190,26 +229,19 @@ export default function YearScreen() {
     return () => cancelAnimationFrame(frame);
   }, [arrived, revealed, loadedEntries, shown, visibleItems.length, entrance, reduceMotion, motion.imageFadeMs, stackMs]);
 
+  const spreadSize = useAnimatedStyle(() => {
+    const indexHeight = tidyH - foldedHeight(monthRows, monthFolds.get());
+    return { height: scatterH + (indexHeight - scatterH) * progress.get() };
+  });
   useEffect(() => {
     const target = tidy ? 1 : 0;
-    progress.set(reduceMotion ? withTiming(target, { duration: motion.imageFadeMs }) : withSpring(target, motion.tidy));
-  }, [tidy, progress, reduceMotion, motion.imageFadeMs, motion.tidy]);
+    progress.set(reduceMotion ? target : withTiming(target, { duration: 460, easing: Easing.bezier(0.3, 0, 0.2, 1) }));
+  }, [tidy, progress, reduceMotion]);
 
   const toggle = () => {
     tapHaptic();
-    scroll.current?.scrollTo({ y: 0, animated: !reduceMotion });
-    if (tidy && !reduceMotion) {
-      // Scatter reuses the already-drawn cards: they stack up again, one at a time; only their transforms restart.
-      entrance.set(0);
-      entrance.set(
-        withTiming(stackMs, { duration: stackMs, easing: Easing.linear }, (done) => {
-          if (done) entrance.set(LANDED);
-        }),
-      );
-    } else {
-      // Tidying: everything is already landed.
-      entrance.set(LANDED);
-    }
+    if (tidy && windowTop > scatterH - screenH * 0.6) scroll.current?.scrollTo({ y: 0, animated: !reduceMotion });
+    entrance.set(LANDED);
     setTidy((t) => !t);
   };
   const pageContent = usePageContentStyle({ gap: false, thumbBar: true });
@@ -234,7 +266,7 @@ export default function YearScreen() {
           <PageHeader
             title={String(year)}
             count={entries.length}
-            subtitle={entries.length === 0 ? undefined : tidy ? 'moments on a string, month by month' : 'every page, loose in the volume'}
+            subtitle={entries.length === 0 ? undefined : 'your memories from this year'}
             accent={palette.secondary}
             buddyAccent={palette.primary}
             buddy={entries.length > 0}
@@ -246,26 +278,28 @@ export default function YearScreen() {
           <BuddySays mood="sleepy" accent={palette.primary} text="Nothing saved this year." />
         ) : (
           <LiteShadows>
-          <View style={{ height: tidy ? tidyH : scatterH }} onLayout={(e) => setPileTop(e.nativeEvent.layout.y)}>
-            {groups.map((group, i) => (headers[i] ?? 0) + headerH > windowTop - pileTop - screenH && (headers[i] ?? 0) < windowTop - pileTop + screenH * 2 ? (
+          <Animated.View style={spreadSize} onLayout={(e) => setPileTop(e.nativeEvent.layout.y)}>
+            {groups.map((group, i) => (headers[i + 1] ?? tidyH) > windowTop - pileTop - screenH && (headers[i] ?? 0) - foldedHeight(monthRows, closedTargets, group.month - 1) < windowTop - pileTop + screenH * 2 ? (
               <MonthHeader
                 key={group.month}
                 month={group.month}
                 keepsake={keepsakes[i]}
+                closed={closedMonths.has(group.month)}
+                onToggle={() => toggleMonth(group.month)}
                 active={tidy}
                 top={headers[i] ?? 0}
+                monthRows={monthRows}
+                monthFolds={monthFolds}
                 progress={progress}
-                palette={palette}
+                count={group.entries.length}
+                height={(headers[i + 1] ?? tidyH) - (headers[i] ?? 0) - 16}
               />
             ) : null)}
-            {groups.flatMap((group, i) => (rowTops[i] ?? []).map((rowTop, row) => rowTop > windowTop - pileTop - screenH && rowTop < windowTop - pileTop + screenH * 2 ? (
-              <MemoryLine key={`${group.month}-${row}`} width={contentW} top={rowTop} progress={progress} />
-            ) : null))}
-            {visibleItems.slice(0, revealed ? undefined : shown).map(({ entry, z, from, to }) => (
-              <SpreadItem key={entry.id} entry={entry} z={z} from={from} to={to} width={itemW} height={cellH}
+            {visibleItems.slice(0, revealed ? undefined : shown).map(({ entry, z, from, to, month, roomBelow }) => (
+              <SpreadItem key={entry.id} entry={entry} z={z} from={from} to={to} month={month} roomBelow={roomBelow} monthRows={monthRows} monthFolds={monthFolds} hidden={tidy && closedMonths.has(month)} width={itemW} height={cellH}
                 progress={progress} entrance={entrance} entranceIndex={turnOf.get(entry.id) ?? 0} reduced={reduceMotion} near />
             ))}
-          </View>
+          </Animated.View>
           </LiteShadows>
         )}
         {entries.length > 0 ? <PageFooter label={`${year} · ${entries.length} ${entries.length === 1 ? 'page' : 'pages'}`} /> : null}
@@ -300,16 +334,52 @@ interface SpreadItemProps {
   height: number;
   progress: SharedValue<number>;
   near: boolean;
+  month: number;
+  monthRows: number[];
+  monthFolds: SharedValue<number[]>;
+  hidden: boolean;
+  roomBelow: number;
   entrance: SharedValue<number>;
   entranceIndex: number;
   reduced: boolean;
 }
 
-const SpreadItem = memo(function SpreadItem({ entry, z, from, to, width, height, progress, entrance, entranceIndex, reduced, near }: SpreadItemProps) {
-  const { scrap, colors, radii, opacity } = useTheme();
+const SpreadItem = memo(function SpreadItem({ entry, z, from, to, width, height, progress, entrance, entranceIndex, reduced, near, month, monthRows, monthFolds, hidden, roomBelow }: SpreadItemProps) {
+  const { scrap, colors, radii, opacity, sizes } = useTheme();
   const look = useMemo(() => ({ ...lookForEntry(entry, scrap.maxTilt, scrap.maxOffset), tilt: 0 }), [entry, scrap.maxTilt, scrap.maxOffset]);
+  const card = useRef<ComponentRef<typeof View>>(null);
+  const openMemory = () => {
+    card.current?.measureInWindow((x, y, w, h) => {
+      if (w <= 0 || h <= 0) return;
+      if (!entry.photoPath) {
+        router.navigate({ pathname: '/memory/[id]', params: { id: entry.id } });
+        return;
+      }
+      const delay = reduced ? 0 : (entranceIndex % 5) * 0.018;
+      const phase = progress.get();
+      const p = Math.max(0, Math.min(1, (phase - delay) / (1 - delay)));
+      const tilt = from.rotate + (to.rotate - from.rotate) * p;
+      const scale = from.scale + (to.scale - from.scale) * p;
+      const printWidth = width * MINIATURE;
+      const printHeight = polaroidHeight(printWidth, sizes.polaroidBorder, sizes.polaroidCaption) / MINIATURE;
+      const offset = (printHeight - height) * scale / 2;
+      const angle = tilt * Math.PI / 180;
+      router.navigate({ pathname: '/memory/[id]', params: {
+        id: entry.id, cx: String(x + w / 2 - offset * Math.sin(angle)), cy: String(y + h / 2 + offset * Math.cos(angle)),
+        sw: String(width * scale), pw: String(printWidth), tilt: String(tilt),
+      } });
+    });
+  };
   const style = useAnimatedStyle(() => {
-    const p = progress.get();
+    const phase = Math.max(0, Math.min(1, progress.get()));
+    const delay = reduced ? 0 : (entranceIndex % 5) * 0.018;
+    const p = Math.max(0, Math.min(1, (phase - delay) / (1 - delay)));
+    const folds = monthFolds.get();
+    const fold = folds[month - 1] ?? 0;
+    const indexY = to.y - foldedHeight(monthRows, folds, month - 1) - fold * 10;
+    const panelLoss = fold * (monthRows[month - 1] ?? 0);
+    // Reveal each row only once its own panel has room for it.
+    const inside = Math.max(0, Math.min(1, 1 + (roomBelow - panelLoss) / 18));
     const clock = entrance.get();
     // This memory's own fall: it starts on its turn and lasts FALL_MS.
     const t = Math.max(0, Math.min(1, (clock - entranceIndex * STACK_STEP_MS) / FALL_MS));
@@ -320,17 +390,17 @@ const SpreadItem = memo(function SpreadItem({ entry, z, from, to, width, height,
     const settle = 1 + (SETTLE_OVERSHOOT + 1) * u * u * u + SETTLE_OVERSHOOT * u * u;
     const d = reduced || clock === 0 ? 1 : settle;
     return {
-      opacity: reduced ? Math.max(0.001, fade) : clock === 0 ? 0.001 : fade,
+      opacity: (reduced ? Math.max(0.001, fade) : clock === 0 ? 0.001 : fade) * (1 - (1 - inside * (1 - fold)) * phase),
       transform: [
         { translateX: from.x + (to.x - from.x) * p },
-        { translateY: from.y + (to.y - from.y) * p - (1 - d) * SCATTER_DROP_PX },
+        { translateY: from.y + (indexY - from.y) * p - (1 - d) * SCATTER_DROP_PX },
         { rotate: `${from.rotate + (to.rotate - from.rotate) * p + (1 - d) * 18}deg` },
         { scale: (from.scale + (to.scale - from.scale) * p) * (0.97 + Math.min(1, d) * 0.03) },
       ],
     };
   });
   return (
-    <Animated.View style={[styles.item, { width, height, zIndex: z }, style]}>
+    <Animated.View ref={card} collapsable={false} pointerEvents={hidden ? 'none' : 'auto'} accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'} style={[styles.item, { width, height, zIndex: z }, style]}>
       {/* The picture is taken outside the miniature's scale-down, so it is the size you see (about 1 MB),
           not the 1.7× size the object is laid out at. Offscreen memories are unmounted by the render window. */}
       <Raster enabled={near}>
@@ -344,26 +414,30 @@ const SpreadItem = memo(function SpreadItem({ entry, z, from, to, width, height,
           ]}
         />
         {entry.photoPath ? (
-          <PressableScale onPress={() => router.push(`/memory/${entry.id}`)} accessibilityRole="button" accessibilityLabel={`Open memory from ${formatMonthDay(entry.localDate)}`}>
+          <PressableScale onPress={openMemory} accessibilityRole="button" accessibilityLabel={`Open memory from ${formatMonthDay(entry.localDate)}`}>
             <Polaroid frontOnly width={width * MINIATURE} uri={resolvePhotoUri(entry.photoPath)} tint={colors.sepia} words={entry.text} date={formatMonthDay(entry.localDate)} />
           </PressableScale>
         ) : (
-          <ScrapObject entry={entry} look={look} raster={false} width={width * MINIATURE} numberOfLines={TIDY_NOTE_LINES} onPress={() => router.push(`/memory/${entry.id}`)} />
+          <ScrapObject entry={entry} look={look} raster={false} width={width * MINIATURE} numberOfLines={TIDY_NOTE_LINES} onPress={openMemory} />
         )}
       </View>
       </View>
       </Raster>
-      <MemoryPeg progress={progress} />
     </Animated.View>
   );
 });
 
 interface MonthHeaderProps {
   month: number;
-  keepsake: KeepsakeData | undefined;
+  keepsake: MonthlyKeepsake | undefined;
   top: number;
   progress: SharedValue<number>;
-  palette: YearPalette;
+  count: number;
+  height: number;
+  closed: boolean;
+  onToggle: () => void;
+  monthRows: number[];
+  monthFolds: SharedValue<number[]>;
   /** Tidied (the heading shows): its charm diary opens Charms. */
   active: boolean;
 }
@@ -372,36 +446,57 @@ interface MonthHeaderProps {
  * Month heading for the tidy view: the month in gilt italic over a tooled gold rule, and beside it the keepsake that
  * month built (its charm bracelet, as far as it got). Fades in as things settle.
  */
-function MonthHeader({ month, keepsake: k, top, progress, active }: MonthHeaderProps) {
-  const { colors, typography, spacing } = useTheme();
-  const style = useAnimatedStyle(() => ({
-    opacity: progress.get(),
-    transform: [{ translateY: (1 - progress.get()) * -spacing.md }],
-  }));
+function MonthHeader({ month, keepsake: k, top, progress, active, count, height, closed, onToggle, monthRows, monthFolds }: MonthHeaderProps) {
+  const { colors, typography, spacing, dark } = useTheme();
+  const style = useAnimatedStyle(() => {
+    const folds = monthFolds.get();
+    return {
+      height: height - (monthRows[month - 1] ?? 0) * (folds[month - 1] ?? 0),
+      opacity: Math.max(0, (progress.get() - 0.24) / 0.76),
+      transform: [{ translateY: -foldedHeight(monthRows, folds, month - 1) - (1 - progress.get()) * spacing.sm }],
+    };
+  });
+  const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: `${90 * (1 - (monthFolds.get()[month - 1] ?? 0))}deg` }] }));
+  const rule = useAnimatedStyle(() => ({ opacity: 1 - (monthFolds.get()[month - 1] ?? 0) }));
   return (
-    // Only the charm diary takes a tap, and only while the heading shows (tidied); the rest lets touches through.
-    <Animated.View pointerEvents={active ? 'box-none' : 'none'} style={[styles.month, { top, gap: spacing.xs }, style]}>
-      <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, minHeight: KEEPSAKE_H }}>
-        <Text pointerEvents="none" numberOfLines={1} textBreakStrategy="simple" style={[typography.month, { color: colors.giltBright, flex: 1 }]}>
-          {monthName(month)}
-          {HAND_TAIL}
-        </Text>
+    <Animated.View pointerEvents={active ? 'box-none' : 'none'} accessibilityElementsHidden={!active} importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+      style={[styles.month, { top, height, padding: 14, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth,
+        borderColor: withAlpha(colors.onDesk, 0.24), backgroundColor: withAlpha(dark ? '#0B1510' : '#FFF9EC', dark ? 0.33 : 0.55) }, style]}>
+      <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: KEEPSAKE_H }}>
+        <PressableScale accessibilityRole="button" accessibilityState={{ expanded: !closed }}
+          accessibilityLabel={`${monthName(month)}, ${count} ${count === 1 ? 'page' : 'pages'}`} onPress={onToggle}
+          style={{ flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+          <Animated.View style={chevron}><Ionicons name="chevron-forward" size={16} color={colors.onDeskMuted} /></Animated.View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text numberOfLines={1} style={[typography.headline, { color: colors.onDesk }]}>{monthName(month)}</Text>
+            <Text style={[typography.stamp, { color: colors.onDeskMuted, letterSpacing: 1.1 }]}>{count} {count === 1 ? 'PAGE' : 'PAGES'}</Text>
+          </View>
+        </PressableScale>
         {k ? (
           <PressableScale onPress={() => router.push('/keepsakes')} hitSlop={10} accessibilityRole="button"
-            accessibilityLabel={`${monthName(month)}'s charms: ${keepsakeLine(k)}. See all your charms`}>
+            accessibilityLabel={`${monthName(month)} keepsake, ${k.progress} of ${k.goal} days`}>
             <Raster>
-              <CharmDiary keepsake={k} width={charmDiaryWidth(KEEPSAKE_H)} mini />
+              <MemoryKeepsake item={k} size={KEEPSAKE_H - 4} />
             </Raster>
           </PressableScale>
         ) : null}
       </View>
-      <View pointerEvents="none"><GiltRule /></View>
+      <Animated.View pointerEvents="none" style={[{ height: StyleSheet.hairlineWidth, marginTop: 10, backgroundColor: withAlpha(colors.onDesk, 0.2) }, rule]} />
     </Animated.View>
   );
 }
 
 /** How tall a month's keepsake stands beside its name. */
-const KEEPSAKE_H = 52;
+const KEEPSAKE_H = 40;
+const MONTH_GAP = 34;
+
+/** Height taken out of the month sections before this one. */
+function foldedHeight(rows: readonly number[], folds: readonly number[], end = rows.length): number {
+  'worklet';
+  let height = 0;
+  for (let i = 0; i < end; i++) height += (rows[i] ?? 0) * (folds[i] ?? 0);
+  return height;
+}
 
 const styles = StyleSheet.create({
   item: { position: 'absolute', left: 0, top: 0 },

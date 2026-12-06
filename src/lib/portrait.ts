@@ -27,10 +27,15 @@ export const PORTRAIT_OPTIONS = {
   hairColor: ['black', 'dark brown', 'brown', 'chestnut', 'light brown', 'honey', 'blonde', 'auburn', 'grey', 'white', 'pink', 'blue'],
   beard: ['none', 'stubble', 'moustache', 'goatee', 'short beard', 'full beard'],
   cover: ['none', 'hijab', 'turban', 'headwrap', 'kippah', 'beret', 'flat cap', 'beanie', 'cap'],
-  top: ['tee', 'hoodie', 'shirt', 'blazer'],
-  topColor: ['oxblood', 'bottle', 'navy', 'plum', 'tobacco', 'charcoal'],
+  top: [
+    'tee', 'hoodie', 'shirt', 'blazer', 'polo', 'turtleneck', 'v-neck', 'tank', 'denim jacket', 'kurta', 'cardigan',
+    'striped tee', 'overalls', 'scarf', 'sweater',
+  ],
+  topColor: ['oxblood', 'bottle', 'navy', 'plum', 'tobacco', 'charcoal', 'mustard', 'rose', 'sky', 'cream', 'sage', 'black'],
   accessory: ['none', 'glasses', 'round specs', 'pearls', 'earrings', 'stud', 'nose ring', 'bindi', 'flower', 'bow'],
   film: ['Sepia', 'Silver', 'Kodachrome', 'Lamplight'],
+  glasses: ['none', 'square', 'round', 'cat-eye', 'aviator', 'sunglasses', 'browline', 'big round', 'rimless', 'hexagon', 'heart shades'],
+  earrings: ['none', 'studs', 'pearl studs', 'hoops', 'big hoops', 'drops', 'pearl drops', 'jhumkas', 'dangles', 'ear cuff'],
 } as const;
 
 export type PortraitPart = keyof typeof PORTRAIT_OPTIONS;
@@ -39,39 +44,68 @@ export type Portrait = Record<PortraitPart, number>;
 /** The order parts are written in a code. Append only. */
 export const PART_KEYS: readonly PortraitPart[] = [
   'face', 'build', 'skin', 'eyes', 'eyeColor', 'lashes', 'brows', 'nose', 'mouth', 'blush', 'hair', 'hairColor', 'beard',
-  'cover', 'top', 'topColor', 'accessory', 'film',
-];
-
-/** The maker's sections, in the order they're shown, with their headings. */
-export const PORTRAIT_SECTIONS: readonly { part: PortraitPart; label: string; swatch?: boolean }[] = [
-  { part: 'skin', label: 'Skin', swatch: true },
-  { part: 'face', label: 'Face' },
-  { part: 'build', label: 'Build' },
-  { part: 'hair', label: 'Hair' },
-  { part: 'hairColor', label: 'Hair colour', swatch: true },
-  { part: 'beard', label: 'Facial hair' },
-  { part: 'eyes', label: 'Eyes' },
-  { part: 'eyeColor', label: 'Eye colour', swatch: true },
-  { part: 'lashes', label: 'Lashes' },
-  { part: 'brows', label: 'Brows' },
-  { part: 'nose', label: 'Nose' },
-  { part: 'mouth', label: 'Mouth' },
-  { part: 'blush', label: 'Blush' },
-  { part: 'cover', label: 'Head covering' },
-  { part: 'top', label: 'Top' },
-  { part: 'topColor', label: 'Top colour', swatch: true },
-  { part: 'accessory', label: 'Accessory' },
-  { part: 'film', label: 'Film' },
+  'cover', 'top', 'topColor', 'accessory', 'film', 'glasses', 'earrings',
 ];
 
 /**
- * The maker's tabs, so it's a few short lists instead of one long one: each holds some of PORTRAIT_SECTIONS, in order.
+ * Accessory options that became parts of their own (glasses, earrings) and aren't offered as accessories any more. A
+ * code that still has one reads as the new part instead (`parsePortrait`).
  */
-export const PORTRAIT_TABS: readonly { key: string; label: string; parts: readonly PortraitPart[] }[] = [
-  { key: 'face', label: 'Face', parts: ['skin', 'face', 'build', 'nose', 'mouth', 'blush'] },
-  { key: 'eyes', label: 'Eyes', parts: ['eyes', 'eyeColor', 'lashes', 'brows'] },
-  { key: 'hair', label: 'Hair', parts: ['hair', 'hairColor', 'beard', 'cover'] },
-  { key: 'style', label: 'Style', parts: ['top', 'topColor', 'accessory', 'film'] },
+const MOVED_ACCESSORY: Record<string, { part: 'glasses' | 'earrings'; to: string }> = {
+  glasses: { part: 'glasses', to: 'square' },
+  'round specs': { part: 'glasses', to: 'round' },
+  earrings: { part: 'earrings', to: 'hoops' },
+  stud: { part: 'earrings', to: 'studs' },
+};
+
+/** The options the maker offers for a part, as indexes into PORTRAIT_OPTIONS (moved accessories left out). */
+export function offeredOptions(part: PortraitPart): number[] {
+  return PORTRAIT_OPTIONS[part].map((_, i) => i).filter((i) => part !== 'accessory' || !MOVED_ACCESSORY[PORTRAIT_OPTIONS.accessory[i]!]);
+}
+
+/**
+ * Where a choice's little picture looks: the whole head and shoulders, the face, the eyes and brows, the nose and mouth,
+ * the lower face (facial hair), or the top half of the head (hair and coverings).
+ */
+export type PortraitZoom = 'whole' | 'face' | 'eyes' | 'mouth' | 'chin' | 'head' | 'ears';
+
+/**
+ * The maker's sections, in the order they're shown, with their headings. Each option is shown as a little picture of
+ * your own portrait with just that part changed (`zoom` says where it looks); colours are swatches.
+ */
+export const PORTRAIT_SECTIONS: readonly { part: PortraitPart; label: string; zoom: PortraitZoom; swatch?: boolean }[] = [
+  { part: 'skin', label: 'Skin', zoom: 'whole', swatch: true },
+  { part: 'face', label: 'Face shape', zoom: 'face' },
+  { part: 'nose', label: 'Nose', zoom: 'mouth' },
+  { part: 'mouth', label: 'Mouth', zoom: 'mouth' },
+  { part: 'blush', label: 'Blush', zoom: 'mouth' },
+  { part: 'eyes', label: 'Eyes', zoom: 'eyes' },
+  { part: 'eyeColor', label: 'Eye colour', zoom: 'eyes', swatch: true },
+  { part: 'brows', label: 'Brows', zoom: 'eyes' },
+  { part: 'lashes', label: 'Lashes', zoom: 'eyes' },
+  { part: 'hair', label: 'Hair', zoom: 'head' },
+  { part: 'hairColor', label: 'Hair colour', zoom: 'head', swatch: true },
+  { part: 'beard', label: 'Facial hair', zoom: 'chin' },
+  { part: 'cover', label: 'Head covering', zoom: 'head' },
+  { part: 'build', label: 'Build', zoom: 'whole' },
+  { part: 'top', label: 'Top', zoom: 'whole' },
+  { part: 'topColor', label: 'Top colour', zoom: 'whole', swatch: true },
+  { part: 'glasses', label: 'Glasses', zoom: 'eyes' },
+  { part: 'earrings', label: 'Earrings', zoom: 'ears' },
+  { part: 'accessory', label: 'Extras', zoom: 'whole' },
+  { part: 'film', label: 'Film', zoom: 'whole' },
+];
+
+/**
+ * The maker's tabs, by where on you a part is: Face (skin, shape, nose, mouth, blush), Eyes, Hair (with facial hair and
+ * head coverings) and Style (build, clothes, glasses, earrings, extras, film). Each holds some of PORTRAIT_SECTIONS, in order; `zoom` is
+ * where the tab's own picture looks.
+ */
+export const PORTRAIT_TABS: readonly { key: string; label: string; zoom: PortraitZoom; parts: readonly PortraitPart[] }[] = [
+  { key: 'face', label: 'Face', zoom: 'face', parts: ['skin', 'face', 'nose', 'mouth', 'blush'] },
+  { key: 'eyes', label: 'Eyes', zoom: 'eyes', parts: ['eyes', 'eyeColor', 'brows', 'lashes'] },
+  { key: 'hair', label: 'Hair', zoom: 'head', parts: ['hair', 'hairColor', 'beard', 'cover'] },
+  { key: 'style', label: 'Style', zoom: 'whole', parts: ['build', 'top', 'topColor', 'glasses', 'earrings', 'accessory', 'film'] },
 ];
 
 /**
@@ -98,9 +132,12 @@ export function reactionTo(before: Portrait, after: Portrait): PortraitExpressio
   if (part === 'mouth') return null;
   if (part === 'hair' || part === 'hairColor' || part === 'cover') return 'wow';
   if (part === 'eyes' || part === 'eyeColor' || part === 'lashes' || part === 'brows') return 'wink';
-  if (part === 'top' || part === 'topColor' || part === 'accessory' || part === 'film' || part === 'skin' || part === 'face' || part === 'blush') return 'joy';
+  if (part === 'top' || part === 'topColor' || part === 'accessory' || part === 'glasses' || part === 'earrings' || part === 'film' || part === 'skin' || part === 'face' || part === 'blush') return 'joy';
   return 'blink';
 }
+
+/** How many tops and top colours there were before more were added (default portraits still draw from these). */
+const CLASSIC_COUNT = { top: 4, topColor: 6 } as const;
 
 const CODE_PREFIX = 'p';
 const RADIX = 36;
@@ -123,7 +160,16 @@ export function parsePortrait(code: unknown): Portrait | null {
     if (value >= PORTRAIT_OPTIONS[key].length) return null;
     p[key] = value;
   }
-  return p;
+  return moveAccessory(p);
+}
+
+/** A moved accessory (glasses, earrings) worn as its own part instead. */
+function moveAccessory(p: Portrait): Portrait {
+  const moved = MOVED_ACCESSORY[PORTRAIT_OPTIONS.accessory[p.accessory]!];
+  if (!moved) return p;
+  const next = { ...p, accessory: 0 };
+  if (next[moved.part] === 0) next[moved.part] = PORTRAIT_OPTIONS[moved.part].indexOf(moved.to as never);
+  return next;
 }
 
 function hash(text: string): number {
@@ -147,10 +193,13 @@ function seeded(seed: number): () => number {
  * A whole portrait from a random source. Every part can be anything; the extras (facial hair, a head covering, an
  * accessory, lashes, blush) are left off more often than not, so a crowd looks like people rather than costumes.
  */
-export function randomPortrait(random: () => number = Math.random): Portrait {
-  const pick = (k: PortraitPart) => Math.floor(random() * PORTRAIT_OPTIONS[k].length);
+export function randomPortrait(random: () => number = Math.random, classic = false): Portrait {
+  // `classic`: drawn exactly as before the newer tops, colours, glasses and earrings, so the face a name gives stays the same.
+  const count = (k: PortraitPart) => (classic && k in CLASSIC_COUNT ? CLASSIC_COUNT[k as keyof typeof CLASSIC_COUNT] : PORTRAIT_OPTIONS[k].length);
+  const pick = (k: PortraitPart) => Math.floor(random() * count(k));
   const sometimes = (k: PortraitPart, chance: number) => (random() < chance ? pick(k) : 0);
-  return {
+  const pickFrom = (options: number[]) => options[Math.floor(random() * options.length)] ?? 0;
+  const p: Portrait = {
     face: pick('face'),
     build: pick('build'),
     skin: pick('skin'),
@@ -167,14 +216,17 @@ export function randomPortrait(random: () => number = Math.random): Portrait {
     cover: sometimes('cover', 0.3),
     top: pick('top'),
     topColor: pick('topColor'),
-    accessory: sometimes('accessory', 0.6),
+    accessory: classic ? sometimes('accessory', 0.6) : random() < 0.4 ? pickFrom(offeredOptions('accessory')) : 0,
     film: DEFAULT_FILM,
+    glasses: classic ? 0 : sometimes('glasses', 0.35),
+    earrings: classic ? 0 : sometimes('earrings', 0.35),
   };
+  return classic ? moveAccessory(p) : p;
 }
 
 /** The portrait someone has until they make their own: always the same one for the same name. */
 export function defaultPortrait(name: string): Portrait {
-  return randomPortrait(seeded(hash(name.trim().toLowerCase() || 'someone')));
+  return randomPortrait(seeded(hash(name.trim().toLowerCase() || 'someone')), true);
 }
 
 /** The portrait to draw for someone: theirs if their code reads, otherwise the default for their name. */

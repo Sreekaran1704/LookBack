@@ -12,7 +12,23 @@ export interface SearchResult {
   /** The page's photo (relative path) for a thumbnail, or null. */
   photoPath: string | null;
   voice: boolean;
+  /** The page has written words (with or without a photo or voice). */
+  words: boolean;
   person?: string;
+}
+
+export type SearchFilter = 'all' | 'words' | 'photos' | 'voice' | 'friends';
+
+/**
+ * Whether a result belongs under a filter. Words means "has words": a page with words and a photo shows under Words
+ * and under Photos (it used to need no photo and no voice, so a matching written page with a photo hid from Words).
+ */
+export function matchesFilter(filter: SearchFilter, r: SearchResult): boolean {
+  if (filter === 'photos') return r.photo;
+  if (filter === 'voice') return r.voice;
+  if (filter === 'friends') return !!r.person;
+  if (filter === 'words') return r.words;
+  return true;
 }
 type Media = { id: string; photoPath: string | null; voicePath: string | null; voiceTitle?: string | null };
 type Sources = {
@@ -87,7 +103,7 @@ export function searchPages(query: string, { entries, letters, people, given = [
   }));
   const results: SearchResult[] = [];
 
-  function add(kind: SearchResult['kind'], page: Media, localDate: LocalDate, fields: string[], person?: string, matchedGift = false) {
+  function add(kind: SearchResult['kind'], page: Media, localDate: LocalDate, fields: string[], written: boolean, person?: string, matchedGift = false) {
     if (!isValidLocalDate(localDate)) return;
     const dateMatches = dateFilters.every((word) => word === localDate.slice(0, 4) || word === months[Number(localDate.slice(5, 7)) - 1]);
     if (!dateMatches && !matchedGift) return;
@@ -96,17 +112,17 @@ export function searchPages(query: string, { entries, letters, people, given = [
     const firstMatchedField = normalized.findIndex((field) => words.some((word) => field.includes(word)));
     const source = fields[firstMatchedField] ?? fields.find((field) => field.trim()) ?? (page.photoPath ? 'A photo you kept' : page.voicePath ? 'A voice note you kept' : 'A page you kept');
     results.push({
-      kind, id: page.id, localDate, photo: Boolean(page.photoPath), photoPath: page.photoPath, voice: Boolean(page.voicePath), person,
+      kind, id: page.id, localDate, photo: Boolean(page.photoPath), photoPath: page.photoPath, voice: Boolean(page.voicePath), words: written, person,
       ...excerpt(source.trim(), words),
     });
   }
 
   for (const entry of entries) {
     const givenTo = givenNames.get(entry.id);
-    add('entry', entry, entry.localDate, [entry.text, entry.reply ?? '', entry.voiceTitle ?? ''], givenTo, givenTo !== undefined);
+    add('entry', entry, entry.localDate, [entry.text, entry.reply ?? '', entry.voiceTitle ?? ''], !!(entry.text.trim() || entry.reply?.trim()), givenTo, givenTo !== undefined);
   }
   for (const letter of letters) {
-    add('letter', letter, letter.memoryDate, [letter.body, letter.voiceTitle ?? '', letter.senderName], letter.senderName);
+    add('letter', letter, letter.memoryDate, [letter.body, letter.voiceTitle ?? '', letter.senderName], !!letter.body.trim(), letter.senderName);
   }
   return results.sort((a, b) => b.localDate.localeCompare(a.localDate));
 }

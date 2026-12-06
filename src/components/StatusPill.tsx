@@ -1,9 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme';
+import { useBarMetrics } from './PaperTabs';
+import { EASE_IN, EASE_OUT } from './transitions';
 
 interface StatusPillApi {
   show: (message: string) => void;
@@ -20,6 +22,8 @@ export function StatusPillProvider({ children }: { children: ReactNode }) {
   const theme = useTheme();
   const { colors, spacing, radii, typography, motion, sizes } = theme;
   const insets = useSafeAreaInsets();
+  const { barH } = useBarMetrics();
+  const reduced = useReducedMotion();
   const [message, setMessage] = useState<string | null>(null);
   const visible = useSharedValue(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -27,10 +31,10 @@ export function StatusPillProvider({ children }: { children: ReactNode }) {
   const show = useCallback(
     (next: string) => {
       setMessage(next);
-      visible.set(withSpring(1, motion.gentle));
+      visible.set(withTiming(1, { duration: 180, easing: EASE_OUT }));
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
-        visible.set(withSpring(0, motion.gentle));
+        visible.set(withTiming(0, { duration: 140, easing: EASE_IN }));
       }, motion.statusPillVisibleMs);
     },
     [motion, visible],
@@ -44,8 +48,8 @@ export function StatusPillProvider({ children }: { children: ReactNode }) {
   );
 
   const animatedStyle = useAnimatedStyle(() => ({
-    opacity: Math.min(1, visible.get()),
-    transform: [{ translateY: (1 - visible.get()) * motion.statusPillOffset }, { scale: 0.9 + 0.1 * visible.get() }],
+    opacity: visible.get(),
+    transform: [{ translateY: reduced ? 0 : (1 - visible.get()) * 8 }],
   }));
 
   const api = useMemo(() => ({ show }), [show]);
@@ -55,7 +59,7 @@ export function StatusPillProvider({ children }: { children: ReactNode }) {
       {children}
       <Animated.View
         pointerEvents="none"
-        style={[styles.host, { bottom: insets.bottom + spacing.lg }, animatedStyle]}
+        style={[styles.host, { bottom: insets.bottom + barH + spacing.xl, paddingHorizontal: spacing.gutter }, animatedStyle]}
         accessibilityLiveRegion="polite"
       >
         {message ? (
@@ -73,7 +77,7 @@ export function StatusPillProvider({ children }: { children: ReactNode }) {
             ]}
           >
             <Ionicons name="checkmark-circle" size={sizes.icon} color={colors.onGreen} />
-            <Text style={[typography.label, { color: colors.onGreen }]}>{message}</Text>
+            <Text style={[typography.label, { color: colors.onGreen, flexShrink: 1 }]}>{message}</Text>
           </View>
         ) : null}
       </Animated.View>

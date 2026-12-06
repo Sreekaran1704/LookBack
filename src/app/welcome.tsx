@@ -1,7 +1,7 @@
 import { tellFriendsAboutMe } from '../data/social/postman';
 import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { stepIn, stepOut } from '../components/transitions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,6 +23,9 @@ import { encodePortrait, portraitFor, randomPortrait, type Portrait } from '../l
 import { successHaptic } from '../lib/haptics';
 import { requestPermission } from '../notifications/scheduler';
 import { useLook, useTheme, type PaperTone } from '../theme';
+
+import { Letter } from '../components/scrapbook/MemoryLetters';
+import { SAMPLE_PHOTO, sampleMemory } from '../lib/sampleMemory';
 
 const STEPS = ['hello', 'name', 'portrait', 'paper', 'reminder', 'backup', 'done'] as const;
 /** How tall your portrait is on the first run's portrait step. */
@@ -48,7 +51,8 @@ export default function WelcomeScreen() {
   const { colors, spacing, typography, sizes } = theme;
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
-  const palette = theme.year(parseLocalDate(useToday()).year);
+  const today = useToday();
+  const palette = theme.year(parseLocalDate(today).year);
   const [step, setStep] = useState(0);
   const current = STEPS[step] ?? 'hello';
   const { data: profile } = useProfile();
@@ -84,6 +88,9 @@ export default function WelcomeScreen() {
   };
 
   const who = name.trim();
+  const [showSample, setShowSample] = useState(false);
+  const { width } = useWindowDimensions();
+  const example = sampleMemory(today);
   // The step's main button lives in the bar, so it is always on screen (never under the keyboard or below the fold).
   const onward: BarAction | null =
     current === 'hello'
@@ -132,6 +139,13 @@ export default function WelcomeScreen() {
                 title="This is your diary"
                 body="Write down what's weighing on you, or say it out loud onto a tape. A year from today it comes back to you, so you can see how it feels now."
               >
+                {showSample ? (
+                  <View style={{ alignItems: 'center', gap: spacing.sm }}>
+                    <Text style={[typography.label, { color: colors.onDesk }]}>Sample memory · Moving day</Text>
+                    <Letter entry={example} today={today} width={Math.min(width * 0.72, 320)} first={false} perch={false} label={false} samplePhoto={SAMPLE_PHOTO}
+                      onOpen={(id) => router.navigate({ pathname: '/memory/[id]', params: { id, sample: '1' } })} />
+                  </View>
+                ) : <PillButton label="Open a sample anniversary letter" icon="mail-outline" large onPress={() => setShowSample(true)} />}
               </Page>
             ) : null}
 

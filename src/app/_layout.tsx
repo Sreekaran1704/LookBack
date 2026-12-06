@@ -5,6 +5,7 @@ import { useFonts } from 'expo-font';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
+import { SwipeBackLayout } from '../components/SwipeBack';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import * as SystemUI from 'expo-system-ui';
@@ -52,6 +53,9 @@ function refresh() {
 
 /** Opened straight onto another page (the widget's "+ add today", a notification), home is still underneath, so Back goes home. */
 export const unstable_settings = { initialRouteName: '(tabs)' };
+
+/** Pages that go back with a swipe (SwipeBackLayout). */
+const SWIPE_BACK = new Set(['capsule/new', 'capsule/[id]', 'review/[year]', 'calendar/[year]', 'memory/[id]', 'year/[year]', 'settings', 'look', 'account', 'keepsakes', 'future', 'portrait', 'letters', 'letter/[id]']);
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -207,13 +211,17 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
       {/* Dark icons on the pale day cover, light ones at night. */}
       <StatusBar style={theme.dark ? 'light' : 'dark'} />
       <Stack
-        screenOptions={{
+        // Every page you open into goes back like a chat app: swipe right and it follows the finger, showing the page
+        // behind (SwipeBackLayout; its container is transparent so that page really shows). Chat and a friend's profile
+        // do this themselves (useAppOpen); Home's tabs, the writing page and first run don't.
+        screenLayout={({ route, children }) => (SWIPE_BACK.has(route.name) ? <SwipeBackLayout>{children}</SwipeBackLayout> : children)}
+        screenOptions={({ route }) => ({
           headerShown: false,
-          contentStyle: { backgroundColor: colors.desk },
+          contentStyle: { backgroundColor: SWIPE_BACK.has(route.name) ? 'transparent' : colors.desk },
           // The plain slide: 'ios_from_right' redrew the page behind in software (CPU) mid-slide, a 1 s stall.
           animation: 'slide_from_right',
           animationDuration: motion.screenMs,
-        }}
+        })}
       >
         <Stack.Screen name="(tabs)" />
         {/* Pages you open into are transparent modals: they look and move exactly like a push, but Android keeps the
@@ -223,9 +231,9 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
         <Stack.Screen name="capsule/[id]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
         <Stack.Screen name="review/[year]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
         <Stack.Screen name="calendar/[year]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        <Stack.Screen name="memory/[id]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+        <Stack.Screen name="memory/[id]" options={({ route }) => ({ presentation: 'transparentModal', ...(route.params && 'sw' in route.params ? { animation: 'none', contentStyle: { backgroundColor: 'transparent' } } : { animation: 'slide_from_right' }) })} />
         {/* Opens hidden under the diary's page (BookFlight), which then fades away; going back fades too. */}
-        <Stack.Screen name="year/[year]" options={{ presentation: 'transparentModal', animation: 'fade', animationDuration: 1 }} />
+        <Stack.Screen name="year/[year]" options={{ presentation: 'transparentModal', animation: 'fade', animationDuration: 190 }} />
         <Stack.Screen name="welcome" options={{ animation: 'fade', gestureEnabled: false }} />
         <Stack.Screen name="settings" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
         <Stack.Screen name="look" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
@@ -233,9 +241,11 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
         <Stack.Screen name="keepsakes" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
         <Stack.Screen name="future" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
         <Stack.Screen name="portrait" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+        <Stack.Screen name="letters" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+        <Stack.Screen name="letter/[id]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
         {/* Chat and a friend's profile open like apps on a Samsung phone (useAppOpen): no stack slide of their own. */}
-        <Stack.Screen name="person/[id]" options={{ presentation: 'transparentModal', animation: 'none' }} />
-        <Stack.Screen name="friend/[id]" options={{ presentation: 'transparentModal', animation: 'none' }} />
+        <Stack.Screen name="person/[id]" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
+        <Stack.Screen name="friend/[id]" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
       </Stack>
       <NavBar />
       <KeepsakeRevealHost />

@@ -1,8 +1,9 @@
+import { GestureDetector } from 'react-native-gesture-handler';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View, StyleSheet } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { DiaryDock } from '../../components/DiaryDock';
@@ -65,6 +66,9 @@ export default function FriendScreen() {
   ].sort((a, b) => b.at.localeCompare(a.at));
 
   return (
+    <>
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, open.scrimStyle]} />
+    <GestureDetector gesture={open.swipe}>
     <Animated.View style={open.style} onLayout={open.onLayout} renderToHardwareTextureAndroid={open.layer} needsOffscreenAlphaCompositing={false}>
       <PaperBackground variant="dots" desk />
       <ScrollView contentContainerStyle={content}>
@@ -145,5 +149,7 @@ export default function FriendScreen() {
       />
       <ReportSheet visible={blocking} mode="block" personId={id} name={name} onClose={() => setBlocking(false)} onBlocked={() => router.dismissTo('/shared')} />
     </Animated.View>
+    </GestureDetector>
+    </>
   );
 }

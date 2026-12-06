@@ -6,10 +6,11 @@ import type { Entry } from '../data';
 import { useCapsules } from '../hooks/useCapsules';
 import { recentDays, streaks } from '../lib/calendar';
 import { atLocalTime, formatDayMonth, formatDisplayDate, greetingFor, parseLocalDate } from '../lib/dates';
-import { keepsake, keepsakeLine } from '../lib/keepsake';
+import { monthlyKeepsake } from '../lib/memoryKeepsakes';
 import { monthName } from '../lib/yearSpread';
-import { mixHex as mixWith, useTheme, withAlpha } from '../theme';
-import { CharmDiary, charmDiaryWidth } from './Keepsake';
+import { useTheme, withAlpha } from '../theme';
+import { GOLD, GOLD_DARK, GOLD_LIGHT, WALNUT_DARK } from '../theme/keepsake';
+import { MemoryKeepsake } from './MemoryKeepsake';
 import { holdPager } from './pagerPosition';
 import { PersonSeal } from './PersonSeal';
 import { PressableScale } from './PressableScale';
@@ -42,14 +43,14 @@ export function HomeGreeting({ today, name, portrait, charms }: { today: string;
 }
 
 /** Each day tile in the strip, and the gap between them; the strip shows at least this many days back. */
-const TILE_W = 40;
-const TILE_H = 54;
-const TILE_GAP = 8;
+/** Each day's place in the strip, and its coin. */
+const DAY_W = 44;
+const COIN = 32;
+/** This month's keepsake, at the streak card's top right. */
+const KEEPSAKE_SIZE = 64;
 const MIN_DAYS = 30;
 const MAX_DAYS = 730;
 const WEEKDAY = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-/** The tiny charm diary at the strip's top right. */
-const CHARMS_MINI_H = 30;
 
 /**
  * The streak, on a leather card: your best run on the left and this month's charms as a tiny diary on the right (it
@@ -68,24 +69,32 @@ export function HomeDays({ entries, today }: { entries: readonly Entry[]; today:
     return recentDays(dates, today, Math.min(MAX_DAYS, Math.max(MIN_DAYS, since)));
   }, [dates, today]);
   const { year, month } = parseLocalDate(today);
-  const charms = useMemo(() => keepsake(dates, year, month, today), [dates, year, month, today]);
+  const keepsake = useMemo(() => monthlyKeepsake(dates, year, month, today), [dates, year, month, today]);
   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
   // Where the run ends: today once it's written, otherwise yesterday (the run still stands until today is over).
   const runEnd = current === 0 ? null : byDate.has(today) ? today : days[days.length - 2]?.date ?? null;
   const best = Math.max(longest, current);
-  const stamped = mixGold(card.gilt);
+  const goldText = { color: WALNUT_DARK };
   return (
-    <Panel desk style={{ paddingLeft: 0, paddingRight: 0, paddingTop: spacing.md, paddingBottom: spacing.md, gap: spacing.sm }}>
+    <Panel desk style={{ paddingLeft: 0, paddingRight: 0, paddingTop: spacing.lg, paddingBottom: spacing.md, gap: spacing.md }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg }}>
-        <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={[typography.stamp, { color: card.inkMuted }]}>YOUR BEST</Text>
-          <Text numberOfLines={1} style={[typography.label, { color: card.ink }]}>
-            {best ? `${best} ${best === 1 ? 'day' : 'days'} in a row` : 'Your first run starts today'}
-            {HAND_TAIL}
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={[typography.stamp, { color: card.gilt }]}>WRITING STREAK</Text>
+          {/* The run in big lining figures, the words beside it. */}
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>
+            <Text style={[typography.title, { color: card.ink, fontSize: 46, lineHeight: 52, fontVariant: ['lining-nums'], paddingRight: 0 }]}>{current}</Text>
+            <Text numberOfLines={1} style={[typography.label, { color: card.ink, flex: 1 }]}>{`${current === 1 ? 'day' : 'days'} in a row${HAND_TAIL}`}</Text>
+          </View>
+          <Text style={[typography.small, { color: card.inkMuted, fontVariant: ['lining-nums'] }]}>
+            {best > current ? `Your best · ${best} days` : current > 1 ? 'Your best run yet' : 'Write tomorrow to make it two'}
           </Text>
         </View>
-        <PressableScale onPress={() => router.push('/keepsakes')} accessibilityRole="button" accessibilityLabel={`${monthName(month)}'s charms: ${keepsakeLine(charms)}. See all your charms`} hitSlop={10}>
-          <CharmDiary keepsake={charms} width={charmDiaryWidth(CHARMS_MINI_H)} mini />
+        {/* This month's keepsake, standing free on the leather; it opens Keepsakes. */}
+        <PressableScale onPress={() => router.navigate('/keepsakes')} accessibilityRole="button" hitSlop={8}
+          accessibilityLabel={`${monthName(month)}'s ${keepsake.title}, ${keepsake.progress} of ${keepsake.goal}. See your keepsakes`}
+          style={{ alignItems: 'center', gap: 2 }}>
+          <MemoryKeepsake item={keepsake} size={KEEPSAKE_SIZE} />
+          <Text style={[typography.stamp, { color: card.gilt, fontSize: 10, lineHeight: 13, fontVariant: ['lining-nums'] }]}>{`${keepsake.progress} OF ${keepsake.goal}`}</Text>
         </PressableScale>
       </View>
       <ScrollView
@@ -98,37 +107,43 @@ export function HomeDays({ entries, today }: { entries: readonly Entry[]; today:
         onTouchEnd={() => holdPager(false)}
         onTouchCancel={() => holdPager(false)}
         onMomentumScrollEnd={() => holdPager(false)}
-        contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: TILE_GAP, alignItems: 'flex-end' }}
+        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingTop: 2, paddingBottom: 4 }}
       >
         {days.map((day, i) => {
           const entry = byDate.get(day.date);
           const { day: n, month: m } = parseLocalDate(day.date);
           const onPress = entry ? () => router.push(`/memory/${entry.id}`) : day.today ? () => router.push('/entry') : undefined;
-          const top = n === 1 ? monthName(m).slice(0, 3) : WEEKDAY[atLocalTime(day.date, 12).getDay()];
-          const chained = day.written && days[i - 1]?.written;
+          const top = n === 1 ? monthName(m).slice(0, 3).toUpperCase() : WEEKDAY[atLocalTime(day.date, 12).getDay()];
+          const joinedBefore = day.written && days[i - 1]?.written;
+          const joinedAfter = day.written && days[i + 1]?.written;
           const flame = day.date === runEnd;
           return (
             <Pressable key={day.date} onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : 'text'}
               accessibilityLabel={`${formatDisplayDate(day.date)}${day.written ? ', written' : day.today ? ', today' : ''}${flame ? `, ${current} days in a row` : ''}`}
-              style={{ width: TILE_W, alignItems: 'center', gap: 4 }}>
-              <Text style={[typography.small, { fontSize: 13, lineHeight: 16, color: n === 1 || day.today ? card.gilt : card.inkMuted }]}>{top}</Text>
-              <View>
-                {/* The chain: a run of written days is linked into one gold bar. */}
-                {chained ? <View style={{ position: 'absolute', left: -TILE_GAP - 2, width: TILE_GAP + 4, top: TILE_H / 2 - 2, height: 4, borderRadius: 2, backgroundColor: stamped }} /> : null}
-                <View style={[styles.tile, day.written ? {
-                  // Written: stamped in gold, raised a little from the leather.
-                  backgroundImage: `linear-gradient(160deg, ${card.gilt} 0%, ${stamped} 100%)`,
-                  boxShadow: `0px 2px 4px ${withAlpha('#000000', 0.45)}, inset 0px 1px 0px ${withAlpha('#FFFFFF', 0.45)}`,
-                } : {
-                  // Not written: pressed into the leather (today ringed in gold).
-                  backgroundColor: withAlpha('#000000', 0.18),
-                  borderWidth: 1, borderStyle: day.today ? 'dashed' : 'solid',
-                  borderColor: day.today ? card.gilt : withAlpha(card.ink, 0.14),
-                  boxShadow: `inset 0px 1px 3px ${withAlpha('#000000', 0.45)}`,
-                }]}>
-                  {flame ? <Ionicons name="flame" size={15} color={DARK_INK} /> : day.today && !day.written ? <Ionicons name="add" size={15} color={card.gilt} /> : null}
-                  <Text style={[typography.print, { fontSize: 17, lineHeight: 20, color: day.written ? DARK_INK : day.today ? card.gilt : card.inkMuted }]}>{flame ? current : n}</Text>
-                </View>
+              style={({ pressed }) => ({ width: DAY_W, alignItems: 'center', gap: 6, transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+              <Text style={[typography.stamp, { fontSize: 10, lineHeight: 13, letterSpacing: 1, color: n === 1 || day.today ? card.gilt : card.inkMuted }]}>{top}</Text>
+              <View style={{ alignSelf: 'stretch', height: COIN, alignItems: 'center', justifyContent: 'center' }}>
+                {/* The tooled rule running through the days: a gold bar where days are written in a row. */}
+                <View style={{ position: 'absolute', left: 0, right: 0, top: COIN / 2 - 0.5, height: 1, backgroundColor: withAlpha(card.gilt, 0.22) }} />
+                {joinedBefore ? <View style={{ position: 'absolute', left: 0, width: '50%', top: COIN / 2 - 1.5, height: 3, backgroundImage: GOLD_BAR }} /> : null}
+                {joinedAfter ? <View style={{ position: 'absolute', right: 0, width: '50%', top: COIN / 2 - 1.5, height: 3, backgroundImage: GOLD_BAR }} /> : null}
+                {day.written ? (
+                  // Written: a struck gold coin, its number stamped in.
+                  <View style={[styles.coin, { backgroundImage: GOLD_COIN, boxShadow: `0px 2px 3px ${withAlpha(WALNUT_DARK, 0.65)}, inset 0px 1px 0px ${withAlpha(GOLD_LIGHT, 0.9)}` }]}>
+                    <View style={[StyleSheet.absoluteFill, { margin: 3, borderRadius: COIN, borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(WALNUT_DARK, 0.35) }]} />
+                    {flame ? <Ionicons name="flame" size={14} color={WALNUT_DARK} /> : <Text style={[typography.stamp, styles.coinNumber, goldText]}>{n}</Text>}
+                  </View>
+                ) : day.today ? (
+                  // Today, not yet written: a gilt ring waiting for its coin.
+                  <View style={[styles.coin, { borderWidth: 1.5, borderColor: card.gilt, backgroundColor: withAlpha(card.gilt, 0.1) }]}>
+                    <Ionicons name="add" size={16} color={card.gilt} />
+                  </View>
+                ) : (
+                  // Missed: pressed blind into the leather.
+                  <View style={[styles.coin, { width: COIN - 6, height: COIN - 6, backgroundColor: withAlpha(WALNUT_DARK, 0.35), boxShadow: `inset 0px 1px 2px ${withAlpha(WALNUT_DARK, 0.7)}, 0px 1px 0px ${withAlpha(GOLD_LIGHT, 0.08)}` }]}>
+                    <Text style={[typography.stamp, styles.coinNumber, { color: card.inkMuted, fontSize: 12 }]}>{n}</Text>
+                  </View>
+                )}
               </View>
             </Pressable>
           );
@@ -138,10 +153,9 @@ export function HomeDays({ entries, today }: { entries: readonly Entry[]; today:
   );
 }
 
-/** Lettering stamped on gold: a deep brown. */
-const DARK_INK = '#2A1A0C';
-/** The gold's deeper side, for gradients and the run's bar. */
-const mixGold = (gilt: string) => mixWith(gilt, '#7A5418', 0.45);
+/** Polished gold for the coins (lit from the top left) and the bar that joins a run. */
+const GOLD_COIN = `radial-gradient(circle at 35% 30%, ${GOLD_LIGHT} 0%, ${GOLD} 55%, ${GOLD_DARK} 100%)`;
+const GOLD_BAR = `linear-gradient(180deg, ${GOLD_LIGHT} 0%, ${GOLD} 50%, ${GOLD_DARK} 100%)`;
 
 /** A tile made like the bottom bar: a gilt-ringed badge, a title, and a line under it. */
 function Tile({ icon, title, line, label, onPress }: { icon: IconName; title: string; line: string; label: string; onPress: () => void }) {
@@ -183,6 +197,7 @@ export function HomeTiles({ today, reviewYear }: { today: string; reviewYear: nu
 }
 
 const styles = StyleSheet.create({
-  tile: { width: TILE_W, height: TILE_H, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  coin: { width: COIN, height: COIN, borderRadius: COIN, alignItems: 'center', justifyContent: 'center' },
+  coinNumber: { fontSize: 14, lineHeight: 18, letterSpacing: 0, fontVariant: ['lining-nums'], paddingRight: 0 },
   emboss: { textShadowColor: 'rgba(0, 0, 0, 0.55)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 0 },
 });

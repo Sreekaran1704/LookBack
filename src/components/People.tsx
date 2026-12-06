@@ -17,6 +17,7 @@ import { selectHaptic } from '../lib/haptics';
 import { useTheme, withAlpha } from '../theme';
 import { PillButton } from './Buttons';
 import { PersonButton } from './PersonSeal';
+import { useInkCard } from './Screen';
 
 /** The QR code's size, and the ring that pulses while the phone looks for (or shows itself to) people nearby. */
 const QR_SIZE = 184;
@@ -149,8 +150,11 @@ function useMyKey(): string | null {
  * Your card as a QR code, for someone to add you with their camera, or shared as a picture (any chat app) for them to
  * scan from their photos. It holds only who you are and your phone's key, never a memory.
  */
-export function MyCard({ id, name }: { id: string; name: string }) {
+export function MyCard({ id, name, onDone, onBar = false }: { id: string; name: string; onDone?: () => void; onBar?: boolean }) {
   const { colors, typography, spacing } = useTheme();
+  const bar = useInkCard();
+  const ink = onBar ? bar.ink : colors.ink;
+  const muted = onBar ? bar.muted : colors.inkMuted;
   const key = useMyKey();
   const shareRef = useRef<{ toDataURL: (cb: (base64: string) => void, options?: object) => void } | null>(null);
   const [problem, setProblem] = useState('');
@@ -163,11 +167,14 @@ export function MyCard({ id, name }: { id: string; name: string }) {
       sharingRepository
         .saveCodeImage(base64)
         .then((uri) => Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: `Add ${name} on LookBack` }))
+        // Shared: the card has done its job, so it folds away rather than waiting to be hidden by hand.
+        .then(() => onDone?.())
         .catch((e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
     }, { width: SHARE_SIZE, height: SHARE_SIZE });
   };
   return (
     <View style={{ alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm }}>
+      {onBar ? <Text accessibilityRole="header" style={[typography.heading, { color: ink }]}>My code</Text> : null}
       <View style={{ padding: spacing.md, borderRadius: 8, backgroundColor: colors.paperWhite }}>
         <QRCode value={link} size={QR_SIZE} color={colors.ink} backgroundColor={colors.paperWhite} ecl="M" />
       </View>
@@ -175,11 +182,14 @@ export function MyCard({ id, name }: { id: string; name: string }) {
       <View pointerEvents="none" style={{ position: 'absolute', left: -10_000, top: 0 }}>
         <QRCode value={link} size={SHARE_SIZE} color={colors.ink} backgroundColor={colors.paperWhite} quietZone={48} ecl="M" getRef={(c: typeof shareRef.current) => (shareRef.current = c)} />
       </View>
-      <Text style={[typography.caption, { color: colors.inkMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
-        They scan this in their LookBack to add you as {name}, or you share it and they scan it from their photos. It only says who you are.
+      <Text style={[typography.caption, { color: muted, textAlign: 'center', alignSelf: 'stretch' }]}>
+        Ask your friend to scan this in LookBack, or share it so they can scan it from a photo.
       </Text>
-      <PillButton label="Share code" icon="share-outline" onPress={share} disabled={!key} />
-      {problem ? <Text style={[typography.caption, { color: colors.inkMuted, textAlign: 'center', alignSelf: 'stretch' }]}>{problem}</Text> : null}
+      <View style={{ flexDirection: 'row', gap: spacing.md, alignSelf: 'stretch' }}>
+        {onDone ? <PillButton label="Done" icon="checkmark" grow onPress={onDone} /> : null}
+        <PillButton label="Share code" icon="share-outline" grow={!!onDone} onPress={share} disabled={!key} />
+      </View>
+      {problem ? <Text style={[typography.caption, { color: muted, textAlign: 'center', alignSelf: 'stretch' }]}>{problem}</Text> : null}
     </View>
   );
 }

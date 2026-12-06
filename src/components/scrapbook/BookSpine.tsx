@@ -1,3 +1,5 @@
+import type { MonthlyKeepsake } from '../../lib/memoryKeepsakes';
+import { Image } from 'expo-image';
 import { memo, useRef, type ComponentRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -12,6 +14,8 @@ import { useSvgId } from './shared';
 import { ENAMELS, GOLD_LIGHT as BRACELET_GOLD } from '../../theme/keepsake';
 
 interface Props {
+  bookmark?: string;
+  diaryCharms?: readonly MonthlyKeepsake[];
   year: number;
   count: number;
   /** Whole years since this diary's year (0 = this year's). Older spines look more worn. */
@@ -40,19 +44,9 @@ const STICK = 14;
 /** What pokes out of a full volume: a page, a photo, a tape, a letter. */
 const SLIP_PAPER = '#F1E8D4';
 const SLIP_PHOTO = '#FBFAF6';
-const SLIP_TAPE = '#1C1C1E';
 const SLIP_ENVELOPE = '#F6F4EE';
-const AIRMAIL_RED = '#C8302B';
-const AIRMAIL_BLUE = '#1F4EA0';
-const REPAIR_TAPE = 'rgba(240, 232, 210, 0.7)';
-const DOODLE_INK = 'rgba(255, 245, 225, 0.55)';
-const DOODLES = [
-  'M0 -6 L1.8 -1.8 L6 -1.8 L2.6 1 L3.8 5.4 L0 2.8 L-3.8 5.4 L-2.6 1 L-6 -1.8 L-1.8 -1.8 Z',
-  'M0 4 C-6 -1 -4 -6 0 -2.5 C4 -6 6 -1 0 4 Z',
-  'M0 0 C2 -2 4 0 2 2 C0 4 -4 2 -3 -2 C-2 -6 4 -6 5 -1',
-  'M-6 0 L-3 -3 L0 0 L3 -3 L6 0',
-  'M-5 -5 L5 5 M5 -5 L-5 5',
-];
+/** The dark seat a month's diary keepsake sits in on the spine. */
+const CHARM_SEAT = '#523920';
 const MAX_WEAR_AGE = 6;
 const FADE_PER_YEAR = 0.07;
 
@@ -72,7 +66,7 @@ const LEATHER_DEPTH = 0.62;
  * gets lived in: pages, photos, tapes and letters poke out of the top, its edge tears and is mended with tape, and pale
  * pen doodles appear. Older volumes are rubbed paler and scuffed.
  */
-export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, onPress, hidden = false, fill = 1, bracelets = [] }: Props) {
+export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, bookmark, onPress, hidden = false, fill = 1, bracelets = [], diaryCharms = [] }: Props) {
   const theme = useTheme();
   const { colors, typography, motion } = theme;
   const palette = theme.year(year);
@@ -92,14 +86,11 @@ export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, 
   const full = Math.max(0, Math.min(1, fill));
   const life = seededRng(`spine-life-${year}`);
   const slips = Array.from({ length: Math.round(full * 4) }, (_, i) => ({
-    kind: (['paper', 'photo', 'tape', 'envelope'] as const)[(i + Math.floor(life.range(0, 4))) % 4] ?? 'paper',
+    kind: (['paper', 'photo', 'paper', 'envelope'] as const)[(i + Math.floor(life.range(0, 4))) % 4] ?? 'paper',
     x: life.range(2, w - 22),
     lift: life.range(4, STICK - 1),
     tilt: life.range(-14, 14),
   }));
-  const doodles = Array.from({ length: Math.round(full * 3) }, (_, i) => ({ d: DOODLES[(i + year) % DOODLES.length] ?? '', x: life.range(10, w - 10), y: life.range(h * 0.3, h * 0.75), r: life.range(-30, 30) }));
-  const torn = full > 0.45;
-  const mended = full > 0.6;
 
   // Pressing tips the book forward a touch, as if a finger hooked its top.
   const pressed = useSharedValue(0);
@@ -130,30 +121,34 @@ export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, 
         <Raster>
           <View style={{ width: w, height: h }}>
             {/* Pages, photos, tapes and letters poking out of the top as the volume fills. */}
-            {slips.map((sl, i) => (
+            {(bookmark ? slips.filter((sl) => sl.kind !== 'photo' && sl.x < w * 0.42).slice(0, 1) : slips).map((sl, i) => (
               <View
                 key={i}
                 style={{
                   position: 'absolute',
                   left: sl.x,
                   top: STICK - sl.lift,
-                  width: sl.kind === 'tape' ? 22 : sl.kind === 'photo' ? 16 : 20,
+                  width: sl.kind === 'photo' ? 16 : 20,
                   height: 18,
-                  backgroundColor: sl.kind === 'paper' ? SLIP_PAPER : sl.kind === 'photo' ? SLIP_PHOTO : sl.kind === 'tape' ? SLIP_TAPE : SLIP_ENVELOPE,
-                  borderRadius: sl.kind === 'tape' ? 2 : 1,
+                  backgroundColor: sl.kind === 'paper' ? SLIP_PAPER : sl.kind === 'photo' ? SLIP_PHOTO : SLIP_ENVELOPE,
+                  borderRadius: 1,
                   transform: [{ rotate: `${sl.tilt}deg` }],
                   boxShadow: '0px 1px 2px rgba(0,0,0,0.3)',
                   overflow: 'hidden',
                 }}
               >
                 {sl.kind === 'photo' ? <View style={{ margin: 2, height: 9, backgroundColor: palette.primary, opacity: 0.8 }} /> : null}
-                {sl.kind === 'tape' ? <View style={{ marginTop: 2, marginHorizontal: 3, height: 5, backgroundColor: SLIP_PAPER }} /> : null}
-                {sl.kind === 'envelope' ? <View style={{ height: 3, backgroundImage: `repeating-linear-gradient(90deg, ${AIRMAIL_RED} 0px, ${AIRMAIL_RED} 4px, ${AIRMAIL_BLUE} 4px, ${AIRMAIL_BLUE} 8px)` }} /> : null}
+                {sl.kind === 'envelope' ? <View style={{ alignSelf: 'center', marginTop: 4, width: 6, height: 6, borderRadius: 3, backgroundColor: palette.primary }} /> : null}
                 {sl.kind === 'paper' ? <View style={{ marginTop: 5, marginHorizontal: 3, height: 1, backgroundColor: 'rgba(0,0,0,0.2)' }} /> : null}
               </View>
             ))}
+            {bookmark ? (
+              <View style={{ position: 'absolute', left: w - 34, top: 1, transform: [{ rotate: '5deg' }] }}>
+                <PhotoBookmark uri={bookmark} />
+              </View>
+            ) : null}
             {/* This year's ribbon, hanging out of the top. */}
-            {age <= 0 ? <View style={{ position: 'absolute', left: w * 0.62, top: STICK - 10, width: 7, height: 18, backgroundColor: colors.wax, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} /> : null}
+            {age <= 0 && !bookmark ? <View style={{ position: 'absolute', left: w * 0.62, top: STICK - 10, width: 7, height: 18, backgroundColor: colors.wax, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} /> : null}
             <View style={{ position: 'absolute', top: STICK, width: w, height: h - STICK, borderRadius: 4, backgroundColor: leather, borderWidth: 1, borderColor: withAlpha(DARK, 0.6), overflow: 'hidden' }}>
               <Svg width={w} height={h} style={{ position: 'absolute', left: -1, top: -1 }}>
                 <Defs>
@@ -179,19 +174,16 @@ export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, 
                 {bands.map((y) => (
                   <Rect key={`h${y}`} x={0} y={y + 3.5} width={w} height={1} fill={gilt} opacity={0.85} />
                 ))}
-                {/* Doodles in pale pen, as the year goes on. */}
-                {doodles.map((dd, i) => (
-                  <Path key={`d${i}`} d={dd.d} transform={`translate(${dd.x} ${dd.y}) rotate(${dd.r})`} stroke={DOODLE_INK} strokeWidth={1.1} fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                ))}
-                {/* A torn edge: a ragged bite out of the spine's edge. */}
-                {torn ? <Path d={`M ${w} ${h * 0.38} l -6 4 l 4 3 l -7 5 l 9 4 Z`} fill={DARK} opacity={0.55} /> : null}
                 <Rect x={0} y={0} width={w} height={h} fill={`url(#${roundId})`} />
               </Svg>
-              {/* …mended with a strip of tape. */}
-              {mended ? <View style={{ position: 'absolute', right: -4, top: h * 0.36, width: 22, height: 14, backgroundColor: REPAIR_TAPE, transform: [{ rotate: '-12deg' }] }} /> : null}
 
               {/* The year in gilt, reading up the spine. */}
               <View style={{ position: 'absolute', top: titleTop, left: 0, width: w, height: titleH, alignItems: 'center', justifyContent: 'center' }}>
+                {/* A darker leather label set into the spine, edged in gilt. */}
+                <View style={{ position: 'absolute', left: 7, right: 7, top: 2, bottom: 2, borderRadius: 2, backgroundColor: withAlpha(DARK, 0.28), borderWidth: 0.8, borderColor: withAlpha(gilt, 0.85),
+                  boxShadow: `inset 0px 1px 2px ${withAlpha(DARK, 0.5)}` }}>
+                  <View style={{ position: 'absolute', left: 2, right: 2, top: 2, bottom: 2, borderRadius: 1, borderWidth: 0.5, borderColor: withAlpha(gilt, 0.5) }} />
+                </View>
                 <View style={{ width: titleH, alignItems: 'center', transform: [{ rotate: '-90deg' }] }}>
                   <Text
                     numberOfLines={1}
@@ -210,6 +202,12 @@ export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, 
                 {count}
               </Text>
             </View>
+            {diaryCharms.map((charm, index) => (
+              <View key={charm.month} pointerEvents="none" style={{ position: 'absolute', top: h * 0.21 + index * 8, right: 5, width: 8, height: 8,
+                padding: 1, borderRadius: 4, borderWidth: 1, borderColor: SPINE_GILT, backgroundColor: CHARM_SEAT }}>
+                <View style={{ flex: 1, borderRadius: 3, backgroundColor: withAlpha(SPINE_GILT, 0.15 + 0.85 * charm.progress / charm.goal) }} />
+              </View>
+            ))}
             {/* Finished bracelets, slipped over the spine just under its top band, a charm hanging from each. */}
             {bracelets.slice(0, SPINE_BRACELETS).map((month, i) => {
               const y = STICK + h * 0.2 + 6 + i * 6;
@@ -226,3 +224,14 @@ export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, 
     </Pressable>
   );
 });
+
+/** A backed contact print with a warm paper edge, tucked between the cover and the page block. */
+export function PhotoBookmark({ uri }: { uri: string }) {
+  return (
+    <View style={{ width: 27, height: 23, padding: 1.5, borderRadius: 1.5, backgroundColor: '#DFCB9F', boxShadow: '1px 2px 3px rgba(24,15,7,0.44)' }}>
+      <Image source={{ uri }} recyclingKey={uri} contentFit="cover" contentPosition="center"
+        style={{ width: '100%', height: '100%', backgroundColor: '#8C7960', borderRadius: 0.7 }} />
+      <View pointerEvents="none" style={{ position: 'absolute', top: 1.5, left: 1.5, right: 1.5, height: 5, backgroundImage: 'linear-gradient(180deg, rgba(255,237,194,0.3), transparent)' }} />
+    </View>
+  );
+}

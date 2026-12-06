@@ -3,7 +3,7 @@ import { TabList, TabTrigger, useTabsWithChildren } from 'expo-router/ui';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import PagerView, { type PagerViewProps } from 'react-native-pager-view';
-import Animated, { useEvent } from 'react-native-reanimated';
+import Animated, { useEvent, useReducedMotion } from 'react-native-reanimated';
 import { PageActiveProvider } from '../../components/PageActive';
 import { pagerPosition, registerPager } from '../../components/pagerPosition';
 import { selectHaptic } from '../../lib/haptics';
@@ -43,6 +43,7 @@ function indexOfPath(pathname: string): number {
 export default function TabsLayout() {
   const { colors } = useTheme();
   const pathname = usePathname();
+  const reduced = useReducedMotion();
   // Only a bar page moves the pager. While a diary or a memory is open on top, the path is that page's,
   // and the pager stays where it was.
   const tabIndex = indexOfPath(pathname);
@@ -99,8 +100,9 @@ export default function TabsLayout() {
     if (shown.current === index) return;
     shown.current = index;
     selected.current = index;
-    pager.current?.setPage(index);
-  }, [index]);
+    if (reduced) pager.current?.setPageWithoutAnimation(index);
+    else pager.current?.setPage(index);
+  }, [index, reduced]);
 
   // Frame by frame on the UI thread: where the pages are, for the bar's highlight.
   const onPageScroll = useEvent<{ position: number; offset: number }>(
@@ -136,7 +138,7 @@ export default function TabsLayout() {
           const descriptor = route ? descriptors[route.key] : undefined;
           return (
             <View key={page.name} collapsable={false} style={[styles.fill, { backgroundColor: colors.desk }]}>
-              {descriptor ? <PageActiveProvider active={i === index}>{descriptor.render()}</PageActiveProvider> : null}
+              {descriptor ? <PageActiveProvider active={i === tabIndex}>{descriptor.render()}</PageActiveProvider> : null}
             </View>
           );
         })}

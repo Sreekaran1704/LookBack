@@ -1,124 +1,99 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, interpolate, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming, type SharedValue } from 'react-native-reanimated';
-import { useTheme } from '../theme';
-import { withAlpha } from '../theme/yearColors';
-import { Stitches } from './PaperTabs';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { useTheme, withAlpha } from '../theme';
+import { usePageActive } from './PageActive';
 import { PressableScale } from './PressableScale';
-import { Raster } from './scrapbook/Raster';
-import { Texture } from './scrapbook/Texture';
-import { BarButton, useInkCard } from './Screen';
+import { BarBadge, BarButton, BarCard, HAND_TAIL, useInkCard } from './Screen';
+import { EASE_IN, EASE_OUT } from './transitions';
 
-/** Opens fast and settles dead still; closes a little quicker. */
-const OPEN = { duration: 300, easing: Easing.bezier(0.16, 1, 0.3, 1) };
-const CLOSE = { duration: 200, easing: Easing.bezier(0.4, 0, 1, 1) };
-/** Each choice leaves the button a moment after the one before it. */
-const STAGGER_MS = 45;
+/** The icon disc beside each choice. */
+const ICON = 40;
 
 interface Choice {
   key: string;
   label: string;
+  detail: string;
   icon: keyof typeof Ionicons.glyphMap;
   onPress: () => void;
 }
 
-/**
- * Chat's "Add friend": a round stitched button (a person with a +) at the bottom right, under the thumb, like search on
- * the other pages. Tap it and its choices (Scan, My code) rise out of it one after another, each sliding up from behind
- * the button and growing to full size, while the page dims a little; the button turns into a ×. Tap a choice, the ×, the page, or back, and they tuck back in.
- */
 export function AddFriendDial({ bottom, choices }: { bottom: number; choices: readonly Choice[] }) {
   const theme = useTheme();
   const bar = useInkCard();
-  const { colors, typography, spacing, sizes, control } = theme;
-  const reduce = useReducedMotion();
-  const [open, setOpen] = useState(false);
-  const t = useSharedValue(0);
-  // The same size as the round search button on the other pages.
-  const h = Math.round((control.height + control.stitchInset * 2) * 0.8);
+  const { colors, typography, spacing } = theme;
+  const reduced = useReducedMotion();
+  const active = usePageActive();
+  const [requested, setOpen] = useState(false);
+  const open = active && requested;
+  const reveal = useSharedValue(0);
+  const [wasActive, setWasActive] = useState(active);
+  if (wasActive !== active) {
+    setWasActive(active);
+    if (!active) setOpen(false);
+  }
 
   useEffect(() => {
-    t.set(reduce ? (open ? 1 : 0) : withTiming(open ? 1 : 0, open ? OPEN : CLOSE));
+    reveal.set(withTiming(Number(open), { duration: reduced ? 0 : open ? 260 : 160, easing: open ? EASE_OUT : EASE_IN }));
     if (!open) return;
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      setOpen(false);
-      return true;
-    });
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { setOpen(false); return true; });
     return () => back.remove();
-  }, [open, reduce, t]);
+  }, [open, reduced, reveal]);
 
-  const veil = useAnimatedStyle(() => ({ opacity: t.get() }));
-  const turn = useAnimatedStyle(() => ({ transform: [{ rotate: `${t.get() * 90}deg` }] }));
-  const pick = (c: Choice) => {
-    setOpen(false);
-    c.onPress();
+  const veil = useAnimatedStyle(() => ({ opacity: reveal.get() }));
+  const sheet = useAnimatedStyle(() => {
+    const p = reveal.get();
+    return { opacity: Math.min(1, p * 1.6), transform: [{ translateY: reduced ? 0 : (1 - p) * 16 }, { scale: reduced ? 1 : 0.9 + p * 0.1 }] };
+  });
+  const plus = useAnimatedStyle(() => ({ opacity: 1 - reveal.get(), transform: [{ rotate: `${reduced ? 0 : reveal.get() * 30}deg` }] }));
+
+  const pick = (choice: Choice) => {
+    const finish = () => { setOpen(false); choice.onPress(); };
+    reveal.set(withTiming(0, { duration: reduced ? 0 : 150, easing: EASE_IN }, (done) => {
+      if (done) scheduleOnRN(finish);
+    }));
   };
 
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-      {/* The page dims a little behind the choices; a tap on it closes them. */}
-      <Animated.View pointerEvents={open ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.desk, 0.6) }, veil]}>
-        <Pressable accessibilityLabel="Close" onPress={() => setOpen(false)} style={StyleSheet.absoluteFill} />
+      <Animated.View pointerEvents={open ? 'auto' : 'none'} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+        style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.deskDeep, 0.73) }, veil]}>
+        <Pressable onPress={() => setOpen(false)} style={StyleSheet.absoluteFill} />
       </Animated.View>
-
-      <View pointerEvents="box-none" style={{ position: 'absolute', right: spacing.gutter, bottom, alignItems: 'flex-end', gap: spacing.sm }}>
-        {choices.map((c, i) => (
-          <Spread key={c.key} t={t} index={choices.length - 1 - i} step={h + spacing.sm} open={open} delay={(choices.length - 1 - i) * STAGGER_MS}>
-            <PressableScale accessibilityRole="button" accessibilityLabel={c.label} onPress={() => pick(c)} disabled={!open}>
-              <Pill height={h}>
-                <Ionicons name={c.icon} size={sizes.icon} color={bar.ink} />
-                <Text style={[typography.label, { color: bar.ink }]}>{`${c.label} `}</Text>
-              </Pill>
-            </PressableScale>
-          </Spread>
-        ))}
-        <PressableScale accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={open ? 'Close' : 'Add friend'}
-          onPress={() => setOpen((o) => !o)}>
-          {/* A round button: a person with a +, turning into a × while the choices are out. */}
-          <Raster enabled={!open}>
-            <BarButton size={h}>
-              <Animated.View style={turn}>
-                <Ionicons name={open ? 'close' : 'person-add'} size={sizes.icon - 2} color={bar.ink} />
-              </Animated.View>
-            </BarButton>
-          </Raster>
-        </PressableScale>
-      </View>
+      <Animated.View pointerEvents={open ? 'box-none' : 'none'} accessibilityElementsHidden={!open} importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
+        style={[{ position: 'absolute', left: spacing.gutter, right: spacing.gutter, bottom: bottom + 48 + spacing.md, maxWidth: 410, alignSelf: 'center', transformOrigin: 'right bottom' }, sheet]}>
+        <BarCard raster={false} radius={20} style={{ paddingTop: spacing.lg, paddingBottom: spacing.sm, paddingHorizontal: spacing.md }}>
+          <View style={{ paddingHorizontal: spacing.xs, gap: 2, marginBottom: spacing.sm }}>
+            <Text accessibilityRole="header" style={[typography.stamp, { color: colors.gilt, letterSpacing: 2 }]}>ADD A FRIEND</Text>
+            <Text style={[typography.caption, { color: bar.muted }]}>{`Swap codes once, then pages go phone to phone${HAND_TAIL}`}</Text>
+          </View>
+          {choices.map((choice, i) => (
+            <View key={choice.key}>
+              {i > 0 ? <View style={{ height: StyleSheet.hairlineWidth * 2, marginLeft: ICON + spacing.md + spacing.sm, backgroundColor: withAlpha(colors.gilt, 0.28) }} /> : null}
+              <PressableScale onPress={() => pick(choice)} accessibilityRole="button" accessibilityLabel={`${choice.label}. ${choice.detail}`}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 68, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm }}>
+                <BarBadge size={ICON}><Ionicons name={choice.icon} size={19} color={bar.ink} /></BarBadge>
+                <View style={{ flex: 1 }}>
+                  <Text style={[typography.label, { color: bar.ink }]}>{`${choice.label}${HAND_TAIL}`}</Text>
+                  <Text style={[typography.small, { color: bar.muted }]}>{`${choice.detail}${HAND_TAIL}`}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={15} color={withAlpha(colors.gilt, 0.9)} />
+              </PressableScale>
+            </View>
+          ))}
+        </BarCard>
+      </Animated.View>
+      <PressableScale accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={open ? 'Close Add friend' : 'Add friend'}
+        onPress={() => setOpen((value) => !value)} style={{ position: 'absolute', right: spacing.gutter, bottom }}>
+        <BarButton size={48}>
+          <Animated.View style={plus}><Ionicons name="person-add-outline" size={20} color={bar.ink} /></Animated.View>
+          <Animated.View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }, veil]}>
+            <Ionicons name="close" size={22} color={bar.ink} />
+          </Animated.View>
+        </BarButton>
+      </PressableScale>
     </View>
   );
-}
-
-function Pill({ height, children }: { height: number; children: React.ReactNode }) {
-  const theme = useTheme();
-  const bar = useInkCard();
-  const { spacing } = theme;
-  // Made like the bottom bar: its paper, grain and gilt rule.
-  return (
-    <View style={{
-      height, borderRadius: height / 2, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.lg, paddingRight: spacing.lg + 2,
-      backgroundColor: bar.bg, boxShadow: theme.shadow(undefined, 1.6), overflow: 'hidden',
-    }}>
-      <Texture kind="paper" opacity={bar.texture} radius={height / 2} />
-      <Stitches radius={height / 2} />
-      {children}
-    </View>
-  );
-}
-
-/** One choice: rises from behind the button to its place in the column, growing from small, a beat after the one below. */
-function Spread({ t, index, step, open, delay, children }: { t: SharedValue<number>; index: number; step: number; open: boolean; delay: number; children: React.ReactNode }) {
-  const own = useSharedValue(0);
-  useEffect(() => {
-    // Opening, the nearest leaves first; closing, all tuck back at once.
-    own.set(open ? withDelay(delay, withTiming(1, OPEN)) : withTiming(0, CLOSE));
-  }, [open, delay, own]);
-  const style = useAnimatedStyle(() => {
-    const k = Math.min(own.get(), t.get() > 0 ? 1 : 0);
-    return {
-      opacity: interpolate(k, [0, 0.5, 1], [0, 1, 1]),
-      transform: [{ translateY: (1 - k) * step * (index + 1) }, { scale: interpolate(k, [0, 1], [0.6, 1]) }],
-    };
-  });
-  return <Animated.View pointerEvents={open ? 'auto' : 'none'} style={[{ transformOrigin: 'right bottom' }, style]}>{children}</Animated.View>;
 }

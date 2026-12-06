@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { makeImageFromView, ImageFormat } from '@shopify/react-native-skia';
+import { makeImageFromView, ImageFormat, Skia, type SkImage } from '@shopify/react-native-skia';
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import type { VoiceDraft } from './VoiceRecorder';
 import { REACTIONS, TEXT_MAX } from '../lib/chat';
+import { snippetFrame } from '../lib/snippetFrame';
 import { useVoicePlayback } from '../hooks/useVoicePlayback';
 import { mixHex, useTheme, withAlpha } from '../theme';
 import { PillButton } from './Buttons';
@@ -189,6 +190,18 @@ function MenuRow({ icon, label, onPress, danger }: { icon: React.ComponentProps<
   );
 }
 
+/** The captured chat card, centred on a square sheet of `paper` (see lib/snippetFrame.ts). Null if Skia can't. */
+function onPaperSquare(image: SkImage, paper: string): SkImage | null {
+  const f = snippetFrame(image.width(), image.height());
+  const surface = Skia.Surface.MakeOffscreen(f.size, f.size) ?? Skia.Surface.Make(f.size, f.size);
+  if (!surface) return null;
+  const canvas = surface.getCanvas();
+  canvas.drawColor(Skia.Color(paper));
+  canvas.drawImage(image, f.x, f.y);
+  surface.flush();
+  return surface.makeImageSnapshot().makeNonTextureImage();
+}
+
 /** One bubble in a quoted picture. */
 export interface SnippetBubble {
   key: string;
@@ -242,7 +255,9 @@ export function SnippetSheet({ visible, title, bubbles, onAdd, onClose }: { visi
     try {
       // Skia reads the card's native view (its ref types predate React Native's newer element refs).
       const image = await makeImageFromView(card as never);
-      const b64 = image?.encodeToBase64(ImageFormat.JPEG, 92);
+      // Laid whole on a square of the same paper, so the page's photo frame (which crops to fill) never cuts it.
+      const framed = image ? onPaperSquare(image, colors.paper) : null;
+      const b64 = (framed ?? image)?.encodeToBase64(ImageFormat.JPEG, 92);
       if (b64) onAdd(b64);
     } finally {
       setBusy(false);

@@ -5,7 +5,7 @@
  */
 
 /** Which drawing a card shows (WhatsNewSheet draws each live from the app's own pieces). */
-export type WhatsNewPicture = 'cassettes' | 'recording' | 'mailbox' | 'people' | 'widgets' | 'portrait' | 'lookback' | 'search' | 'calendar' | 'capsule' | 'review' | 'same-day' | 'song' | 'charms';
+export type WhatsNewPicture = 'cassettes' | 'recording' | 'mailbox' | 'people' | 'widgets' | 'portrait' | 'lookback' | 'search' | 'calendar' | 'capsule' | 'review' | 'same-day' | 'song' | 'charms' | 'keepsake';
 
 export interface WhatsNewCard {
   picture: WhatsNewPicture;
@@ -20,6 +20,16 @@ export interface WhatsNewRelease {
 
 /** Newest first. */
 export const RELEASES: WhatsNewRelease[] = [
+  {
+    version: '1.5.0',
+    cards: [
+      { picture: 'keepsake', title: 'A keepsake every month', body: 'Each day you write sets one more piece of this month\u2019s keepsake: a gilt diary, a mantel clock, a portrait frame. Then it finds its place.' },
+      { picture: 'people', title: 'Memories, with a snap', body: 'In a chat, tap Memories: your words drift away like dust and the pages you\u2019ve shared fall into place.' },
+      { picture: 'portrait', title: 'Dress your portrait', body: 'Every choice is now a little picture of you. New glasses, earrings and tops, from cat-eyes to jhumkas.' },
+      { picture: 'calendar', title: 'A calendar bound in gold', body: 'Every day you wrote, gold-stamped, with runs chained together. Tap a month to fold it away.' },
+      { picture: 'lookback', title: 'Swipe back', body: 'Swipe right on any page to step back, the way chats do. Opening a diary is slower now, so you can watch it.' },
+    ],
+  },
   {
     version: '1.4.0',
     cards: [

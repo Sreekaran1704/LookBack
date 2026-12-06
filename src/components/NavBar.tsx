@@ -6,6 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, withAlpha } from '../theme';
 import type { IconName } from './Buttons';
 import { pagerPosition } from './pagerPosition';
+import { usePageActive } from './PageActive';
+import { EASE_OUT } from './transitions';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useReceivedLetters } from '../hooks/useSharing';
 import { useAllEntries, useProfile, useToday } from '../hooks/useData';
@@ -88,6 +90,7 @@ export function useNavBarSpace(): number {
  * top) brings it back. 0 = shown, 1 = tucked away. Each bar page's scroll view reports to it with `useNavScroll()`.
  */
 const navTucked = makeMutable(0);
+const tuckTarget = makeMutable(0);
 /** Scroll this far in one direction before the bar moves, so small jitters don't flick it. */
 const TUCK_STEP = 8;
 const TUCK_AFTER = 120;
@@ -96,14 +99,22 @@ const TUCK_MS = 220;
 /** A scroll handler for a bar page's (Animated) ScrollView: hides the bar going down, shows it going up. */
 export function useNavScroll() {
   const last = useSharedValue(0);
+  const active = usePageActive();
+  const reduced = useReducedMotion();
   return useAnimatedScrollHandler({
     onScroll: (e) => {
-      const y = e.contentOffset.y;
+      if (!active) return;
+      const end = Math.max(0, e.contentSize.height - e.layoutMeasurement.height);
+      const y = Math.max(0, Math.min(e.contentOffset.y, end));
       const dy = y - last.get();
-      if (Math.abs(dy) < TUCK_STEP) return;
+      const atEdge = y <= TUCK_STEP || end - y <= TUCK_STEP;
+      if (!atEdge && Math.abs(dy) < TUCK_STEP) return;
       last.set(y);
-      const tuck = dy > 0 && y > TUCK_AFTER ? 1 : 0;
-      if (navTucked.get() !== tuck) navTucked.set(withTiming(tuck, { duration: TUCK_MS }));
+      const tuck = !atEdge && dy > 0 && y > TUCK_AFTER ? 1 : 0;
+      // Compare destinations. Restarting the animation at every scroll event makes the dock trail a fling.
+      if (tuckTarget.get() === tuck) return;
+      tuckTarget.set(tuck);
+      navTucked.set(reduced ? tuck : withTiming(tuck, { duration: TUCK_MS, easing: EASE_OUT }));
     },
   });
 }
@@ -160,8 +171,9 @@ export function NavBar() {
   }, [hidden, shown, reduceMotion, motion.lift]);
   // Changing page always brings the bar back.
   useEffect(() => {
-    navTucked.set(withTiming(0, { duration: TUCK_MS }));
-  }, [pathname]);
+    tuckTarget.set(0);
+    navTucked.set(reduceMotion ? 0 : withTiming(0, { duration: TUCK_MS, easing: EASE_OUT }));
+  }, [pathname, reduceMotion]);
   const barStyle = useAnimatedStyle(() => {
     const away = Math.max(1 - shown.get(), navTucked.get());
     return { opacity: 1 - away * 0.9, transform: [{ translateY: away * totalH }] };

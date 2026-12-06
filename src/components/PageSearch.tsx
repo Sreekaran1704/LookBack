@@ -20,7 +20,7 @@ import { resolvePhotoUri } from '../data';
 import { useAllEntries } from '../hooks/useData';
 import { useAllGivenPages, usePeople, useReceivedLetters } from '../hooks/useSharing';
 import { formatDisplayDate, parseLocalDate } from '../lib/dates';
-import { searchPages, type SearchResult } from '../lib/search';
+import { matchesFilter, searchPages, type SearchFilter, type SearchResult } from '../lib/search';
 import { monthName } from '../lib/yearSpread';
 import { useTheme } from '../theme';
 import { withAlpha } from '../theme/yearColors';
@@ -49,7 +49,7 @@ const VEIL = 0.97;
 const MORPH_MS = 340;
 const MORPH_OUT_MS = 260;
 
-type Filter = 'all' | 'words' | 'photos' | 'voice' | 'friends';
+type Filter = SearchFilter;
 const FILTERS: readonly { key: Filter; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'all', label: 'All', icon: 'albums-outline' },
   { key: 'words', label: 'Words', icon: 'create-outline' },
@@ -58,13 +58,7 @@ const FILTERS: readonly { key: Filter; label: string; icon: keyof typeof Ionicon
   { key: 'friends', label: 'Friends', icon: 'people-outline' },
 ];
 
-function keep(filter: Filter, r: SearchResult): boolean {
-  if (filter === 'photos') return r.photo;
-  if (filter === 'voice') return r.voice;
-  if (filter === 'friends') return !!r.person;
-  if (filter === 'words') return !r.photo && !r.voice;
-  return true;
-}
+const keep = matchesFilter;
 
 /** How tall the closed search pill is, so a page can leave room for it at the foot of its scroll. */
 export function useSearchPillSpace(): number {

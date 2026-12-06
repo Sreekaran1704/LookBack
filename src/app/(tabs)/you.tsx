@@ -75,6 +75,7 @@ function YouScreen() {
 
         <ListGroup title="Your diary">
           <ListRow icon="color-palette-outline" label="Look" sub={lookValue} onPress={() => router.push('/look')} />
+          <ListRow icon="gift-outline" label="Keepsakes" sub="Your collection and monthly charms" onPress={() => router.push('/keepsakes')} />
           <ListRow icon="mail-outline" label="Letters to future you" sub={sealed ? `${sealed} sealed, waiting for their day` : 'Seal one for a day to come'} onPress={() => router.push('/future')} />
         </ListGroup>
 

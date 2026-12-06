@@ -330,6 +330,8 @@ const serif = (size: number, lineHeight: number, family: string, letterSpacing =
   lineHeight,
   letterSpacing,
   paddingRight: Math.ceil(size * 0.06),
+  // Cormorant's default figures are old-style (2026's digits at different heights): every number sits on one line.
+  fontVariant: ['lining-nums'],
 });
 
 export const typography = {
@@ -423,22 +425,42 @@ export const motion = {
   /** A volume leaving the shelf: heavy, so it pulls out slowly, floats with weight, and its cover swings open slowly and lands with a thud. */
   bookFlight: {
     /** Tipped forward and slid out of its row. */
-    pullMs: 440,
+    pullMs: 360,
     /** Floats to the middle in an arc, growing. */
-    travelMs: 820,
+    travelMs: 640,
     /** Turns, like a real box, from spine to cover. */
-    turnMs: 640,
+    turnMs: 540,
     /** The cover swings open on its spine and lies flat; the book slides to centre the spread. */
-    openMs: 1000,
+    openMs: 820,
     /** Two pages flutter over after the cover, one after another. */
-    pageMs: 560,
+    pageMs: 460,
     pageGapMs: 140,
-    burstMs: 900,
-    settleMs: 300,
-    readyFallbackMs: 700,
+    burstMs: 700,
+    settleMs: 260,
+    readyFallbackMs: 1200,
     /** Zooms into the right-hand page until it is the year's page. */
-    diveMs: 640,
+    diveMs: 560,
   },
+  /**
+   * Opening a diary you've already opened since LookBack started: the same pull, flight and spine-to-cover turn, but
+   * the cover, the page turns and the zoom are quicker. Both are slow enough to follow each beat (the user found ~1.9 s too fast to register).
+   */
+  bookFlightRevisit: {
+    pullMs: 280,
+    travelMs: 500,
+    turnMs: 420,
+    openMs: 620,
+    pageMs: 340,
+    pageGapMs: 100,
+    burstMs: 520,
+    settleMs: 140,
+    diveMs: 440,
+  },
+  /**
+   * A charm diary picked up on the Charms page: it rises out of its card to the middle (`upMs`) and goes back
+   * (`downMs`); its charms trail the move by up to `swingDeg`, overshoot as it stops, then swing out (`swingDamping`).
+   */
+  charmLift: { upMs: 560, downMs: 420, swingDeg: 26, swingDamping: 3.2, swingStiffness: 70 },
   /** A sheet or strip easing up from the buttons, and away again (a little quicker). */
   sheetInMs: 300,
   sheetOutMs: 200,

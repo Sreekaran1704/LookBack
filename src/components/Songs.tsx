@@ -2,8 +2,10 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Image } from 'expo-image';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
-import Animated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import Animated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
+import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CLIP_CHOICES, CLIP_MS, LINE_MAX, PREVIEW_MS, SEARCH_STORES, clampStart, lastStart, clipLabel, fullSongUrl, mergeSearches, searchUrl, type Song } from '../lib/song';
 import { useTheme } from '../theme';
@@ -225,6 +227,11 @@ export function SongCard({ song, bare = false }: { song: Song; bare?: boolean })
  * it as you type, each with its cover and a quick listen. Pick one and it opens big: drag the bright window along the
  * 30-second preview to choose your ten seconds (it plays as you let go), add a line if you like, and send.
  */
+/** How far the sheet must be pulled (or how fast flicked) to put it away, and where it slides to. */
+const DISMISS_PX = 120;
+const DISMISS_VELOCITY = 900;
+const DISMISS_TO_PX = 700;
+
 export function SongSheet({ visible, name, onClose, onSend }: { visible: boolean; name: string; onClose: () => void; onSend: (song: Song) => void }) {
   const theme = useTheme();
   const { colors, typography, spacing, sizes, radii, control } = theme;
@@ -240,6 +247,17 @@ export function SongSheet({ visible, name, onClose, onSend }: { visible: boolean
   const [line, setLine] = useState('');
   const [peek, setPeek] = useState<Song | null>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  // While the keyboard is up (writing the line), the picked song shrinks to a small row and the clip controls step
+  // aside, so the line and Send stay above the keyboard (the full sheet was taller than the room left).
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setTyping(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setTyping(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
 
   // Ask the catalog once typing pauses (the latest answer wins).
   useEffect(() => {
@@ -286,38 +304,74 @@ export function SongSheet({ visible, name, onClose, onSend }: { visible: boolean
   };
   const shown = term.trim().length < 2 ? [] : songs;
 
+  // Pull the sheet down by its top to put it away: it follows the finger, the dim lifts with it, and it goes once
+  // pulled far enough (or flicked); otherwise it springs back.
+  const drag = useSharedValue(0);
+  useEffect(() => {
+    if (visible) drag.set(0);
+  }, [visible, drag]);
+  const pull = usePanGesture({
+    activeOffsetY: 8,
+    failOffsetX: [-24, 24],
+    onUpdate: (e) => {
+      // A little give upwards, none past the top.
+      drag.set(e.translationY > 0 ? e.translationY : e.translationY * 0.15);
+    },
+    onDeactivate: (e) => {
+      if (e.translationY > DISMISS_PX || e.velocityY > DISMISS_VELOCITY) {
+        drag.set(withTiming(DISMISS_TO_PX, { duration: 220, easing: Easing.in(Easing.quad) }, (done) => {
+          if (done) scheduleOnRN(close);
+        }));
+      } else {
+        drag.set(withSpring(0, { damping: 22, stiffness: 260 }));
+      }
+    },
+  });
+  const sheetDrag = useAnimatedStyle(() => ({ transform: [{ translateY: Math.max(-12, drag.get()) }] }));
+  const dimDrag = useAnimatedStyle(() => ({ opacity: 1 - Math.min(1, Math.max(0, drag.get()) / DISMISS_TO_PX) }));
+
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => (picked ? reset() : close())}>
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.6) }]}>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.6) }, dimDrag]} />
+      <View style={StyleSheet.absoluteFill}>
         <Pressable accessibilityLabel="Close" onPress={close} style={StyleSheet.absoluteFill} />
         <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
+          <Animated.View style={sheetDrag}>
           <Animated.View entering={sheetIn(reduce)} style={{
             marginHorizontal: spacing.sm, marginBottom: insets.bottom + spacing.sm, maxHeight: '86%', borderRadius: radii.card * 1.5,
             backgroundColor: colors.panel, overflow: 'hidden', boxShadow: theme.shadow(undefined, 3),
           }}>
             <Texture kind="paper" opacity={0.45} radius={radii.card * 1.5} />
+            <GestureDetector gesture={pull}>
             <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.md, gap: 2 }}>
               <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: withAlpha(colors.ink, 0.18), marginBottom: spacing.sm }} />
               <Text style={[typography.heading, { color: colors.ink }]}>{picked ? `Pick your ${clipMs / 1000} seconds ` : `A song for ${name} `}</Text>
               <Text style={[typography.small, { color: colors.inkMuted }]}>
-                {picked ? 'Choose how long, then slide the bright part along. It plays when you let go.' : 'Something that sounds like them, or like you two.'}
+                {picked ? (typing ? 'A line to go with it, if you like.' : 'Choose how long, then slide the bright part along. It plays when you let go.') : 'Something that sounds like them, or like you two.'}
               </Text>
             </View>
+            </GestureDetector>
 
             {chosen ? (
-              <Animated.View key="pick" entering={reduce ? FadeIn : FadeInDown.duration(320).easing(Easing.bezier(0.16, 1, 0.3, 1))} style={{ padding: spacing.lg, gap: spacing.md }}>
-                <View style={{ alignItems: 'center', gap: spacing.sm }}>
+              <Animated.View key="pick" entering={reduce ? FadeIn : FadeInDown.duration(320).easing(Easing.bezier(0.16, 1, 0.3, 1))} style={{ flexShrink: 1 }}>
+               <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+                <View style={typing ? { flexDirection: 'row', alignItems: 'center', gap: spacing.md } : { alignItems: 'center', gap: spacing.sm }}>
                   <PressableScale onPress={clip.toggle} accessibilityRole="button" accessibilityLabel={clip.playing ? 'Pause' : `Play your ${clipMs / 1000} seconds`}>
-                    <Cover song={chosen} size={168} playing={clip.playing} />
+                    <Cover song={chosen} size={typing ? 56 : 168} playing={clip.playing} />
                   </PressableScale>
-                  <View style={{ alignSelf: 'stretch' }}>
-                    <Text numberOfLines={1} style={[typography.headline, { color: colors.ink, textAlign: 'center' }]}>{chosen.title}</Text>
-                    <Text numberOfLines={1} style={[typography.print, { color: colors.inkMuted, textAlign: 'center' }]}>{chosen.artist}</Text>
+                  <View style={typing ? { flex: 1 } : { alignSelf: 'stretch' }}>
+                    <Text numberOfLines={1} style={[typography.headline, { color: colors.ink, textAlign: typing ? 'left' : 'center' }]}>{chosen.title}</Text>
+                    <Text numberOfLines={1} style={[typography.print, { color: colors.inkMuted, textAlign: typing ? 'left' : 'center' }]}>{chosen.artist}</Text>
                   </View>
                 </View>
-                <ClipLength value={clipMs} onChange={(ms) => { clip.stop(); setClipMs(ms); setStartMs((at) => clampStart(at, ms)); }} />
-                <ClipPicker startMs={startMs} clipMs={clipMs} progress={clip.playing ? clip.progress : null}
-                  onChange={(ms) => { clip.stop(); setStartMs(ms); }} onRelease={() => setTimeout(clip.toggle, 60)} />
+                {typing ? null : (
+                  <>
+                    <ClipLength value={clipMs} onChange={(ms) => { clip.stop(); setClipMs(ms); setStartMs((at) => clampStart(at, ms)); }} />
+                    <ClipPicker startMs={startMs} clipMs={clipMs} progress={clip.playing ? clip.progress : null}
+                      onChange={(ms) => { clip.stop(); setStartMs(ms); }} onRelease={() => setTimeout(clip.toggle, 60)} />
+                  </>
+                )}
                 <TextInput
                   value={line}
                   onChangeText={setLine}
@@ -340,6 +394,7 @@ export function SongSheet({ visible, name, onClose, onSend }: { visible: boolean
                     </View>
                   </PressableScale>
                 </View>
+               </ScrollView>
               </Animated.View>
             ) : (
               <>
@@ -370,8 +425,10 @@ export function SongSheet({ visible, name, onClose, onSend }: { visible: boolean
               </>
             )}
           </Animated.View>
+          </Animated.View>
         </KeyboardAvoidingView>
       </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

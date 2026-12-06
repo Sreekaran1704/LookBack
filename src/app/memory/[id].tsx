@@ -1,13 +1,18 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { mentionLine } from '../../lib/mentions';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Alert, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { PageFooter, PageHeader, usePageContentStyle, type BarAction } from '../../components/Screen';
 import { BuddySays } from '../../components/scrapbook/Buddy';
 import { DropIn } from '../../components/scrapbook/DropIn';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { SameDayPages } from '../../components/scrapbook/SameDayPages';
+import { MemoryFlightCard } from '../../components/MemoryFlightCard';
+import { useSwipedBack } from '../../components/SwipeBack';
+import { Polaroid } from '../../components/scrapbook/Polaroid';
+import { resolvePhotoUri } from '../../data/photoStore';
 import { MemoryCard } from '../../components/scrapbook/MemoryCard';
 import { WritableText } from '../../components/scrapbook/WritableText';
 import { Texture } from '../../components/scrapbook/Texture';
@@ -21,6 +26,7 @@ import { useAfterTransition } from '../../hooks/useAfterTransition';
 import { arriveHaptic, rejectHaptic, successHaptic } from '../../lib/haptics';
 import { useEntry, useToday } from '../../hooks/useData';
 import { formatDisplayDate, formatMonthDay, memoryKicker, parseLocalDate, toLocalDate } from '../../lib/dates';
+import { SAMPLE_AUDIO, SAMPLE_MEMORY_ID, SAMPLE_PHOTO, sampleMemory } from '../../lib/sampleMemory';
 import { useTheme } from '../../theme';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -36,13 +42,21 @@ const MIN_CARD_W = 200;
 const LIFT_BUILD_AFTER_MS = 600;
 
 export default function MemoryScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, cx, cy, sw, pw, tilt, sample } = useLocalSearchParams<{ id: string; cx?: string; cy?: string; sw?: string; pw?: string; tilt?: string; sample?: string }>();
+  const origin = [cx, cy, sw, pw, tilt].every((v) => v !== undefined && Number.isFinite(Number(v))) && Number(sw) > 0 && Number(pw) > 0
+    ? { x: Number(cx), y: Number(cy), width: Number(sw), printWidth: Number(pw), tilt: Number(tilt) } : null;
   const theme = useTheme();
+  const flightProgress = useSharedValue(0);
+  const flightBackdrop = useAnimatedStyle(() => ({ opacity: Math.min(1, flightProgress.get() * 1.35) }));
+  const chrome = useAnimatedStyle(() => ({ opacity: origin ? Math.max(0, (flightProgress.get() - 0.58) / 0.42) : 1 }));
   const { colors, spacing, typography } = theme;
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const today = useToday();
-  const { data: entry } = useEntry(id);
+  const { data: storedEntry } = useEntry(id);
+  const isSample = sample === '1' && id === SAMPLE_MEMORY_ID;
+  const [sampleReply, setSampleReply] = useState('');
+  const entry = isSample ? { ...sampleMemory(today), reply: sampleReply } : storedEntry;
   const pageContent = usePageContentStyle({ thumbBar: true });
 
   const palette = theme.year(parseLocalDate(entry?.localDate ?? today).year);
@@ -67,7 +81,7 @@ export default function MemoryScreen() {
       setSavingLabel(false);
     }
   };
-  const hasVoice = entry?.voicePath != null;
+  const hasVoice = isSample || entry?.voicePath != null;
   const hasPage = entry != null && (entry.text.trim().length > 0 || entry.photoPath != null);
   // Everything you'd reach for sits on the first screen: the memory is sized so that its tape deck, "what would you
   // tell yourself now?" and when it was sealed all fit under it, above the page's buttons.
@@ -82,7 +96,7 @@ export default function MemoryScreen() {
   useEffect(() => {
     if (arrived) arriveHaptic();
   }, [arrived]);
-  const voicePlayer = useVoicePlayback(arrived && entry?.voicePath ? resolveVoiceUri(entry.voicePath) : null);
+  const voicePlayer = useVoicePlayback(arrived ? (isSample ? SAMPLE_AUDIO : entry?.voicePath ? resolveVoiceUri(entry.voicePath) : null) : null);
   const deck = useTapeDeck(voicePlayer);
   const cassetteLift = useCassetteLift(deck);
   // The big cassette is built a moment after the page has settled (not in the same frame as the memory), or at once if
@@ -96,6 +110,8 @@ export default function MemoryScreen() {
   // Writing back to your past self: any page from before today can be answered, right on the page, in sepia.
   const canWriteBack = entry != null && entry.localDate < today;
   const [writing, setWriting] = useState(false);
+  // Swipe right to go back (SwipeBackLayout, from the root stack): once a swipe took the page away, no flight back.
+  const swiped = useSwipedBack();
   const [draft, setDraft] = useState('');
   const [sealing, setSealing] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -112,6 +128,11 @@ export default function MemoryScreen() {
   }, [writing, labeling]);
   const seal = () => {
     if (!entry || sealing) return;
+    if (isSample) {
+      setSampleReply(draft);
+      setWriting(false);
+      return;
+    }
     setSealing(true);
     entriesRepository
       .writeBack(entry.id, draft)
@@ -144,6 +165,7 @@ export default function MemoryScreen() {
       });
   };
 
+  const card = entry && hasPage ? <MemoryCard key={entry.id} entry={entry} width={cardW} back={back} onTurn={turnCard} samplePhoto={isSample ? SAMPLE_PHOTO : undefined} /> : null;
   const actions: BarAction[] = writing
     ? [
         { key: 'cancel', icon: 'close', label: 'Cancel', onPress: () => setWriting(false) },
@@ -154,8 +176,9 @@ export default function MemoryScreen() {
   if (!writing && canWriteBack) {
     actions.push({ key: 'reply', icon: 'create-outline', label: 'Reply', tint: colors.giltBright, accessibilityLabel: entry?.reply ? 'Change your reply to your past self' : 'Write back to your past self', onPress: startWriting });
   }
-  if (!writing && entry) actions.push({ key: 'give', icon: 'gift-outline', label: 'Give', accessibilityLabel: 'Give this page to someone', onPress: () => router.push({ pathname: '/letters', params: { entryId: entry.id } }) });
-  if (!writing && entry) actions.push({ key: 'delete', icon: 'trash-outline', label: 'Delete', accessibilityLabel: 'Delete this memory', onPress: () => setAsking(true) });
+  if (!isSample && !writing && entry) actions.push({ key: 'give', icon: 'gift-outline', label: 'Give', accessibilityLabel: 'Give this page to someone', onPress: () => router.push({ pathname: '/letters', params: { entryId: entry.id } }) });
+  if (!isSample && !writing && entry) actions.push({ key: 'delete', icon: 'trash-outline', label: 'Delete', accessibilityLabel: 'Delete this memory', onPress: () => setAsking(true) });
+  if (isSample && !writing) actions.push({ key: 'write', icon: 'create-outline', label: 'My page', onPress: () => router.replace('/entry') });
   const replyEditor = writing
     ? { value: draft, onChangeText: setDraft, placeholder: 'How does this feel now? What would you tell yourself that day?', autoFocus: true, accessibilityLabel: 'Your reply to your past self' }
     : undefined;
@@ -163,25 +186,37 @@ export default function MemoryScreen() {
   return (
     // padding: the page shrinks above the keyboard while you write back, and the bar rides up with it.
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-      <PaperBackground variant="dots" desk />
+      {origin && storedEntry ? (
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.desk }, flightBackdrop]}>
+          <PaperBackground variant="dots" desk />
+        </Animated.View>
+      ) : <PaperBackground variant="dots" desk />}
       <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={[pageContent, { paddingBottom: spacing.xl }]} keyboardShouldPersistTaps="handled">
         {/* The date is the title (it always fits one line); how long ago it was goes under it. */}
+        <Animated.View style={entry?.photoPath ? chrome : undefined}>
         <PageHeader
-          title={entry ? formatMonthDay(entry.localDate) : 'A memory'}
+          title={isSample ? 'Sample memory' : entry ? formatMonthDay(entry.localDate) : 'A memory'}
           subtitle={entry ? `${kicker} · ${parseLocalDate(entry.localDate).year}${entry.mentions?.length ? ` · ${mentionLine(entry.mentions)}` : ''}` : undefined}
           accent={palette.secondary}
           buddyAccent={palette.primary}
           buddy={false}
         />
+        </Animated.View>
         {entry === null ? (
           <BuddySays mood="sleepy" accent={palette.primary} text="This memory isn't here anymore." />
         ) : entry ? (
           <>
-            <DropIn ready={arrived} index={0} style={{ alignItems: 'center', paddingVertical: spacing.lg, gap: spacing.xl }}>
-              {arrived && hasPage ? <MemoryCard key={entry.id} entry={entry} width={cardW} back={back} onTurn={turnCard} /> : null}
+            <DropIn ready={arrived} index={origin ? theme.motion.dropMaxAnimated : 0} style={{ alignItems: 'center', paddingVertical: spacing.lg, gap: spacing.xl }}>
+              {origin && card && entry.photoPath ? (
+                <MemoryFlightCard origin={origin} progress={flightProgress} readingWidth={cardW} skip={swiped}
+                  print={<Polaroid frontOnly width={origin.printWidth} uri={resolvePhotoUri(entry.photoPath)} tint={colors.sepia} words={entry.text} date={formatMonthDay(entry.localDate)} />}>
+                  {card}
+                </MemoryFlightCard>
+              ) : arrived ? card : null}
+              <Animated.View style={[{ alignSelf: 'stretch', gap: spacing.xl }, origin && entry.photoPath ? chrome : undefined]}>
               {/* The voice, on the page under the memory (not over the page's words). */}
               {!writing && arrived && hasVoice && voicePlayer ? <TapeRecorder width={width - spacing.gutter * 2} player={voicePlayer} label={voiceTitle} deck={deck} lift={cassetteLift} /> : null}
-              {hasVoice && !writing ? (
+              {!isSample && hasVoice && !writing ? (
                 <View style={{ alignSelf: 'stretch', gap: spacing.sm }}>
                   {labeling ? (
                     <View style={{ backgroundColor: colors.paper, padding: spacing.lg, gap: spacing.sm, boxShadow: theme.shadow() }}>
@@ -207,25 +242,28 @@ export default function MemoryScreen() {
                   {!writing && entry.repliedAt ? <Text style={[typography.caption, { color: colors.inkMuted }]}>written back on {formatDisplayDate(toLocalDate(new Date(entry.repliedAt)))}</Text> : null}
                 </View>
               ) : null}
+              </Animated.View>
             </DropIn>
             {/* Full width + right-aligned: a shrink-wrapped Caveat label gets under-measured on Android and loses its last word. */}
             {/* Right under it: an answer to write, and when it was sealed. */}
+            <Animated.View style={origin && entry.photoPath ? chrome : undefined}>
             <View style={{ alignItems: 'center', gap: 2, marginTop: -spacing.lg }}>
               {canWriteBack && !entry.reply && !writing ? (
                 <Pressable onPress={startWriting} accessibilityRole="button" accessibilityLabel="Write back to your past self" hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderBottomWidth: 1, borderBottomColor: colors.onDeskMuted, paddingBottom: 1 }}>
                   <Ionicons name="pencil" size={15} color={colors.onDesk} />
-                  <Text style={[typography.caption, { color: colors.onDesk, paddingRight: 0 }]}>Leave a note beside this. </Text>
+                  <Text style={[typography.caption, { color: colors.onDesk, paddingRight: 0 }]}>What would you tell yourself now? </Text>
                 </Pressable>
               ) : null}
               <Text style={[typography.caption, { color: colors.onDeskMuted, fontSize: 14, alignSelf: 'stretch', textAlign: 'center' }]}>sealed on {savedOn} </Text>
             </View>
-            {arrived && !writing && !labeling ? <SameDayPages date={entry.localDate} /> : null}
+            {!isSample && arrived && !writing && !labeling ? <SameDayPages date={entry.localDate} /> : null}
             <PageFooter label={`a page from ${parseLocalDate(entry.localDate).year}`} />
+            </Animated.View>
           </>
         ) : null}
       </ScrollView>
       {/* The page's buttons at the foot, in reach of a thumb. Today's page is edited from the bar's + (it turns into a pencil), so no Edit here. */}
-      <DiaryDock actions={actions} />
+      <Animated.View style={entry?.photoPath ? chrome : undefined}><DiaryDock actions={actions} /></Animated.View>
       {/* The voice's cassette, lifted up over the page when it plays (built once the memory has arrived). */}
       {!writing && arrived && hasVoice && voicePlayer && entry && (liftReady || cassetteLift.held) ? <LiftedCassette lift={cassetteLift} label={voiceTitle} player={voicePlayer} deck={deck} /> : null}
       {entry ? (

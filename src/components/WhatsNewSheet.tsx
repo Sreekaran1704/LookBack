@@ -13,6 +13,8 @@ import { cassetteStyle, mixHex, useTheme, withAlpha } from '../theme';
 import { CapsuleEnvelope } from './CapsuleLetters';
 import { CharmDiary } from './Keepsake';
 import { keepsake } from '../lib/keepsake';
+import { monthlyKeepsake } from '../lib/memoryKeepsakes';
+import { MemoryKeepsake } from './MemoryKeepsake';
 import { PressableScale } from './PressableScale';
 import { Cassette } from './scrapbook/Cassette';
 import { FilmPortrait, PortraitSticker } from './scrapbook/FilmPortrait';
@@ -194,6 +196,8 @@ function Blob({ i, color, w, h, still }: { i: number; color: string; w: number; 
 }
 
 /** A sample month for the charms card: most days written, a couple missed, the rest still to come. */
+/** A February's mantel clock, twelve days in. */
+const SAMPLE_CLOCK = monthlyKeepsake(Array.from({ length: 12 }, (_, i) => `2026-02-${String(i + 1).padStart(2, '0')}`), 2026, 2, '2026-02-12');
 const SAMPLE_CHARMS = keepsake(
   [1, 2, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14].map((d) => `2026-12-${String(d).padStart(2, '0')}`),
   2026, 12, '2026-12-15',
@@ -229,6 +233,8 @@ function Picture({ kind, width }: { kind: WhatsNewPicture; width: number }) {
       return <SongPicture />;
     case 'charms':
       return <CharmDiary keepsake={SAMPLE_CHARMS} width={130} />;
+    case 'keepsake':
+      return <MemoryKeepsake item={SAMPLE_CLOCK} size={120} />;
   }
 }
 

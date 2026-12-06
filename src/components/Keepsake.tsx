@@ -1,9 +1,10 @@
+import { monthlyKeepsakes } from '../lib/memoryKeepsakes';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import Animated, { Easing, Keyframe } from 'react-native-reanimated';
-import { CHARMS, wornCharms, type Keepsake, type PieceState } from '../lib/keepsake';
+import Animated, { Easing, Keyframe, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import { CHARMS, type Keepsake, type PieceState } from '../lib/keepsake';
 import { monthName } from '../lib/yearSpread';
 import { ENAMELS, GOLD, GOLD_DARK, GOLD_LIGHT, SPARE_BEAD } from '../theme/keepsake';
 import { mixHex, useTheme, withAlpha } from '../theme';
@@ -40,8 +41,8 @@ export const charmDiaryWidth = (height: number) => Math.round(height * DIARY_RAT
  * small gold links. `mini` draws the same diary shrunk (the streak card, the year diary's month headings). `pop` (a day, 1-based)
  * makes that day's charm fly in, for the reveal after you save.
  */
-export function CharmDiary({ keepsake: k, width, pop, popDelay = 350, mini = false }: { keepsake: Keepsake; width: number; pop?: number; popDelay?: number; mini?: boolean }) {
-  if (!mini) return <CharmDiaryDrawing keepsake={k} width={width} pop={pop} popDelay={popDelay} />;
+export function CharmDiary({ keepsake: k, width, pop, popDelay = 350, mini = false, swing }: { keepsake: Keepsake; width: number; pop?: number; popDelay?: number; mini?: boolean; swing?: SharedValue<number> }) {
+  if (!mini) return <CharmDiaryDrawing keepsake={k} width={width} pop={pop} popDelay={popDelay} swing={swing} />;
   // Tiny: the very same diary drawn at a readable size and shrunk, so it looks just like the big one.
   const scale = width / MINI_BASE_W;
   const baseH = MINI_BASE_W / DIARY_RATIO;
@@ -57,7 +58,7 @@ export function CharmDiary({ keepsake: k, width, pop, popDelay = 350, mini = fal
 /** The width the tiny diaries are drawn at before they are shrunk. */
 const MINI_BASE_W = 120;
 
-function CharmDiaryDrawing({ keepsake: k, width, pop, popDelay = 350 }: { keepsake: Keepsake; width: number; pop?: number; popDelay?: number }) {
+function CharmDiaryDrawing({ keepsake: k, width, pop, popDelay = 350, swing }: { keepsake: Keepsake; width: number; pop?: number; popDelay?: number; swing?: SharedValue<number> }) {
   const theme = useTheme();
   const { typography } = theme;
   const height = width / DIARY_RATIO;
@@ -107,6 +108,16 @@ function CharmDiaryDrawing({ keepsake: k, width, pop, popDelay = 350 }: { keepsa
         const drop = i % 2 ? charm * 0.55 : charm * 0.15;
         const size = state === 'got' ? charm : state === 'missed' ? charm * 0.55 : charm * 0.32;
         const body = <Charm state={state} size={size} enamel={ENAMELS[def.enamel] ?? GOLD} icon={def.icon as IconName} showIcon={showIcons} />;
+        if (swing && state === 'got') {
+          // A hanging charm swings from where it hooks onto the chain: its box starts there and turns about its top.
+          return (
+            <SwingingCharm key={i} swing={swing} reach={1 + (i % 3) * 0.18 + (i % 2) * 0.1}
+              style={{ position: 'absolute', left: p.x - size / 2, top: p.y, width: size, height: size + drop }}>
+              {drop > 2 ? <View style={{ position: 'absolute', left: size / 2 - 0.5, top: 0, width: 1, height: drop, backgroundColor: GOLD }} /> : null}
+              <View style={{ position: 'absolute', top: drop, left: 0 }}>{body}</View>
+            </SwingingCharm>
+          );
+        }
         return (
           <View key={i} style={{ position: 'absolute', left: p.x - size / 2, top: p.y + (state === 'got' ? drop : 0) - (state === 'got' ? 0 : size / 2), width: size, height: size }}>
             {state === 'got' && drop > 2 ? <View style={{ position: 'absolute', left: size / 2 - 0.5, top: -drop, width: 1, height: drop, backgroundColor: GOLD }} /> : null}
@@ -165,6 +176,12 @@ export function CoverCharms({ months, width, height }: { months: readonly number
 /** The most charms a diary's cover carries (more would crowd it). */
 const COVER_CHARMS_MAX = 6;
 
+/** A charm on its link, turned by `swing` (degrees) about the top, where it hangs; `reach` varies it a little per charm. */
+function SwingingCharm({ swing, reach, style, children }: { swing: SharedValue<number>; reach: number; style: object; children: ReactNode }) {
+  const turn = useAnimatedStyle(() => ({ transform: [{ rotate: `${swing.get() * reach}deg` }] }));
+  return <Animated.View style={[style, { transformOrigin: 'top' }, turn]}>{children}</Animated.View>;
+}
+
 /** One charm: a gold-rimmed enamel coin with its little picture; a plain pearl for a missed day; a gold link to come. */
 function Charm({ state, size, enamel, icon, showIcon }: { state: PieceState; size: number; enamel: string; icon: IconName; showIcon: boolean }) {
   if (state === 'got') {
@@ -190,5 +207,5 @@ function Charm({ state, size, enamel, icon, showIcon }: { state: PieceState; siz
  * (every day written) is over, its charms stay on too. The necklace shows the newest few.
  */
 export function useWornCharms(entries: readonly { localDate: string }[], today: string): string[] {
-  return useMemo(() => wornCharms(entries.map((e) => e.localDate), today).map((c) => ENAMELS[c.enamel] ?? GOLD), [entries, today]);
+  return useMemo(() => monthlyKeepsakes(entries.map((e) => e.localDate), today).filter((item) => item.kind === 'portrait' && item.placed).slice(0, 4).map((item) => ENAMELS[item.month % ENAMELS.length] ?? GOLD), [entries, today]);
 }

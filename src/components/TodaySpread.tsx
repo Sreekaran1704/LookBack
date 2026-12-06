@@ -7,7 +7,11 @@ import { formatDiaryDate, formatDisplayDate, resurfaceDate } from '../lib/dates'
 import { successHaptic, tapHaptic } from '../lib/haptics';
 import { formatVoiceMs } from '../lib/voice';
 import { useTheme, withAlpha } from '../theme';
+import { revealKeepsake } from './KeepsakeReveal';
 import { useStatusPill } from './StatusPill';
+import { MentionSuggest } from './MentionSheet';
+import { usePeople } from '../hooks/useSharing';
+import { completeMention, finishedMentions, mentionLine, mentionSuggestions, toggleMention, typingMention, type Mention } from '../lib/mentions';
 import Svg, { Path } from 'react-native-svg';
 import { Cassette } from './scrapbook/Cassette';
 import { Raster } from './scrapbook/Raster';
@@ -22,7 +26,7 @@ interface Props {
   /** Opens today's page (from its photo or tape). */
   onOpen: () => void;
   /** The full writing page, for adding a photo or a voice note. */
-  onWrite: () => void;
+  onWrite: (mode: 'photo' | 'voice') => void;
   /** Called as writing starts, so the page can scroll the spread above the keyboard. */
   onStartWriting?: () => void;
 }
@@ -53,6 +57,18 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  // Friends tagged with "@" while writing here, as on the writing page; kept with the page.
+  const [mentions, setMentions] = useState<Mention[]>([]);
+  const friends = usePeople().filter((p) => p.friends);
+  const typing = writing ? typingMention(draft) : null;
+  const suggestions = typing && friends.length ? mentionSuggestions(friends, typing.query, mentions) : [];
+  const addMentions = (people: readonly Mention[]) =>
+    setMentions((list) => people.reduce((acc, p) => (acc.some((m) => m.id === p.id) ? acc : toggleMention(acc, p)), list));
+  const onWords = (next: string) => {
+    const { text: words, found } = friends.length ? finishedMentions(next, friends) : { text: next, found: [] };
+    if (found.length) addMentions(found.map((p) => ({ id: p.id, name: p.name })));
+    setDraft(words);
+  };
   const h = width * SPREAD_RATIO;
   const pageW = (width - COVER * 2) / 2;
   const pageH = h - COVER * 2 - STACK;
@@ -140,13 +156,15 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
   const startWriting = () => {
     tapHaptic();
     setDraft(entry?.text ?? '');
+    setMentions(entry?.mentions ?? []);
     setWriting(true);
     onStartWriting?.();
   };
   const keep = async () => {
     if (!writing || saving) return;
     const text = draft;
-    const changed = text.trim() !== (entry?.text.trim() ?? '');
+    const before = entry?.mentions ?? [];
+    const changed = text.trim() !== (entry?.text.trim() ?? '') || mentions.length !== before.length || mentions.some((m) => !before.some((b) => b.id === m.id));
     const empty = text.trim().length === 0 && !uri && !hasVoice;
     if (!changed || empty) {
       setWriting(false);
@@ -154,10 +172,11 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
     }
     setSaving(true);
     try {
-      await entriesRepository.saveForDate({ id: entry?.id ?? newEntryId(), localDate: today, text, photo: { kind: 'keep' } });
+      await entriesRepository.saveForDate({ id: entry?.id ?? newEntryId(), localDate: today, text, photo: { kind: 'keep' }, mentions });
       successHaptic();
       statusPill.show(`Kept until ${formatDisplayDate(resurfaceDate(today))}`);
       setWriting(false);
+      if (!entry) revealKeepsake(today);
     } catch (error) {
       Alert.alert("Couldn't keep it", error instanceof Error ? error.message : String(error));
     } finally {
@@ -181,8 +200,11 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
         <>
           <TextInput
             value={draft}
-            onChangeText={setDraft}
-            onBlur={() => void keep()}
+            onChangeText={onWords}
+            // Not while a friend is being picked: tapping their name must not keep the page half-written.
+            onBlur={() => {
+              if (!suggestions.length) void keep();
+            }}
             autoFocus
             multiline
             placeholder="What's weighing on you today?"
@@ -195,7 +217,7 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
             style={[typography.hand, { flex: 1, color: colors.inkBlue, fontSize: 19, lineHeight: LINE_GAP, marginTop: spacing.xs, padding: 0, paddingRight: 0 }]}
           />
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.xs }}>
-            {link('+ photo', onWrite, 'Add a photo or a voice note')}
+            {link('+ photo', () => onWrite('photo'), 'Add a photo or a voice note')}
             {link(saving ? 'keeping…' : 'keep ✓', () => void keep(), "Keep today's page")}
           </View>
         </>
@@ -252,8 +274,8 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
         <Text style={[typography.stampLarge, { color: colors.sepia, fontSize: 34, lineHeight: 38, paddingRight: 0 }]}>{today.slice(8)}</Text>
         <Text style={[typography.caption, { color: colors.inkMuted, alignSelf: 'stretch', textAlign: 'center' }]}>{entry ? 'today' : 'a fresh page'} </Text>
         <View style={{ marginTop: spacing.md, alignItems: 'center', gap: spacing.xs }}>
-          {link('+ a photo', onWrite, 'Add a photo to today')}
-          {link('+ your voice', onWrite, 'Record a voice note for today')}
+          {link('+ a photo', () => onWrite('photo'), 'Add a photo to today')}
+          {link('+ your voice', () => onWrite('voice'), 'Record a voice note for today')}
         </View>
       </View>
     );
@@ -273,5 +295,23 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
   );
 
   // Kept as a texture while it sits still; live while you write on it.
-  return <Raster enabled={!writing}>{spread}</Raster>;
+  return (
+    <View>
+      <Raster enabled={!writing}>{spread}</Raster>
+      {writing && mentions.length ? (
+        <Text style={[typography.print, { color: colors.giltBright, textAlign: 'center', alignSelf: 'stretch', marginTop: spacing.sm }]}>{`${mentionLine(mentions)} `}</Text>
+      ) : null}
+      {suggestions.length && typing ? (
+        <View style={{ marginTop: spacing.sm, marginHorizontal: -spacing.gutter }}>
+          <MentionSuggest
+            people={suggestions}
+            onPick={(p) => {
+              setDraft(completeMention(draft, typing.start, p.name));
+              addMentions([{ id: p.id, name: p.name }]);
+            }}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
 }

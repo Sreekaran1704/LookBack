@@ -1,6 +1,6 @@
 import { memo, useId, type ReactNode } from 'react';
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, Path, RadialGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
-import { coversHair, filmTone, PORTRAIT_OPTIONS, type Portrait, type PortraitExpression } from '../../lib/portrait';
+import { coversHair, filmTone, PORTRAIT_OPTIONS, type Portrait, type PortraitExpression, type PortraitZoom } from '../../lib/portrait';
 import { mixHex } from '../../theme';
 
 /**
@@ -14,7 +14,7 @@ import { mixHex } from '../../theme';
 export const SKIN = ['#F7E1CF', '#F1D0B5', '#EBC3A0', '#E0B48C', '#D6A27A', '#C68E66', '#B07A52', '#9A6844', '#835536', '#6C442A', '#563420', '#3F2618'];
 export const HAIR = ['#1E1712', '#3A2618', '#5A3A22', '#7A4E2A', '#A87444', '#D2A564', '#E3C88A', '#9A3A26', '#8E8A84', '#E4E0D8', '#D88AA6', '#5E7FB0'];
 export const EYES = ['#3B2A1E', '#5A3A22', '#7A6A3A', '#4E6A4A', '#4A6A8A', '#6A7078'];
-export const TOPS = ['#5A2A2E', '#2E4A3A', '#26365A', '#4A3352', '#5B4024', '#3A3A3A'];
+export const TOPS = ['#5A2A2E', '#2E4A3A', '#26365A', '#4A3352', '#5B4024', '#3A3A3A', '#B08A2E', '#B4646E', '#6A8EB0', '#E8DCC2', '#7E9670', '#1E1C1A'];
 /** The swatch colour shown in the maker for a colour part. */
 export const PORTRAIT_SWATCHES: Partial<Record<keyof Portrait, readonly string[]>> = { skin: SKIN, hairColor: HAIR, eyeColor: EYES, topColor: TOPS };
 
@@ -36,6 +36,10 @@ const PETAL = '#E0A0A8';
 const FLOWER_EYE = '#E9C46A';
 const BOW = '#A8402E';
 const BOW_KNOT = '#7A2230';
+/** Glasses: an aviator's brown tint, sunglasses, heart shades. */
+const AVIATOR_LENS = '#6A5440';
+const SHADES = '#1C1A1E';
+const HEART_LENS = '#C84A64';
 /** The film: its base, the holes (the card shows through), the edge printing. */
 const FILM_BASE = '#1E1A16';
 const EDGE_PRINT = '#D9963C';
@@ -77,6 +81,11 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
   const hcT = t(hc);
   const outT = t(out);
   const outD = t(mixHex(out, BLACK, 0.25));
+  const outL = t(mixHex(out, WHITE, 0.2));
+  const outL2 = t(mixHex(out, WHITE, 0.55));
+  const scarf = t(mixHex(out, WHITE, 0.45));
+  const scarfD = t(mixHex(out, WHITE, 0.3));
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const inkT = t(INK);
   const gold = t(GOLD);
   const hair = pick(p, 'hair');
@@ -376,6 +385,88 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
     ),
   }[pick(p, 'accessory')];
 
+  // ---- glasses: each lens drawn about its eye (mirrored for the right one, so cat-eyes sweep outwards), with arms to the ears
+  const lens = (shape: (dir: number) => ReactNode) =>
+    [26.8, 37.2].map((x, k) => (
+      <G key={x} transform={`translate(${x} 0) scale(${k === 0 ? 1 : -1} 1)`}>
+        {shape(k === 0 ? 1 : -1)}
+      </G>
+    ));
+  const frames = (color: string, width: number, shape: (dir: number) => ReactNode, bridge = 'M31 29.4 h2'): ReactNode => (
+    <G>
+      {lens(shape)}
+      <Path d={`${bridge} M22.6 29 L18.6 28.6 M41.4 29 L45.4 28.6`} stroke={color} strokeWidth={width} fill="none" strokeLinecap="round" />
+    </G>
+  );
+  const heart = 'M0 33 C-5 29.5 -4.8 26 -2.4 26.4 C-1 26.6 -0.3 27.4 0 28.2 C0.3 27.4 1 26.6 2.4 26.4 C4.8 26 5 29.5 0 33Z';
+  const glasses = {
+    none: null,
+    square: frames(inkT, 1, () => <Rect x={-4.2} y={27.3} width={8.4} height={6} rx={1.6} fill="none" stroke={inkT} strokeWidth={1.2} />),
+    round: frames(gold, 0.9, () => <Circle cy={30.2} r={4} fill="none" stroke={gold} strokeWidth={1} />, 'M30.8 30 h2.4'),
+    'cat-eye': frames(inkT, 1, () => (
+      <Path d="M-4.2 28.4 Q-5.2 26.2 -3.2 27.2 Q0 27.6 3.6 27.6 Q4.2 27.7 4 29.2 Q3.6 33 0 33 Q-3.8 33 -4.2 28.4Z" fill="none" stroke={inkT} strokeWidth={1.2} />
+    )),
+    aviator: frames(gold, 0.7, () => (
+      <Path d="M-4.2 28 Q0 26.8 4 28 Q4.4 33.6 0.4 34.2 Q-4 33.8 -4.2 28Z" fill={t(AVIATOR_LENS)} fillOpacity={0.45} stroke={gold} strokeWidth={0.8} />
+    ), 'M30.8 28.2 h2.4 M31 29.6 h2'),
+    sunglasses: frames(inkT, 1, () => (
+      <G>
+        <Rect x={-4.4} y={27.2} width={8.8} height={6.2} rx={2.4} fill={t(SHADES)} />
+        <Path d="M-2.6 28.6 l2 0" stroke={WHITE} strokeOpacity={0.35} strokeWidth={0.7} strokeLinecap="round" />
+      </G>
+    )),
+    browline: frames(inkT, 1, () => (
+      <G>
+        <Path d="M-4.2 28.8 Q0 26.8 4.2 28.8" stroke={inkT} strokeWidth={1.9} fill="none" strokeLinecap="round" />
+        <Path d="M-4 29 Q-3.8 33 0 33 Q3.8 33 4 29" stroke={gold} strokeWidth={0.6} fill="none" />
+      </G>
+    )),
+    'big round': frames(inkT, 1, () => <Circle cy={30.4} r={5} fill="none" stroke={inkT} strokeWidth={1.1} />, 'M31.6 29.4 h0.8'),
+    rimless: frames(gold, 0.5, () => <Rect x={-4.2} y={27.4} width={8.4} height={5.6} rx={2.2} fill={WHITE} fillOpacity={0.14} stroke={WHITE} strokeOpacity={0.55} strokeWidth={0.5} />),
+    hexagon: frames(gold, 0.8, () => <Path d="M-2.1 26.6 L2.1 26.6 L4.2 30.2 L2.1 33.8 L-2.1 33.8 L-4.2 30.2Z" fill="none" stroke={gold} strokeWidth={0.9} />),
+    'heart shades': frames(t(HEART_LENS), 0.9, () => <Path d={heart} fill={t(HEART_LENS)} fillOpacity={0.85} stroke={t(mixHex(HEART_LENS, BLACK, 0.3))} strokeWidth={0.6} />),
+  }[pick(p, 'glasses')];
+
+  // ---- earrings, from each lobe (hidden under a hijab)
+  const pearl = (cx: number, cy: number, r: number) => <Circle cx={cx} cy={cy} r={r} fill={t(PEARL)} stroke={t(PEARL_EDGE)} strokeWidth={0.4} />;
+  const ears = (one: (x: number) => ReactNode) => (hijab ? null : <G>{[17.6, 46.4].map((x) => <G key={x}>{one(x)}</G>)}</G>);
+  const earrings = {
+    none: null,
+    studs: ears((x) => <Circle cx={x} cy={34.4} r={0.9} fill={gold} />),
+    'pearl studs': ears((x) => pearl(x, 34.4, 1.1)),
+    hoops: ears((x) => <Circle cx={x} cy={36.4} r={2} fill="none" stroke={gold} strokeWidth={0.9} />),
+    'big hoops': ears((x) => <Circle cx={x} cy={38.2} r={3.8} fill="none" stroke={gold} strokeWidth={0.8} />),
+    drops: ears((x) => (
+      <G>
+        <Path d={`M${x} 34.2 V36.4`} stroke={gold} strokeWidth={0.5} />
+        <Path d={`M${x} 36 Q${x + 1.6} 38.4 ${x} 39.2 Q${x - 1.6} 38.4 ${x} 36Z`} fill={gold} />
+      </G>
+    )),
+    'pearl drops': ears((x) => (
+      <G>
+        <Circle cx={x} cy={34.4} r={0.6} fill={gold} />
+        <Path d={`M${x} 34.8 V36.2`} stroke={gold} strokeWidth={0.5} />
+        {pearl(x, 37.4, 1.3)}
+      </G>
+    )),
+    jhumkas: ears((x) => (
+      <G>
+        <Circle cx={x} cy={34.4} r={0.7} fill={gold} />
+        <Path d={`M${x} 35 V35.8 M${x - 2.1} 38.2 Q${x} 34.6 ${x + 2.1} 38.2Z`} stroke={gold} strokeWidth={0.5} fill={gold} />
+        {[-1.4, 0, 1.4].map((d) => <Circle key={d} cx={x + d} cy={39} r={0.45} fill={gold} />)}
+      </G>
+    )),
+    dangles: ears((x) => (
+      <G>
+        <Path d={`M${x} 34.2 V39`} stroke={gold} strokeWidth={0.4} />
+        <Circle cx={x} cy={35.6} r={0.55} fill={gold} />
+        <Circle cx={x} cy={37.2} r={0.7} fill={gold} />
+        <Circle cx={x} cy={39.2} r={0.95} fill={gold} />
+      </G>
+    )),
+    'ear cuff': ears((x) => <Path d={`M${x - 2.3} 29.4 Q${x} 26.8 ${x + 2.3} 29.4 M${x - 2.4} 30.6 Q${x} 28 ${x + 2.4} 30.6`} stroke={gold} strokeWidth={0.7} fill="none" />),
+  }[pick(p, 'earrings')];
+
   // ---- body
   const build = pick(p, 'build');
   const [sl, sr] = ({ slim: [16, 48], medium: [13, 51], broad: [9, 55] } as const)[build];
@@ -402,13 +493,106 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
         <Path d={`M${nl - 1.5} 47.4 L32 60 L25 64 L${sl + 3} 64Z M${nr + 1.5} 47.4 L32 60 L39 64 L${sr - 3} 64Z`} fill={outD} />
       </G>
     ),
+    polo: (
+      <G>
+        <Path d={`M${nl} 47.6 L32 50.6 L${nr} 47.6Z`} fill={skT} />
+        <Path d={`M${nl - 1.5} 47.2 L32 50.6 L28.4 53.2Z M${nr + 1.5} 47.2 L32 50.6 L35.6 53.2Z`} fill={outL} />
+        <Path d="M32 50.6 V56.4" stroke={outD} strokeWidth={0.6} />
+        <Circle cx={32.8} cy={52.6} r={0.5} fill={outL} />
+        <Circle cx={32.8} cy={54.8} r={0.5} fill={outL} />
+      </G>
+    ),
+    turtleneck: <Path d="M27.6 52 Q32 54 36.4 52" stroke={outD} strokeWidth={0.6} fill="none" opacity={0.5} />,
+    'v-neck': <Path d={`M${nl - 1} 47.6 L32 55 L${nr + 1} 47.6Z`} fill={skT} stroke={outD} strokeWidth={0.8} />,
+    tank: (
+      <Path
+        d={`M${nl - 2.5} 47.8 L${nl - 3.4} 52 C${nl - 4} 56 ${nl - 6} 59 ${nl - 7} 64 L${nr + 7} 64 C${nr + 6} 59 ${nr + 4} 56 ${nr + 3.4} 52 L${nr + 2.5} 47.8 L${nr + 1} 47.8 Q32 54 ${nl - 1} 47.8Z`}
+        fill={outT}
+      />
+    ),
+    'denim jacket': (
+      <G>
+        <Path d={`M${nl - 2} 47.4 L${nr + 2} 47.4 L35.6 64 L28.4 64Z`} fill={t(SHIRT)} />
+        <Path d={`M${nl} 47.6 Q32 51.6 ${nr} 47.6`} fill={skT} />
+        <Path d={`M${nl - 2} 47.2 L${nl - 6.5} 49.6 L${nl - 1.4} 53.4Z M${nr + 2} 47.2 L${nr + 6.5} 49.6 L${nr + 1.4} 53.4Z`} fill={outD} />
+        <Path d="M19 55.4 h5.6 v3.8 h-5.6Z M39.4 55.4 h5.6 v3.8 h-5.6Z" fill="none" stroke={outL} strokeWidth={0.5} strokeDasharray="0.8 0.6" />
+      </G>
+    ),
+    kurta: (
+      <G>
+        <Path d="M32 48.6 V58.6" stroke={outD} strokeWidth={0.7} />
+        {[50.6, 53.2, 55.8].map((y) => <Circle key={y} cx={32.9} cy={y} r={0.55} fill={gold} />)}
+        <Path d="M27.4 49.4 Q29.6 55 30.6 60 M36.6 49.4 Q34.4 55 33.4 60" stroke={gold} strokeWidth={0.4} strokeDasharray="0.6 0.7" fill="none" />
+      </G>
+    ),
+    cardigan: (
+      <G>
+        <Path d={`M${nl - 1} 47.4 L32 58 L${nr + 1} 47.4Z`} fill={t(SHIRT)} />
+        <Path d={`M${nl} 47.6 Q32 51 ${nr} 47.6`} fill={skT} />
+        <Path d={`M${nl - 1} 47.4 L32 58 L${nr + 1} 47.4 M32 58 V64`} stroke={outD} strokeWidth={0.9} fill="none" />
+        <Circle cx={31} cy={60} r={0.6} fill={outD} />
+        <Circle cx={31} cy={62.6} r={0.6} fill={outD} />
+      </G>
+    ),
+    'striped tee': (
+      <G>
+        <G clipPath={`url(#b${uid})`}>
+          {[51.6, 55.2, 58.8, 62.4].map((y) => <Rect key={y} x={0} y={y} width={64} height={1.6} fill={outL2} />)}
+        </G>
+        <Path d={`M${nl - 1} 47.6 Q32 53 ${nr + 1} 47.6`} fill={skT} stroke={outD} strokeWidth={0.8} />
+      </G>
+    ),
+    overalls: (
+      <G>
+        <Path d={`M${nl - 1} 47.6 Q32 52.4 ${nr + 1} 47.6`} fill={skT} stroke={t(mixHex(SHIRT, BLACK, 0.15))} strokeWidth={0.7} />
+        <Path d={`M${nl - 3} 48 L25.6 55 M${nr + 3} 48 L38.4 55`} stroke={outT} strokeWidth={2.2} />
+        <Path d="M24.6 54.4 H39.4 V64 H24.6Z" fill={outT} />
+        <Path d="M28.4 57 h7.2 v3.6 h-7.2Z" fill="none" stroke={outD} strokeWidth={0.5} />
+        <Circle cx={25.8} cy={55.4} r={0.8} fill={gold} />
+        <Circle cx={38.2} cy={55.4} r={0.8} fill={gold} />
+      </G>
+    ),
+    scarf: <Path d={`M${nl - 1} 47.6 Q32 53 ${nr + 1} 47.6`} fill={skT} stroke={outD} strokeWidth={0.8} />,
+    sweater: (
+      <G>
+        <Path d={`M${nl} 47.6 Q32 52 ${nr} 47.6`} fill={skT} />
+        <Path d={`M${nl - 1.4} 47.4 Q32 53.6 ${nr + 1.4} 47.4`} stroke={outD} strokeWidth={2.2} fill="none" />
+        <Path d="M26.6 56 v8 M37.4 56 v8 M24.6 56 v8 M39.4 56 v8" stroke={outD} strokeWidth={0.5} opacity={0.55} />
+      </G>
+    ),
   }[pick(p, 'top')];
+  const topKind = pick(p, 'top');
+  // Some tops show what's under them: skin for a tank, a cream tee under overalls.
+  const bodyFill = topKind === 'tank' ? skT : topKind === 'overalls' ? t(SHIRT) : outT;
+  const bodyPath = `M${sl} 64 C${sl + 1} 52 21 47.5 32 47.5 C43 47.5 ${sr - 1} 52 ${sr} 64Z`;
+  // Worn over the neck: a turtleneck's roll, a scarf.
+  const overNeck =
+    topKind === 'turtleneck' ? (
+      <G>
+        <Rect x={nl - 1.2} y={43.4} width={nw + 2.4} height={6.2} rx={2.2} fill={outT} />
+        <Path d={`M${nl + 1} 44.4 v4.4 M32 44.4 v4.4 M${nr - 1} 44.4 v4.4`} stroke={outD} strokeWidth={0.5} opacity={0.6} />
+      </G>
+    ) : topKind === 'scarf' ? (
+      <G>
+        <Path d={`M${nl - 2.6} 45 Q32 49.6 ${nr + 2.6} 45 L${nr + 3} 48.8 Q32 54 ${nl - 3} 48.8Z`} fill={scarf} />
+        <Path d={`M${nr - 0.6} 49.4 L${nr + 0.8} 58.4 L${nr + 4.4} 57.8 L${nr + 3} 48.6Z`} fill={scarfD} />
+        <Path d={`M${nr + 1} 58.6 v1.2 M${nr + 2.2} 58.4 v1.2 M${nr + 3.4} 58.2 v1.2`} stroke={scarfD} strokeWidth={0.5} />
+      </G>
+    ) : topKind === 'kurta' ? (
+      <Rect x={nl - 0.6} y={46.2} width={nw + 1.2} height={2.6} rx={1} fill={outD} />
+    ) : null;
   const body = (
     <G>
-      <Path d={`M${sl} 64 C${sl + 1} 52 21 47.5 32 47.5 C43 47.5 ${sr - 1} 52 ${sr} 64Z`} fill={outT} />
+      <Defs>
+        <ClipPath id={`b${uid}`}>
+          <Path d={bodyPath} />
+        </ClipPath>
+      </Defs>
+      <Path d={bodyPath} fill={bodyFill} />
       {top}
       <Rect x={nl} y={40} width={nw} height={9.5} fill={skT} />
       <Rect x={nl} y={40} width={nw} height={3.4} fill={shade} opacity={0.45} />
+      {overNeck}
     </G>
   );
   const head = (
@@ -444,6 +628,8 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
         {body}
         {coverArt}
         {head}
+        {glasses}
+        {earrings}
         {accessory}
       </G>
     );
@@ -454,7 +640,9 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
       {body}
       {head}
       {showHair ? front[hair] : null}
+      {earrings}
       {coverArt}
+      {glasses}
       {accessory}
     </G>
   );
@@ -576,6 +764,56 @@ export const PortraitSticker = memo(function PortraitSticker({ portrait, size, f
         </G>
       </G>
       <Circle cx={32} cy={32} r={29} fill="none" stroke={BLACK} strokeOpacity={0.12} strokeWidth={0.8} />
+    </Svg>
+  );
+});
+
+/**
+ * Just the picture, without the film around it, for a cameo set into something (the portrait-frame keepsake): the
+ * portrait's own background, the face and a soft vignette, filling `width` × `height` (cropped to the picture's 48:66).
+ */
+export const CameoPortrait = memo(function CameoPortrait({ portrait, width, height }: { portrait: Portrait; width: number; height: number }) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
+  // Show the head and shoulders: the picture's upper part, scaled to the cameo's shape.
+  const viewH = PIC.w * (height / width);
+  const top = PIC.y + Math.max(0, (PIC.h - viewH) * 0.35);
+  return (
+    <Svg width={width} height={height} viewBox={`${PIC.x} ${top} ${PIC.w} ${viewH}`} preserveAspectRatio="xMidYMid slice">
+      <Defs>
+        <RadialGradient id={`v${id}`} cx="50%" cy="42%" r="70%">
+          <Stop offset="0.55" stopColor={BLACK} stopOpacity={0} />
+          <Stop offset="1" stopColor={BLACK} stopOpacity={0.42} />
+        </RadialGradient>
+      </Defs>
+      <Rect x={PIC.x} y={top} width={PIC.w} height={viewH} fill={PICTURE_BG[portrait.film] ?? PICTURE_BG[2]} />
+      <G transform={`translate(${ART.x} ${ART.y}) scale(${ART.scale})`}>
+        <Art p={portrait} face={null} />
+      </G>
+      <Rect x={PIC.x} y={top} width={PIC.w} height={viewH} fill={`url(#v${id})`} />
+    </Svg>
+  );
+});
+
+/** Where each zoom looks, in the picture's own 64 × 64 drawing: a square around the head, eyes, nose and mouth. */
+const ZOOM_BOX: Record<PortraitZoom, string> = {
+  whole: '4 6 56 56',
+  face: '12 9 40 40',
+  chin: '15 22 34 34',
+  ears: '7 22 24 24',
+  head: '7 0 50 50',
+  eyes: '20 18 24 24',
+  mouth: '20 27 24 24',
+};
+
+/**
+ * A choice in the portrait maker: the portrait itself (with that one part changed) on its film's background, looking
+ * at the part it's about, so a choice is seen rather than read. Fills a `size` square.
+ */
+export const PortraitPart = memo(function PortraitPart({ portrait, zoom, size }: { portrait: Portrait; zoom: PortraitZoom; size: number }) {
+  return (
+    <Svg width={size} height={size} viewBox={ZOOM_BOX[zoom]}>
+      <Rect x={-10} y={-10} width={84} height={84} fill={PICTURE_BG[portrait.film] ?? PICTURE_BG[2]} />
+      <Art p={portrait} />
     </Svg>
   );
 });

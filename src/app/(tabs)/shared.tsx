@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { memo, useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { PillButton } from '../../components/Buttons';
 import { useNavScroll } from '../../components/NavBar';
@@ -13,13 +13,13 @@ import { PersonSeal } from '../../components/PersonSeal';
 import { PressableScale } from '../../components/PressableScale';
 import { BarCard, PageFooter, PageHeader, Panel, usePageContentStyle, useInkCard } from '../../components/Screen';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
-import { Texture } from '../../components/scrapbook/Texture';
+import { usePageActive } from '../../components/PageActive';
 import { sheetIn } from '../../components/transitions';
 import { accountRepository, type AccountStatus } from '../../data';
 import { type Person } from '../../data/sharingRepository';
 import { addBack, addPersonAndTell, notNowAddBack } from '../../data/social/postman';
 import { useProfile } from '../../hooks/useData';
-import { useAddBackRequests, useGonePeople, useOutbox, usePeople, useReceivedLetters, useUnreadMessages } from '../../hooks/useSharing';
+import { useAddBackRequests, useGonePeople, useOutbox, usePeople, useReceivedLetters, useUnreadMessages, warmThreads } from '../../hooks/useSharing';
 import { formatDisplayDate, toLocalDate } from '../../lib/dates';
 import { groupByPerson } from '../../lib/sharedPeople';
 import { useTheme, withAlpha } from '../../theme';
@@ -42,6 +42,13 @@ function SharedScreen() {
   const name = profile?.name || 'Someone';
   const [account, setAccount] = useState<AccountStatus | null>(null);
   const [showCard, setShowCard] = useState(false);
+  // Your code folds away by itself: Back closes it, and so does leaving the page (it was still open on coming back).
+  const pageActive = usePageActive();
+  const [wasActive, setWasActive] = useState(pageActive);
+  if (wasActive !== pageActive) {
+    setWasActive(pageActive);
+    if (!pageActive) setShowCard(false);
+  }
   const [scanning, setScanning] = useState(false);
   const [problem, setProblem] = useState('');
   const people = usePeople();
@@ -63,6 +70,11 @@ function SharedScreen() {
   };
   const waitingFor = (p: Person) => outbox.filter((o) => o.personId === p.id).length;
   const groups = groupByPerson(people, letters);
+  // Read each friend's thread ahead, so a chat slides in whole on the first tap.
+  const groupIds = groups.map((g) => g.id).join(',');
+  useEffect(() => {
+    if (groupIds) warmThreads(groupIds.split(','));
+  }, [groupIds]);
   const friendRow = { flexDirection: 'row' as const, alignItems: 'center' as const, minHeight: control.height + 18, paddingVertical: spacing.sm };
   const rowStyle = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: spacing.md, minHeight: control.height + 6, borderTopWidth: 1, borderTopColor: withAlpha(bar.ink, 0.15) };
 
@@ -155,12 +167,6 @@ function SharedScreen() {
               )}
             </View>
 
-            {showCard ? (
-              <Animated.View entering={sheetIn(reduceMotion)} style={{ padding: spacing.md, borderRadius: control.radius * 1.5, backgroundColor: colors.panel, boxShadow: theme.shadow(undefined, 1.4), overflow: 'hidden' }}>
-                <Texture kind="paper" opacity={0.5} radius={control.radius * 1.5} />
-                <MyCard id={me} name={name} />
-              </Animated.View>
-            ) : null}
             {/* Room for the Add friend button over the foot of the page. */}
             <View style={{ height: dialSpace }} />
           </>
@@ -174,9 +180,19 @@ function SharedScreen() {
       </Animated.ScrollView>
       {account && me ? (
         <AddFriendDial bottom={PAPER_TABS_H + insets.bottom + spacing.md} choices={[
-          { key: 'code', label: showCard ? 'Hide my code' : 'My code', icon: 'qr-code-outline', onPress: () => setShowCard((v) => !v) },
-          { key: 'scan', label: 'Scan', icon: 'scan-outline', onPress: () => setScanning(true) },
+          { key: 'scan', label: 'Scan a friend’s code', detail: 'With the camera or from a photo', icon: 'scan-outline', onPress: () => setScanning(true) },
+          { key: 'code', label: 'My code', detail: 'Show it, or share it', icon: 'qr-code-outline', onPress: () => setShowCard(true) },
         ]} />
+      ) : null}
+      {showCard && me ? (
+        <Modal transparent visible animationType="fade" onRequestClose={() => setShowCard(false)}>
+          <View style={{ flex: 1, justifyContent: 'center', padding: spacing.gutter, backgroundColor: colors.scrim }}>
+            <Pressable onPress={() => setShowCard(false)} accessibilityLabel="Close my code" style={StyleSheet.absoluteFill} />
+            <Animated.View entering={sheetIn(reduceMotion)}>
+              <Panel bar><MyCard onBar id={me} name={name} onDone={() => setShowCard(false)} /></Panel>
+            </Animated.View>
+          </View>
+        </Modal>
       ) : null}
       <ScanPerson
         visible={scanning}

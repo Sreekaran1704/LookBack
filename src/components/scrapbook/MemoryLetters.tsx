@@ -1,5 +1,6 @@
+import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { holdPager } from '../pagerPosition';
@@ -304,6 +305,7 @@ function DeckCard({
 }
 
 interface LetterProps {
+  samplePhoto?: number;
   entry: Entry;
   today: string;
   width: number;
@@ -318,13 +320,15 @@ interface LetterProps {
   closeKey?: string;
 }
 
-function Letter({ entry, today, width, onOpen, first, perch = true, label = true, closeKey }: LetterProps) {
+export function Letter({ samplePhoto, entry, today, width, onOpen, first, perch = true, label = true, closeKey }: LetterProps) {
   const theme = useTheme();
   const { colors, spacing, typography, motion } = theme;
   const reduceMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
   // While the flap moves, the envelope is drawn live; once it is shut and still it becomes a texture.
   const [settling, setSettling] = useState(false);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (settleTimer.current) clearTimeout(settleTimer.current); }, []);
   const progress = useSharedValue(0);
 
   const year = parseLocalDate(entry.localDate).year;
@@ -363,15 +367,30 @@ function Letter({ entry, today, width, onOpen, first, perch = true, label = true
     opacity: Math.min(1, progress.get() * 4),
     transform: [{ translateY: (1 - Math.min(1, progress.get())) * rise }],
   }));
+  const shadowStyle = useAnimatedStyle(() => ({ opacity: Math.max(0, 0.7 - Math.abs(progress.get() - 0.24) * 2) }));
   const closedOnly = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - progress.get() * 3) }));
 
   const flapPath = `M 0 0 L ${width} 0 L ${width / 2 + 6} ${flapH - 6} Q ${width / 2} ${flapH} ${width / 2 - 6} ${flapH - 6} Z`;
-  const toggle = () => {
-    toggleHaptic(!open);
-    setOpen((o) => !o);
+  const finishPeel = (next: boolean) => {
+    if (next !== open) toggleHaptic(next);
+    setOpen(next);
     setSettling(true);
-    setTimeout(() => setSettling(false), SETTLE_MS);
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => setSettling(false), SETTLE_MS);
   };
+  const toggle = () => finishPeel(!open);
+  const peel = usePanGesture({
+    enabled: !reduceMotion && !open,
+    activeOffsetY: -5,
+    failOffsetX: [-14, 14],
+    onActivate: () => { scheduleOnRN(setSettling, true); },
+    onUpdate: (event) => { progress.set(Math.max(0, Math.min(1, -event.translationY / rise))); },
+    onDeactivate: (event) => {
+      const next = !event.canceled && (progress.get() > 0.42 || event.velocityY < -500);
+      progress.set(withSpring(next ? 1 : 0, motion.fan));
+      scheduleOnRN(finishPeel, next);
+    },
+  });
 
   return (
     <View style={{ width, gap: spacing.md }}>
@@ -383,7 +402,7 @@ function Letter({ entry, today, width, onOpen, first, perch = true, label = true
         <Animated.View pointerEvents="none" style={[styles.perch, { height: rise, paddingHorizontal: spacing.md }, closedOnly]}>
           {perch ? (
             <Text style={[typography.caption, { color: colors.onDeskMuted, flex: 1, textAlign: 'center', paddingBottom: spacing.lg }]}>
-              {first ? `A letter came back, from ${year}. Tap to open it.` : `…and one from ${year}`}
+              {first ? `A letter came back, from ${year}. Lift the seal or tap to open.` : `…and one from ${year}`}
             </Text>
           ) : null}
         </Animated.View>
@@ -400,7 +419,13 @@ function Letter({ entry, today, width, onOpen, first, perch = true, label = true
           {/* The memory, sliding up out of the pocket. Clipped at the bottom so it stays tucked in. */}
           <View pointerEvents="box-none" style={{ position: 'absolute', top: -rise, left: 0, right: 0, height: rise + height - CORNER, overflow: 'hidden' }}>
             <Animated.View pointerEvents={open ? 'auto' : 'none'} style={[{ position: 'absolute', top: LETTER_INSET, left: (width - letterW) / 2 }, letterStyle]}>
-              <ScrapObject entry={entry} width={letterW} numberOfLines={4} onPress={() => onOpen(entry.id)} />
+              {samplePhoto ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Read the sample memory" onPress={() => onOpen(entry.id)}
+                  style={{ width: letterW, backgroundColor: paper, padding: spacing.sm, gap: spacing.xs }}>
+                  <Text numberOfLines={2} style={[typography.hand, { color: colors.inkBlue }]}>{entry.text}</Text>
+                  <Image source={samplePhoto} style={{ width: '100%', height: rise * 0.65 }} contentFit="cover" />
+                </Pressable>
+              ) : <ScrapObject entry={entry} width={letterW} numberOfLines={4} onPress={() => onOpen(entry.id)} />}
             </Animated.View>
           </View>
 
@@ -491,6 +516,7 @@ function Letter({ entry, today, width, onOpen, first, perch = true, label = true
           <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: FOIL_INSET, right: FOIL_INSET, top: FOIL_INSET, bottom: FOIL_INSET, borderRadius: 2, borderWidth: 1, borderColor: withAlpha(FOIL, 0.8) }, closedOnly]} />
           <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: FOIL_INSET + 3, right: FOIL_INSET + 3, top: FOIL_INSET + 3, bottom: FOIL_INSET + 3, borderRadius: 1, borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(FOIL, 0.55) }, closedOnly]} />
 
+          <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: '25%', right: '25%', top: flapH - 8, height: 11, borderRadius: 10, backgroundImage: 'radial-gradient(closest-side, rgba(50,35,20,0.35), transparent)' }, shadowStyle]} />
           {/* The flap, tucked shut: a gold foil edge, and a wax seal in the year's colour pressed over its point. */}
           <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, width, height: flapH, transformOrigin: 'top' }, closedFlap]}>
             <Svg width={width} height={flapH}>
@@ -508,6 +534,11 @@ function Letter({ entry, today, width, onOpen, first, perch = true, label = true
             </View>
           </Animated.View>
 
+          {!open ? (
+            <GestureDetector gesture={peel}>
+              <Pressable onPress={toggle} accessible={false} style={{ position: 'absolute', left: width / 2 - 28, top: flapH - 34, width: 56, height: 52 }} />
+            </GestureDetector>
+          ) : null}
           {/* Paper shadow under the whole envelope. */}
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: -1, borderRadius: CORNER, boxShadow: theme.shadow(undefined, 1.2) }]} />
         </View>

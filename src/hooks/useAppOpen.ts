@@ -1,70 +1,107 @@
-import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router, usePreventRemove } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
-import { EASE_OUT } from '../components/transitions';
+import { scheduleOnRN } from 'react-native-worklets';
+import { usePanGesture } from 'react-native-gesture-handler';
+import { EASE_IN, EASE_OUT } from '../components/transitions';
 
-/** How long a page takes to zoom open from what you tapped. */
-export const APP_OPEN_MS = 300;
+/** Like a messaging app: the page slides in from the right over the one behind, which dims; back slides it away. */
+const OPEN_MS = 300;
+const CLOSE_MS = 240;
+/** How dark the page behind gets. */
+const DIM = 0.32;
+/** The longest a page waits for its content before sliding in anyway. */
+const WAIT_MS = 250;
+/** How far (share of the width) or how fast a swipe must go to take the page away. */
+const SWIPE_SHARE = 0.33;
+const SWIPE_VELOCITY = 800;
 
 /**
- * A page that opens like an app on a Samsung phone: it grows out of the thing you tapped (its point on screen, passed
- * as `x`/`y` route params) until it fills the screen. Leaving is instant (no animation). Runs entirely on the UI thread. `ready` turns true one frame after it
- * has opened: build the heavy part of the page then, so nothing competes with the zoom. Its stack screen should use
- * `animation: 'none'` (this is the animation). Reduce motion: a short fade.
+ * Opens a page the way a chat app does: it slides in from the right edge as one GPU texture (already built, so nothing
+ * pops in afterwards) while the page behind dims; Back slides it out again. `origin` is kept for callers.
  */
-export function useAppOpen(origin: { x?: string | string[]; y?: string | string[] }) {
-  const { width, height } = useWindowDimensions();
-  const reduceMotion = useReducedMotion();
-  const num = (v: string | string[] | undefined, fallback: number) => {
-    const n = Number(Array.isArray(v) ? v[0] : v);
-    return Number.isFinite(n) ? n : fallback;
-  };
-  const ox = num(origin.x, width / 2);
-  const oy = num(origin.y, height / 2);
-  const p = useSharedValue(0);
+export function useAppOpen(_origin: { x?: string | string[]; y?: string | string[] }, contentReady = true) {
+  const { width } = useWindowDimensions();
+  const reduced = useReducedMotion();
+  const progress = useSharedValue(0);
+  const departing = useRef(false);
+  const swipedOff = useRef(false);
   const [ready, setReady] = useState(false);
-
-  // The zoom starts only once the page has been laid out and its first frame drawn: building the page took ~175 ms
-  // of frames (measured), and when that landed inside the zoom it jumped. Put `onLayout` on the page's view.
+  const [released, setReleased] = useState(false);
   const [laidOut, setLaidOut] = useState(false);
   const onLayout = () => setLaidOut(true);
+  // Waits for the page's content (so it slides in whole), but never longer than WAIT_MS.
+  const [waited, setWaited] = useState(false);
   useEffect(() => {
-    if (!laidOut) return;
-    let frame = requestAnimationFrame(() => {
-      p.set(withTiming(1, { duration: reduceMotion ? 160 : APP_OPEN_MS, easing: EASE_OUT }));
+    if (contentReady) return;
+    const timer = setTimeout(() => setWaited(true), WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [contentReady]);
+  const go = laidOut && (contentReady || waited);
+
+  useEffect(() => {
+    if (!go || departing.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (departing.current) return;
+      progress.set(withTiming(1, { duration: reduced ? 100 : OPEN_MS, easing: EASE_OUT }, (finished) => {
+        if (finished) scheduleOnRN(setReady, true);
+      }));
     });
-    const timer = setTimeout(() => {
-      frame = requestAnimationFrame(() => setReady(true));
-    }, (reduceMotion ? 160 : APP_OPEN_MS) + 20);
-    return () => {
-      clearTimeout(timer);
-      cancelAnimationFrame(frame);
-    };
-  }, [laidOut, p, reduceMotion]);
+    return () => cancelAnimationFrame(frame);
+  }, [go, progress, reduced]);
 
-  // Leaving needs no animation: straight back to where you were (the phone's back does the same on its own).
-  const close = () => router.back();
-
-  const animated = useAnimatedStyle(() => {
-    const t = p.get();
-    if (reduceMotion) return { flex: 1, opacity: t };
-    // No rounded clipping: it made Android draw the whole page off screen every frame (measured ~35% janky).
-    return {
-      flex: 1,
-      opacity: Math.min(1, t * 2.2),
-      transform: [{ scale: 0.18 + 0.82 * t }],
-    };
+  usePreventRemove(!released, ({ repeat }) => {
+    if (departing.current) return;
+    // No re-render on the way out (it rebuilt the whole page into a texture, a 60 ms first frame): fading and
+    // shrinking the page is a property change Android draws without one.
+    departing.current = true;
+    const finish = () => { setReleased(true); repeat(); };
+    // After a swipe it carries on from where the finger let go, as fast as it was going (no fresh ease-in).
+    const swiped = swipedOff.current;
+    progress.set(withTiming(0, { duration: reduced ? 90 : swiped ? Math.max(90, CLOSE_MS * progress.get()) : CLOSE_MS, easing: swiped ? EASE_OUT : EASE_IN }, (finished) => {
+      if (finished) scheduleOnRN(finish);
+    }));
   });
 
-  // Where it grows from never changes, so it isn't animated (only scale and opacity, Reanimated's fast path).
-  const style = [{ flex: 1, transformOrigin: `${ox}px ${oy}px` }, animated];
+  // Swipe right anywhere to go back, like a chat app: the page follows the finger and the page behind lightens into
+  // view; past a third of the way (or flicked) it goes, otherwise it slides back. Android's own back gesture owns the
+  // screen edges, so this starts anywhere (a mostly sideways drag to the right).
+  const goBack = () => {
+    swipedOff.current = true;
+    router.back();
+  };
+  const swipe = usePanGesture({
+    enabled: ready && !reduced,
+    activeOffsetX: 16,
+    failOffsetX: -12,
+    failOffsetY: [-16, 16],
+    onUpdate: (e) => {
+      progress.set(1 - Math.max(0, e.translationX) / width);
+    },
+    onDeactivate: (e) => {
+      if (e.translationX > width * SWIPE_SHARE || e.velocityX > SWIPE_VELOCITY) scheduleOnRN(goBack);
+      else progress.set(withTiming(1, { duration: 220, easing: EASE_OUT }));
+    },
+  });
 
-  /**
-   * Put on the page's Animated.View as `renderToHardwareTextureAndroid`: while it zooms the page is drawn once into a
-   * GPU texture and only scaled (nothing inside it moves until `ready`), instead of re-drawing every shadow each frame.
-   */
-  const layer = !ready;
+  // One pixel of the page shows while it waits, so Android draws its texture before it moves (the first two frames
+  // of the slide used to take 20 ms each to draw it).
+  const animated = useAnimatedStyle(() => {
+    const t = progress.get();
+    return reduced ? { flex: 1, opacity: t } : { flex: 1, transform: [{ translateX: (1 - t) * (width - 1) }] };
+  });
+  const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.get() * DIM }));
 
-  return { style, ready, close, layer, onLayout };
+  return {
+    style: [{ flex: 1 }, animated],
+    /** A dark sheet behind the page (put it before the page): the page behind dims as this one slides over it. */
+    scrimStyle,
+    ready,
+    close: () => router.back(),
+    layer: !ready,
+    /** Wrap the page in a GestureDetector with this, for swipe-to-go-back. */
+    swipe,
+    onLayout,
+  };
 }
