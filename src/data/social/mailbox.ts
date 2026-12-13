@@ -1,6 +1,7 @@
 import { fetch } from 'expo/fetch';
 import type { File } from 'expo-file-system';
 import { mailPath, parseMailPath } from '../../lib/mailbox';
+import { isSampleId } from '../../lib/sampleIds';
 import { requireSocial } from './client';
 
 /**
@@ -32,6 +33,7 @@ export async function readAll(file: File): Promise<Uint8Array> {
 
 /** Leaves (or replaces) an envelope for `to`. */
 export async function leaveEnvelope(to: string, from: string, gift: string, bytes: Uint8Array): Promise<void> {
+  if (isSampleId(to)) return; // the Developer panel's sample friend: never on the server
   const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   const { error } = await requireSocial().storage.from(BUCKET).upload(mailPath(to, from, gift), body, { contentType: 'application/octet-stream', upsert: true });
   if (error) throw error;

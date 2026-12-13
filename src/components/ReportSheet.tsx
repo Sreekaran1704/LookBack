@@ -57,7 +57,7 @@ export function ReportSheet({ visible, mode, personId, name, excerpt = null, onC
       message={
         mode === 'block'
           ? `No pages, messages or alerts from ${name}, and they're off your friends. Scan their code again to undo. Want to tell us why? (You don't have to.)`
-          : `We read every report within a day. Only the reason and this message are sent: the rest of your chats never leave your phones.`
+          : `We read every report within a day. Only the reason and this message are sent.`
       }
       confirmLabel={mode === 'block' ? 'Block' : 'Report'}
       confirmIcon={mode === 'block' ? 'hand-left-outline' : 'flag-outline'}

@@ -27,16 +27,19 @@ import { PressableScale } from '../../components/PressableScale';
 import { useToday, useYearEntries } from '../../hooks/useData';
 import { useAfterTransition } from '../../hooks/useAfterTransition';
 import { useBookFlight } from '../../components/BookFlight';
+import { useHideWhenCovered } from '../../components/Covered';
 import { tapHaptic } from '../../lib/haptics';
 import { hashString, lookForEntry } from '../../lib/seeded';
 import { monthlyKeepsake, type MonthlyKeepsake } from '../../lib/memoryKeepsakes';
 import { MemoryKeepsake } from '../../components/MemoryKeepsake';
-import { groupByMonth, monthName, scatterLayout, tidyLayout, type Slot } from '../../lib/yearSpread';
+import { groupByMonth, monthName, scatterLayout, tidyLayout, type Slot, PILE_NOTE_LINES } from '../../lib/yearSpread';
 import { useTheme, withAlpha } from '../../theme';
+import { OPEN_MEMORY } from '../../components/MemoryFlightCard';
+import { EASE_OUT } from '../../components/transitions';
 
 /** Height of a tidy cell relative to its width: fits a polaroid with its caption. */
 const CELL_RATIO = 1.3;
-/** A note's height in the tidy rows: a heading line plus up to TIDY_NOTE_LINES of words (about this many letters each). */
+/** A note's height in the tidy rows: a heading line plus up to PILE_NOTE_LINES of words (about this many letters each). */
 const NOTE_BASE = 0.42;
 const NOTE_LINE = 0.08;
 const NOTE_LINE_CHARS = 20;
@@ -44,15 +47,14 @@ const NOTE_LINE_CHARS = 20;
 /** How tall a memory hangs in the tidy rows: a polaroid (photo or voice) takes the whole cell, a note only its lines. */
 function tidyHeight(entry: Entry, itemW: number, cellH: number): number {
   if (entry.photoPath || entry.voicePath) return cellH;
-  const lines = Math.min(TIDY_NOTE_LINES, Math.max(1, Math.ceil(entry.text.trim().length / NOTE_LINE_CHARS)));
+  const lines = Math.min(PILE_NOTE_LINES, Math.max(1, Math.ceil(entry.text.trim().length / NOTE_LINE_CHARS)));
   return Math.min(cellH, itemW * (NOTE_BASE + NOTE_LINE * lines));
 }
-const TIDY_NOTE_LINES = 5;
 /** Prepare the finished drawings under the opening cover, with a bounded render window. */
 const PREPARE_BATCH = 2;
 const PREPARE_TICK_MS = 32;
 const WINDOW_STEP = 240;
-const WINDOW_SCREENS = 1;
+const WINDOW_SCREENS = 0.5;
 const MINIATURE = 1.7;
 /**
  * The pile stacks up one memory at a time, bottom of the pile first: each gets its turn STACK_STEP_MS after the one under
@@ -86,6 +88,7 @@ export default function YearScreen() {
   const reduceMotion = useReducedMotion();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [tidy, setTidy] = useState(false);
+  const [builtIndex, setBuiltIndex] = useState(false);
   const [closedMonths, setClosedMonths] = useState<ReadonlySet<number>>(() => new Set());
   const toggleMonth = (month: number) => {
     setClosedMonths((previous) => {
@@ -98,12 +101,13 @@ export default function YearScreen() {
   const monthFolds = useSharedValue<number[]>(Array.from({ length: 12 }, () => 0));
   useEffect(() => {
     const target = Array.from({ length: 12 }, (_, i) => Number(closedMonths.has(i + 1)));
-    monthFolds.set(reduceMotion ? target : withTiming(target, { duration: 320, easing: Easing.bezier(0.25, 0, 0.2, 1) }));
+    monthFolds.set(reduceMotion ? target : withTiming(target, { duration: 320, easing: EASE_OUT }));
   }, [closedMonths, monthFolds, reduceMotion]);
   // One UI-thread clock reveals already-drawn cards; React does no work during their entrance.
   const entrance = useSharedValue(0);
   const transitioned = useAfterTransition(motion.screenMs + 80);
   const { ready, flying } = useBookFlight();
+  const coveredStyle = useHideWhenCovered();
   const arrived = transitioned && flying !== year;
   const [drawn, setDrawn] = useState(false);
   const [shown, setShown] = useState(0);
@@ -192,8 +196,9 @@ export default function YearScreen() {
     const top = windowTop - pileTop - screenH * WINDOW_SCREENS;
     const bottom = windowTop - pileTop + screenH * (1 + WINDOW_SCREENS);
     const near = (y: number) => y + cellH * 1.5 > top && y < bottom;
-    return items.filter(({ from, to, month }) => near(from.y) || near(to.y) || near(to.y - foldedHeight(monthRows, closedTargets, month - 1)));
-  }, [items, windowTop, pileTop, screenH, cellH, monthRows, closedTargets]);
+    return items.filter(({ from, to, month }) => near(from.y) || (builtIndex &&
+      (near(to.y) || near(to.y - foldedHeight(monthRows, closedTargets, month - 1)))));
+  }, [items, windowTop, pileTop, screenH, cellH, builtIndex, monthRows, closedTargets]);
 
   // Each visible memory's turn in the stack-up: its place in the pile among those on screen (bottom first).
   const turnOf = useMemo(() => {
@@ -230,18 +235,21 @@ export default function YearScreen() {
   }, [arrived, revealed, loadedEntries, shown, visibleItems.length, entrance, reduceMotion, motion.imageFadeMs, stackMs]);
 
   const spreadSize = useAnimatedStyle(() => {
+    const phase = progress.get();
+    if (phase === 0) return { height: scatterH };
     const indexHeight = tidyH - foldedHeight(monthRows, monthFolds.get());
-    return { height: scatterH + (indexHeight - scatterH) * progress.get() };
+    return { height: scatterH + (indexHeight - scatterH) * phase };
   });
   useEffect(() => {
     const target = tidy ? 1 : 0;
-    progress.set(reduceMotion ? target : withTiming(target, { duration: 460, easing: Easing.bezier(0.3, 0, 0.2, 1) }));
+    progress.set(reduceMotion ? target : withTiming(target, { duration: 460, easing: EASE_OUT }));
   }, [tidy, progress, reduceMotion]);
 
   const toggle = () => {
     tapHaptic();
     if (tidy && windowTop > scatterH - screenH * 0.6) scroll.current?.scrollTo({ y: 0, animated: !reduceMotion });
     entrance.set(LANDED);
+    setBuiltIndex(true);
     setTidy((t) => !t);
   };
   const pageContent = usePageContentStyle({ gap: false, thumbBar: true });
@@ -249,9 +257,9 @@ export default function YearScreen() {
   const pillSpace = useSearchPillSpace();
 
   return (
-    <View style={{ flex: 1 }} onLayout={() => setDrawn(true)}>
+    <Animated.View style={[{ flex: 1 }, coveredStyle]} onLayout={() => setDrawn(true)}>
       {/* The volume's own leather: the cover, stained a little with the year's color. */}
-      <PaperBackground variant="dots" desk wash={palette.primary} />
+      <PaperBackground variant="dots" desk wash={palette.primary} waitForTexture />
       <ScrollView
         ref={scroll}
         style={{ flex: 1 }}
@@ -266,7 +274,6 @@ export default function YearScreen() {
           <PageHeader
             title={String(year)}
             count={entries.length}
-            subtitle={entries.length === 0 ? undefined : 'your memories from this year'}
             accent={palette.secondary}
             buddyAccent={palette.primary}
             buddy={entries.length > 0}
@@ -279,7 +286,7 @@ export default function YearScreen() {
         ) : (
           <LiteShadows>
           <Animated.View style={spreadSize} onLayout={(e) => setPileTop(e.nativeEvent.layout.y)}>
-            {groups.map((group, i) => (headers[i + 1] ?? tidyH) > windowTop - pileTop - screenH && (headers[i] ?? 0) - foldedHeight(monthRows, closedTargets, group.month - 1) < windowTop - pileTop + screenH * 2 ? (
+            {builtIndex && groups.map((group, i) => (headers[i + 1] ?? tidyH) > windowTop - pileTop - screenH && (headers[i] ?? 0) - foldedHeight(monthRows, closedTargets, group.month - 1) < windowTop - pileTop + screenH * 2 ? (
               <MonthHeader
                 key={group.month}
                 month={group.month}
@@ -320,7 +327,7 @@ export default function YearScreen() {
       />
       {/* Search this year, right here over the diary: the pill sits just above the dock. */}
       {entries.length > 0 ? <PageSearch year={year} bottom={PAPER_TABS_H + insets.bottom + spacing.md} /> : null}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -351,17 +358,15 @@ const SpreadItem = memo(function SpreadItem({ entry, z, from, to, width, height,
   const openMemory = () => {
     card.current?.measureInWindow((x, y, w, h) => {
       if (w <= 0 || h <= 0) return;
-      if (!entry.photoPath) {
-        router.navigate({ pathname: '/memory/[id]', params: { id: entry.id } });
-        return;
-      }
       const delay = reduced ? 0 : (entranceIndex % 5) * 0.018;
       const phase = progress.get();
       const p = Math.max(0, Math.min(1, (phase - delay) / (1 - delay)));
       const tilt = from.rotate + (to.rotate - from.rotate) * p;
       const scale = from.scale + (to.scale - from.scale) * p;
       const printWidth = width * MINIATURE;
-      const printHeight = polaroidHeight(printWidth, sizes.polaroidBorder, sizes.polaroidCaption) / MINIATURE;
+      // Every memory grows out of its own card in the pile (and flies back to it): a polaroid's print is taller than
+      // its slot, a note is its slot.
+      const printHeight = entry.photoPath ? polaroidHeight(printWidth, sizes.polaroidBorder, sizes.polaroidCaption) / MINIATURE : height;
       const offset = (printHeight - height) * scale / 2;
       const angle = tilt * Math.PI / 180;
       router.navigate({ pathname: '/memory/[id]', params: {
@@ -374,12 +379,17 @@ const SpreadItem = memo(function SpreadItem({ entry, z, from, to, width, height,
     const phase = Math.max(0, Math.min(1, progress.get()));
     const delay = reduced ? 0 : (entranceIndex % 5) * 0.018;
     const p = Math.max(0, Math.min(1, (phase - delay) / (1 - delay)));
-    const folds = monthFolds.get();
-    const fold = folds[month - 1] ?? 0;
-    const indexY = to.y - foldedHeight(monthRows, folds, month - 1) - fold * 10;
-    const panelLoss = fold * (monthRows[month - 1] ?? 0);
-    // Reveal each row only once its own panel has room for it.
-    const inside = Math.max(0, Math.min(1, 1 + (roomBelow - panelLoss) / 18));
+    let indexY = to.y;
+    let inPanel = 1;
+    if (phase > 0) {
+      const folds = monthFolds.get();
+      const fold = folds[month - 1] ?? 0;
+      indexY -= foldedHeight(monthRows, folds, month - 1) + fold * 10;
+      const panelLoss = fold * (monthRows[month - 1] ?? 0);
+      // Reveal each row only once its own panel has room for it.
+      const inside = Math.max(0, Math.min(1, 1 + (roomBelow - panelLoss) / 18));
+      inPanel = 1 - (1 - inside * (1 - fold)) * phase;
+    }
     const clock = entrance.get();
     // This memory's own fall: it starts on its turn and lasts FALL_MS.
     const t = Math.max(0, Math.min(1, (clock - entranceIndex * STACK_STEP_MS) / FALL_MS));
@@ -390,7 +400,9 @@ const SpreadItem = memo(function SpreadItem({ entry, z, from, to, width, height,
     const settle = 1 + (SETTLE_OVERSHOOT + 1) * u * u * u + SETTLE_OVERSHOOT * u * u;
     const d = reduced || clock === 0 ? 1 : settle;
     return {
-      opacity: (reduced ? Math.max(0.001, fade) : clock === 0 ? 0.001 : fade) * (1 - (1 - inside * (1 - fold)) * phase),
+      // While this memory is open, its card is lifted out of the pile (the open one is the same card, grown): no twin
+      // left behind. It is back the moment the flight home lands on its spot.
+      opacity: OPEN_MEMORY.get() === entry.id ? 0 : (reduced ? Math.max(0.001, fade) : clock === 0 ? 0.001 : fade) * inPanel,
       transform: [
         { translateX: from.x + (to.x - from.x) * p },
         { translateY: from.y + (indexY - from.y) * p - (1 - d) * SCATTER_DROP_PX },
@@ -418,7 +430,7 @@ const SpreadItem = memo(function SpreadItem({ entry, z, from, to, width, height,
             <Polaroid frontOnly width={width * MINIATURE} uri={resolvePhotoUri(entry.photoPath)} tint={colors.sepia} words={entry.text} date={formatMonthDay(entry.localDate)} />
           </PressableScale>
         ) : (
-          <ScrapObject entry={entry} look={look} raster={false} width={width * MINIATURE} numberOfLines={TIDY_NOTE_LINES} onPress={openMemory} />
+          <ScrapObject entry={entry} look={look} raster={false} width={width * MINIATURE} numberOfLines={PILE_NOTE_LINES} onPress={openMemory} />
         )}
       </View>
       </View>
@@ -460,7 +472,7 @@ function MonthHeader({ month, keepsake: k, top, progress, active, count, height,
   const rule = useAnimatedStyle(() => ({ opacity: 1 - (monthFolds.get()[month - 1] ?? 0) }));
   return (
     <Animated.View pointerEvents={active ? 'box-none' : 'none'} accessibilityElementsHidden={!active} importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
-      style={[styles.month, { top, height, padding: 14, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth,
+      style={[styles.month, { top, height, padding: spacing.md, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth,
         borderColor: withAlpha(colors.onDesk, 0.24), backgroundColor: withAlpha(dark ? '#0B1510' : '#FFF9EC', dark ? 0.33 : 0.55) }, style]}>
       <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: KEEPSAKE_H }}>
         <PressableScale accessibilityRole="button" accessibilityState={{ expanded: !closed }}
@@ -474,14 +486,14 @@ function MonthHeader({ month, keepsake: k, top, progress, active, count, height,
         </PressableScale>
         {k ? (
           <PressableScale onPress={() => router.push('/keepsakes')} hitSlop={10} accessibilityRole="button"
-            accessibilityLabel={`${monthName(month)} keepsake, ${k.progress} of ${k.goal} days`}>
+            accessibilityLabel={`${monthName(month)} charm, ${k.progress} of ${k.goal} days`}>
             <Raster>
               <MemoryKeepsake item={k} size={KEEPSAKE_H - 4} />
             </Raster>
           </PressableScale>
         ) : null}
       </View>
-      <Animated.View pointerEvents="none" style={[{ height: StyleSheet.hairlineWidth, marginTop: 10, backgroundColor: withAlpha(colors.onDesk, 0.2) }, rule]} />
+      <Animated.View pointerEvents="none" style={[{ height: StyleSheet.hairlineWidth, marginTop: spacing.sm, backgroundColor: withAlpha(colors.onDesk, 0.2) }, rule]} />
     </Animated.View>
   );
 }

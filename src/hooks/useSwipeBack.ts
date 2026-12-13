@@ -5,6 +5,7 @@ import { usePanGesture } from 'react-native-gesture-handler';
 import { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { EASE_OUT } from '../components/transitions';
+import { SWIPE_REVEAL } from '../components/Covered';
 
 /** How far (share of the width) or how fast a swipe must go to take the page away, and how dark the page behind is. */
 const SWIPE_SHARE = 0.33;
@@ -33,17 +34,20 @@ export function useSwipeBack(enabled = true, startWidth = 1) {
     activeOffsetX: 16,
     failOffsetX: -12,
     failOffsetY: [-16, 16],
+    // The page underneath may have stopped drawing while covered (`useHideWhenCovered`): it shows from the first move.
+    onActivate: () => { SWIPE_REVEAL.set(1); },
     onUpdate: (e) => {
       dx.set(Math.max(0, e.translationX));
     },
     onDeactivate: (e) => {
+      if (e.canceled) { dx.set(withTiming(0, { duration: 180 }, () => SWIPE_REVEAL.set(0))); return; }
       if (e.translationX > width * SWIPE_SHARE || e.velocityX > SWIPE_VELOCITY) {
         const left = Math.max(0, width - dx.get());
         dx.set(withTiming(width, { duration: Math.max(90, 240 * (left / width)), easing: EASE_OUT }, (done) => {
           if (done) scheduleOnRN(leave);
         }));
       } else {
-        dx.set(withTiming(0, { duration: 220, easing: EASE_OUT }));
+        dx.set(withTiming(0, { duration: 220, easing: EASE_OUT }, () => SWIPE_REVEAL.set(0)));
       }
     },
   });

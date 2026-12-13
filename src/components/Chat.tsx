@@ -4,7 +4,6 @@ import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
-import type { VoiceDraft } from './VoiceRecorder';
 import { REACTIONS, TEXT_MAX } from '../lib/chat';
 import { snippetFrame } from '../lib/snippetFrame';
 import { useVoicePlayback } from '../hooks/useVoicePlayback';
@@ -15,7 +14,7 @@ import { Cover } from './Songs';
 import { Texture } from './scrapbook/Texture';
 import { Waveform } from './scrapbook/Waveform';
 import { sheetIn } from './transitions';
-import { useVoiceRecording } from './VoiceRecorder';
+import { useVoiceMeter, useVoiceRecording, type VoiceDraft, type VoiceRecording } from './VoiceRecorder';
 
 /**
  * The chat's pieces for the person page (lib/chat.ts holds the rules): the message box with its song and voice buttons, a voice
@@ -26,23 +25,31 @@ import { useVoiceRecording } from './VoiceRecorder';
 const fmt = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
 
 /** Type a message (or hold nothing and tap the mic to record a voice message; tap again to send it). */
-export function Composer({ onSendText, onSendVoice, onSong, disabled }: { onSendText: (text: string) => void; onSendVoice: (v: VoiceDraft) => void; onSong?: () => void; disabled?: boolean }) {
+export function Composer({ onSendText, onSendVoice, onSong, disabled }: { onSendText: (text: string) => Promise<boolean>; onSendVoice: (v: VoiceDraft) => void; onSong?: () => void; disabled?: boolean }) {
   const theme = useTheme();
   const { colors, spacing, typography, control } = theme;
   const [text, setText] = useState('');
   const rec = useVoiceRecording(onSendVoice);
-  const send = () => {
+  const pending = useRef(false);
+  const [sending, setSending] = useState(false);
+  const send = async () => {
     const t = text.trim();
-    if (!t) return;
-    onSendText(t);
-    setText('');
+    if (!t || pending.current || disabled) return;
+    pending.current = true;
+    setSending(true);
+    try {
+      if (await onSendText(t)) setText((current) => current === text ? '' : current);
+    } finally {
+      pending.current = false;
+      setSending(false);
+    }
   };
   return (
     <View style={[styles.row, { gap: spacing.sm, marginHorizontal: spacing.gutter, marginBottom: spacing.sm, padding: spacing.xs, borderRadius: control.radius * 1.5, backgroundColor: colors.panel, boxShadow: theme.shadow(undefined, 1.4) }]}>
       {rec.recording ? (
         <View style={[styles.row, { flex: 1, gap: spacing.sm, paddingHorizontal: spacing.sm, minHeight: 44 }]}>
           <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.wax }} />
-          <Text style={[typography.print, { color: colors.ink, flex: 1 }]}>{`Recording… ${fmt(rec.elapsed)}  · tap to send`}</Text>
+          <RecordingClock rec={rec} />
         </View>
       ) : (
         <>
@@ -62,7 +69,7 @@ export function Composer({ onSendText, onSendVoice, onSong, disabled }: { onSend
         </>
       )}
       {text.trim() && !rec.recording ? (
-        <RoundButton icon="send" label="Send" onPress={send} filled disabled={disabled} />
+        <RoundButton icon="send" label={sending ? "Sending" : "Send"} onPress={send} filled disabled={disabled || sending} />
       ) : (
         <RoundButton icon={rec.recording ? 'stop' : 'mic-outline'} label={rec.recording ? 'Stop and send' : 'Record a voice message'} onPress={() => void (rec.recording ? rec.stop() : rec.start())} filled={rec.recording} disabled={disabled} />
       )}
@@ -280,7 +287,9 @@ export function SnippetSheet({ visible, title, bubbles, onAdd, onClose }: { visi
               <View style={{ width: 56, height: 1, backgroundColor: withAlpha(colors.gilt, 0.6) }} />
             </View>
             {bubbles.map((b) => (
-              <View key={b.key} style={{ maxWidth: '86%', alignSelf: b.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
+              // A set width (not maxWidth), and the bubble fills it: a shrink-wrapped Caveat line is under-measured on
+              // Android and loses its last word ("Same spot this | weekend?"). A song stays its own size.
+              <View key={b.key} style={{ width: '86%', alignSelf: b.mine ? 'flex-end' : 'flex-start', alignItems: b.song ? (b.mine ? 'flex-end' : 'flex-start') : 'stretch', gap: 2 }}>
                 <View style={b.song ? { paddingVertical: spacing.xs } : {
                   paddingHorizontal: spacing.sm + 2, paddingVertical: spacing.sm, borderRadius: 16,
                   borderBottomLeftRadius: b.mine ? 16 : 4, borderBottomRightRadius: b.mine ? 4 : 16,
@@ -332,3 +341,10 @@ export function SnippetSheet({ visible, title, bubbles, onAdd, onClose }: { visi
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
 });
+
+/** Only this line redraws as the recording runs, not the whole composer. */
+function RecordingClock({ rec }: { rec: VoiceRecording }) {
+  const { colors, typography } = useTheme();
+  const { elapsed } = useVoiceMeter(rec);
+  return <Text style={[typography.print, { color: colors.ink, flex: 1 }]}>{`Recording… ${fmt(elapsed)}  · tap to send`}</Text>;
+}

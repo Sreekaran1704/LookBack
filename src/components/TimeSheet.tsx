@@ -74,7 +74,7 @@ function TimeCard({ title, hour, minute, onSet, onClose }: { title: string; hour
 }
 
 /** One wheel: rows that scroll and snap, the one in the middle chosen (a tick each time it changes). */
-function Wheel({ items, index, onChange, width, label, small }: {
+export function Wheel({ items, index, onChange, width, label, small }: {
   items: readonly string[]; index: number; onChange: (i: number) => void; width: number; label: string; small?: boolean;
 }) {
   const { colors, typography } = useTheme();

@@ -155,6 +155,12 @@ export function formatDiaryDate(date: LocalDate): string {
   return `The ${ordinal(day)} of ${MONTHS[month - 1] ?? ''}, ${year}`;
 }
 
+/** "21st Dec, 2024": the same date for a page too small for the long form (a memory in a crowded pile). */
+export function formatDiaryDateShort(date: LocalDate): string {
+  const { year, month, day } = parseLocalDate(date);
+  return `${ordinal(day)} ${(MONTHS[month - 1] ?? '').slice(0, 3)}, ${year}`;
+}
+
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** "Wednesday" */

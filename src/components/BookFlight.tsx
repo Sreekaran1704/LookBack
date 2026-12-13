@@ -1,20 +1,22 @@
 import type { MonthlyKeepsake } from '../lib/memoryKeepsakes';
 import { router } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BackHandler, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Svg, { Line, Path } from 'react-native-svg';
+import { BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import Animated, {
   Easing,
   runOnJS,
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withDelay,
-  withSpring,
   withTiming,
   type SharedValue,
+  withSpring
 } from 'react-native-reanimated';
 import { useProfile } from '../hooks/useData';
+import { FLIGHT_COVER } from './Covered';
 import { thudHaptic } from '../lib/haptics';
 import { GOLD, GOLD_DARK, GOLD_LIGHT } from '../theme/keepsake';
 import { seededRng } from '../lib/seeded';
@@ -22,9 +24,9 @@ import { mixHex, useTheme, withAlpha } from '../theme';
 import { AlbumStack, type DiaryFrame } from './scrapbook/AlbumStack';
 import { BookSpine, PhotoBookmark } from './scrapbook/BookSpine';
 import { CoverCharms } from './Keepsake';
-import { Raster } from './scrapbook/Raster';
 import { LiteShadows } from './ThemeProvider';
 import { Texture } from './scrapbook/Texture';
+import { EASE_OUT } from './transitions';
 
 export interface Flight {
   bookmark?: string;
@@ -72,6 +74,8 @@ export function BookFlightProvider({ children }: { children: ReactNode }) {
     },
     [reduceMotion],
   );
+  // Once the book has become the year page it is gone: nothing of it stays over the page. Back is the page's own
+  // quick fade to the shelf (a flight back to the shelf was tried and never ran smoothly enough).
   const finishFlight = useCallback(() => setFlight(null), []);
   const ready = useCallback((year: number) => readyListenerRef.current?.(year), []);
   const value = useMemo(() => ({ fly, flying: flight?.year ?? null, ready }), [fly, flight, ready]);
@@ -85,7 +89,9 @@ export function BookFlightProvider({ children }: { children: ReactNode }) {
 
 const SPARKLES = 3;
 /** When the cover is built: a few frames after the spine, before the book is moving fast. */
-const COVER_AT_MS = 90;
+const COVER_AT_MS = 20;
+/** Let the two heaviest pieces mount while the book still stands on the shelf. */
+const LIFT_AT_MS = 100;
 
 /** The silk ribbon hanging out of the foot of the pages (share of the cover's width from the spine). */
 const RIBBON_AT = 0.68;
@@ -104,6 +110,11 @@ const PERSPECTIVE = 1400;
 /** Light falling off a face as it turns away from you. */
 const SHADE = 0.32;
 const PAGE_LINES = 7;
+/** The words on the left page sit on these ruled lines (1-based), inside this margin. */
+const WORDS_LINE = 3;
+const PAGE_MARGIN = 8;
+/** The boards stand proud of the pages, as on a real hardback: the leather shows round the open pages. */
+const BOARD_OVERHANG = 3;
 /** Years whose diary has flown open since LookBack started: opening one again is quicker (motion.bookFlightRevisit). */
 const openedThisRun = new Set<number>();
 
@@ -160,6 +171,7 @@ function FlyingDiary({
    */
   const [stage, setStage] = useState(0);
   const [sparks, setSparks] = useState(0);
+  const sceneStage = stage;
 
   const { frame } = flight;
   const edge = sizes.albumPageEdge;
@@ -183,6 +195,7 @@ function FlyingDiary({
   const zoom = Math.max(W / coverWs, H / coverHs) * 1.08;
   // The right-hand page is a cream diary page; the dive cross-fades from it into the volume's leather page.
   const pageColor = colors.paper;
+  const lineGap = coverH / (PAGE_LINES + 1);
 
   const startDive = useCallback(() => {
     if (diving.current) return;
@@ -195,10 +208,20 @@ function FlyingDiary({
   }, [dive, timing.diveMs, onDone]);
   const thud = useCallback(() => thudHaptic(), []);
 
+  const enter = useCallback(() => {
+    if (entered.current) return;
+    entered.current = true;
+    router.push(`/year/${flight.year}`);
+  }, [flight.year]);
+  const skip = () => {
+    enter();
+    onDone();
+  };
+
   useEffect(() => {
     const m = timing;
-    pull.set(withTiming(1, { duration: m.pullMs, easing: Easing.out(Easing.cubic) }));
-    const travelAt = m.pullMs * 0.6;
+    pull.set(withDelay(LIFT_AT_MS, withTiming(1, { duration: m.pullMs, easing: EASE_OUT })));
+    const travelAt = LIFT_AT_MS + m.pullMs * 0.6;
     travel.set(withDelay(travelAt, withSpring(1, { duration: m.travelMs, dampingRatio: 0.9 })));
     const turnAt = travelAt + m.travelMs * 0.7;
     turn.set(withDelay(turnAt, withTiming(1, { duration: m.turnMs, easing: Easing.inOut(Easing.cubic) })));
@@ -215,7 +238,7 @@ function FlyingDiary({
     const pagesAt = openAt + m.openMs * 0.45;
     page0.set(withDelay(pagesAt, withTiming(1, { duration: m.pageMs, easing: Easing.bezier(0.4, 0, 0.3, 1) })));
     page1.set(withDelay(pagesAt + m.pageGapMs, withTiming(1, { duration: m.pageMs, easing: Easing.bezier(0.4, 0, 0.3, 1) })));
-    burst.set(withDelay(openAt + m.openMs * 0.55, withTiming(1, { duration: m.burstMs, easing: Easing.out(Easing.quad) })));
+    burst.set(withDelay(openAt + m.openMs * 0.55, withTiming(1, { duration: m.burstMs, easing: EASE_OUT })));
     const openedAt = Math.max(openAt + m.openMs, pagesAt + m.pageGapMs + m.pageMs) + m.settleMs;
 
     const at = (ms: number, fn: () => void) => timers.current.push(setTimeout(fn, ms));
@@ -241,8 +264,7 @@ function FlyingDiary({
     // 60-70 ms frames mid-turn, and drawing it under the paper slowed every frame of the cover opening. It builds while
     // you look at the open spread; the zoom waits for it.
     at(openedAt, () => {
-      entered.current = true;
-      router.push(`/year/${flight.year}`);
+      enter();
       bookOpen = true;
       maybeDive();
     });
@@ -253,7 +275,7 @@ function FlyingDiary({
       pending.forEach(clearTimeout);
       readyListenerRef.current = null;
     };
-  }, [pull, travel, turn, open, page0, page1, burst, timing, thud, startDive, readyListenerRef, flight.year]);
+  }, [enter, dive, onDone, pull, travel, turn, open, page0, page1, burst, timing, thud, startDive, readyListenerRef, flight.year]);
 
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -270,7 +292,14 @@ function FlyingDiary({
     'worklet';
     return Math.min(1, Math.max(0, (d - 0.55) / 0.45));
   };
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, pull.get() * 0.4 + travel.get() * 0.6) * (1 - fadeOut(dive.get())) }));
+  const backdropOpacity = () => {
+    'worklet';
+    return Math.min(1, pull.get() * 0.4 + travel.get() * 0.6) * (1 - fadeOut(dive.get()));
+  };
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: backdropOpacity() }));
+  // While the backdrop hides everything, the bar's pages under it stop being drawn (on the UI thread, no re-render).
+  useAnimatedReaction(backdropOpacity, (cover) => FLIGHT_COVER.set(cover >= 0.999 ? 1 : 0));
+  useEffect(() => () => FLIGHT_COVER.set(0), []);
 
   /** The hinge's offset from where it ends up, the book's lean, and its scale relative to the end (all from the flight). */
   const flightOf = () => {
@@ -288,10 +317,11 @@ function FlyingDiary({
 
   // The spine: its right edge is the hinge; it turns away as the cover comes round.
   const spineStyle = useAnimatedStyle(() => {
-    const f = flightOf();
     const r = turn.get();
+    if (r >= 0.999) return { opacity: 0 };
+    const f = flightOf();
     return {
-      opacity: r < 0.999 ? 1 : 0,
+      opacity: 1,
       transform: [
         { translateX: hingeX - fromX + f.x },
         { translateY: cy - fromY + f.y },
@@ -306,14 +336,15 @@ function FlyingDiary({
 
   // The cover: comes round on the same edge, then swings open over the top and lies flat on the left.
   const coverStyle = useAnimatedStyle(() => {
-    const f = flightOf();
     const r = turn.get();
-    const a = open.get() * 180;
-    const angle = (1 - r) * 90 - a;
+    const opening = open.get();
+    const angle = (1 - r) * 90 - opening * 180;
+    if (r <= 0.001 || angle <= -90) return { opacity: 0 };
+    const f = flightOf();
     return {
-      opacity: r > 0.001 && angle > -90 ? 1 : 0,
+      opacity: 1,
       transform: [
-        { translateX: f.x + open.get() * spread },
+        { translateX: f.x + opening * spread },
         { translateY: f.y },
         { perspective: PERSPECTIVE },
         { rotateZ: `${f.lean}deg` },
@@ -328,10 +359,12 @@ function FlyingDiary({
   });
   // The inside of the cover, seen once it has gone over the top.
   const insideStyle = useAnimatedStyle(() => {
-    const a = open.get() * 180;
+    const opening = open.get();
+    const a = opening * 180;
+    if (a <= 90) return { opacity: 0 };
     return {
-      opacity: a > 90 ? 1 : 0,
-      transform: [{ translateX: open.get() * spread }, { perspective: PERSPECTIVE }, { rotateY: `${180 - a}deg` }, { scale: sc }],
+      opacity: 1,
+      transform: [{ translateX: opening * spread }, { perspective: PERSPECTIVE }, { rotateY: `${180 - a}deg` }, { scale: sc }],
     };
   });
   const insideShade = useAnimatedStyle(() => ({ opacity: ((180 - open.get() * 180) / 90) * SHADE }));
@@ -377,14 +410,14 @@ function FlyingDiary({
   }, [flight.year, coverWs, colors.giltBright, colors.gilt]);
 
   const pageTop = cy - coverH / 2;
-  const ruled = (
+  const ruled = useMemo(() => (
     <Svg pointerEvents="none" width={coverW} height={coverH} style={StyleSheet.absoluteFill}>
-      {Array.from({ length: PAGE_LINES }, (_, i) => {
+      <Path d={Array.from({ length: PAGE_LINES }, (_, i) => {
         const y = (coverH / (PAGE_LINES + 1)) * (i + 1);
-        return <Line key={i} x1={8} x2={coverW - 8} y1={y} y2={y} stroke={colors.ruleLine} strokeWidth={0.8} />;
-      })}
+        return `M 8 ${y} H ${coverW - 8}`;
+      }).join(' ')} stroke={colors.ruleLine} strokeWidth={0.8} />
     </Svg>
-  );
+  ), [coverW, coverH, colors.ruleLine]);
   // The spine's right edge and the cover's left edge are the same hinge (see `hinge`).
   const spineHinge = hinge('left', frame.x + frame.width, frame.y, frame.width, frame.height, frame.height / 2);
   const coverHinge = hinge('right', hingeX, pageTop, flight.width, sizes.albumHeight, coverH / 2);
@@ -397,7 +430,7 @@ function FlyingDiary({
 
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { transformOrigin: [pageCx, cy, 0] }, sceneStyle]}>
         {/* Warm glow: a native radial gradient (GPU; as an SVG this size it cost 22 ms to paint), only scaled and faded. */}
-        {stage >= 2 ? (
+        {sceneStage >= 2 ? (
           <Animated.View
             style={[
               { position: 'absolute', left: cx - glowSize / 2, top: cy - glowSize / 2, width: glowSize, height: glowSize, borderRadius: glowSize / 2 },
@@ -419,7 +452,7 @@ function FlyingDiary({
         {/* Everything that moves is drawn without blurred shadows, so each frame stays cheap. */}
         <LiteShadows>
           {/* The pages under the cover: edges peeking out, and the first page (the year page in small). */}
-          {stage >= 2 ? (
+          {sceneStage >= 2 ? (
           <Animated.View style={[{ position: 'absolute', left: hingeX, top: pageTop, width: flight.width, height: sizes.albumHeight, transformOrigin: [0, coverH / 2, 0] }, blockStyle]}>
             {/* What it holds, poking out from under the cover: photos, a tape, letters, notes. It is a collection, not a notebook.
                 (Not a GPU texture: inside a turning 3D hinge Android can fall back to a software layer, a frame over a second long.) */}
@@ -436,7 +469,10 @@ function FlyingDiary({
                 <Path d={`M 0 6 L ${RIBBON_W / 2} 0.5 L ${RIBBON_W} 6 Z`} fill={colors.desk} />
               </Svg>
             </View>
-                        {/* The block of pages, its edges gilded. */}
+            {/* The back board, standing proud of the pages round the edge. */}
+            <View style={{ position: 'absolute', left: 0, top: -BOARD_OVERHANG, width: coverW + edge * 4.2 + BOARD_OVERHANG, height: coverH + edge * 3 + BOARD_OVERHANG * 2,
+              borderTopRightRadius: radii.album, borderBottomRightRadius: radii.album, backgroundColor: mixHex(palette.primary, INK_BLACK, 0.62) }} />
+            {/* The block of pages, its edges gilded. */}
             {[6, 5, 4, 3, 2, 1].map((layer) => (
               <View key={layer} style={[sheet, { position: 'absolute', left: edge * layer * 0.7, top: edge * layer * 0.5, backgroundColor: layer % 2 ? GOLD : GOLD_LIGHT, borderColor: withAlpha(GOLD_DARK, 0.6) }]} />
             ))}
@@ -458,7 +494,7 @@ function FlyingDiary({
           ) : null}
 
           {/* The inside of the cover, lying open on the left: the volume's leather with a marbled paper pastedown inside a gilt line. */}
-          {stage >= 2.5 ? (
+          {sceneStage >= 2.5 ? (
           <Animated.View style={[insideHinge.box, insideStyle]}>
             <View style={[insideHinge.face, sheet, { backgroundColor: mixHex(palette.primary, INK_BLACK, 0.62), alignItems: 'center', justifyContent: 'center' }]}>
               {/* The leather turned in round the edge, then a marbled endpaper inside a fine gilt line. */}
@@ -480,7 +516,7 @@ function FlyingDiary({
           ) : null}
 
           {/* Two pages flutter over after the cover. */}
-          {stage >= 3 ? (
+          {sceneStage >= 3 ? (
           <>
           <FlutterPage progress={page0} turn={turn} hingeX={hingeX} top={pageTop} coverW={coverW} coverH={coverH} sc={sc} spread={spread} open={open} sheet={sheet} ruled={ruled} ink={colors.ink} />
           <FlutterPage
@@ -497,9 +533,14 @@ function FlyingDiary({
             ruled={ruled}
             ink={colors.ink}
             back={
-              <Animated.View style={[{ flex: 1, alignItems: 'center', justifyContent: 'center' }, wordsStyle]}>
-                <Text style={[typography.caption, { color: colors.sepia, textAlign: 'center', alignSelf: 'stretch' }]}>{`a little distance, a different light`}</Text>
-                <View style={{ width: '40%', height: 1, backgroundColor: colors.gilt, opacity: 0.8 }} />
+              <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, wordsStyle]}>
+                {/* Written on the ruled lines, one line each, like the rest of the diary. */}
+                {['a little distance,', 'a different light'].map((words, i) => (
+                  <Text key={words} numberOfLines={1} adjustsFontSizeToFit style={[typography.hand, {
+                    position: 'absolute', left: PAGE_MARGIN, right: PAGE_MARGIN, top: lineGap * (WORDS_LINE + i) - lineGap * 0.86,
+                    fontSize: lineGap * 0.72, lineHeight: lineGap, color: colors.sepia, textAlign: 'center', paddingRight: 0,
+                  }]}>{`${words} `}</Text>
+                ))}
               </Animated.View>
             }
           />
@@ -507,7 +548,7 @@ function FlyingDiary({
           ) : null}
 
           {/* The cover, which comes round on the spine's edge and swings open. */}
-          {stage >= 1 ? (
+          {sceneStage >= 1 ? (
           <Animated.View style={[coverHinge.box, coverStyle]}>
             <View style={coverHinge.face}>
               <AlbumStack year={flight.year} count={flight.count} width={flight.width} coverUri={null} age={flight.age} raster showLabel={false} coverOnly />
@@ -530,6 +571,7 @@ function FlyingDiary({
           ))}
         </LiteShadows>
       </Animated.View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Skip diary opening" onPress={skip} style={StyleSheet.absoluteFill} />
     </View>
   );
 }
@@ -581,15 +623,17 @@ function FlutterPage({
 }) {
   const frontStyle = useAnimatedStyle(() => {
     const q = progress.get() * 180;
+    if (turn.get() <= 0.96 || q >= 90) return { opacity: 0 };
     return {
-      opacity: turn.get() > 0.96 && q < 90 ? 1 : 0,
+      opacity: 1,
       transform: [{ translateX: open.get() * spread }, { perspective: PERSPECTIVE }, { rotateY: `${-q}deg` }, { scale: sc }],
     };
   });
   const backStyle = useAnimatedStyle(() => {
     const q = progress.get() * 180;
+    if (q < 90) return { opacity: 0 };
     return {
-      opacity: q >= 90 ? 1 : 0,
+      opacity: 1,
       transform: [{ translateX: open.get() * spread }, { perspective: PERSPECTIVE }, { rotateY: `${180 - q}deg` }, { scale: sc }],
     };
   });
@@ -600,13 +644,14 @@ function FlutterPage({
   return (
     <>
       <Animated.View style={[front.box, frontStyle]}>
-        <View style={[front.face, sheet]}>
+        <View style={[front.face, sheet, { width: coverW - BOARD_OVERHANG, height: coverH - BOARD_OVERHANG * 2, top: BOARD_OVERHANG }]}>
           {ruled}
           <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: ink }, frontShade]} />
         </View>
       </Animated.View>
       <Animated.View style={[rear.box, backStyle]}>
-        <View style={[rear.face, sheet]}>
+        {/* Lying open on the left, inside the board: the leather shows round it. */}
+        <View style={[rear.face, sheet, { left: BOARD_OVERHANG, width: coverW - BOARD_OVERHANG, height: coverH - BOARD_OVERHANG * 2, top: BOARD_OVERHANG }]}>
           {ruled}
           {back}
           <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: ink }, backShade]} />
@@ -640,9 +685,7 @@ function SparkleBit({ bit, cx, cy, burst }: { bit: Bit; cx: number; cy: number; 
   });
   return (
     <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: cx - bit.size / 2, top: cy - bit.size / 2 }, style]}>
-      <Raster>
-        <View style={{ width: bit.size * 0.5, height: bit.size * 0.5, backgroundColor: bit.color, borderRadius: bit.size }} />
-      </Raster>
+      <View style={{ width: bit.size * 0.5, height: bit.size * 0.5, backgroundColor: bit.color, borderRadius: bit.size }} />
     </Animated.View>
   );
 }

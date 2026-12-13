@@ -4,6 +4,7 @@ import {
   isSuccessResponse,
 } from 'react-native-nitro-google-signin';
 import { Platform } from 'react-native';
+import { overOurApp } from '../../device/away';
 
 /**
  * Only files and folders this app created are visible to it ("See, edit, create and delete only
@@ -52,15 +53,16 @@ export async function chooseGoogleIdentity(nonceDigest?: string) {
   GoogleOneTapSignIn.configure({ webClientId: WEB_CLIENT_ID, iosClientId, nonce: nonceDigest ?? null });
   await GoogleOneTapSignIn.checkPlayServices(true);
   // Always show the account chooser: this is "the Drive of their choice", not whichever account signs in silently.
-  let response = await GoogleOneTapSignIn.presentExplicitSignIn();
-  if (isNoSavedCredentialFoundResponse(response)) response = await GoogleOneTapSignIn.createAccount();
+  // The account sheet goes over LookBack: the launcher icon mustn't switch meanwhile (device/away.ts).
+  let response = await overOurApp(() => GoogleOneTapSignIn.presentExplicitSignIn());
+  if (isNoSavedCredentialFoundResponse(response)) response = await overOurApp(() => GoogleOneTapSignIn.createAccount());
   return isSuccessResponse(response) ? response.data : null;
 }
 
 export async function chooseGoogleAccount(): Promise<string | null> {
   const identity = await chooseGoogleIdentity();
   if (!identity) return null;
-  const result = await GoogleOneTapSignIn.requestScopes([DRIVE_SCOPE]);
+  const result = await overOurApp(() => GoogleOneTapSignIn.requestScopes([DRIVE_SCOPE]));
   return result.accessToken ? (identity.user.email ?? identity.user.id) : null;
 }
 

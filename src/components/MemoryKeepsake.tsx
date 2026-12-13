@@ -1,6 +1,6 @@
-import { type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, Keyframe } from 'react-native-reanimated';
+import Animated, { Keyframe } from 'react-native-reanimated';
 import { useProfile } from '../hooks/useData';
 import type { PieceState } from '../lib/keepsake';
 import { type MonthlyKeepsake } from '../lib/memoryKeepsakes';
@@ -10,6 +10,7 @@ import { mixHex, useTheme, withAlpha } from '../theme';
 import { GOLD, GOLD_DARK, GOLD_LIGHT, IVORY, PEARL, PEARL_SHADE, WALNUT, WALNUT_DARK } from '../theme/keepsake';
 import { CameoPortrait } from './scrapbook/FilmPortrait';
 import { Texture } from './scrapbook/Texture';
+import { EASE_OUT } from './transitions';
 
 /**
  * A month's keepsake, built a part a day (lib/memoryKeepsakes.ts): a gilt diary (a gold stud set into its tooled
@@ -70,13 +71,13 @@ function aroundEllipse(n: number, cx: number, cy: number, rx: number, ry: number
 const setIn = new Keyframe({
   0: { opacity: 0, transform: [{ scale: 3 }] },
   35: { opacity: 1 },
-  100: { opacity: 1, transform: [{ scale: 1 }], easing: Easing.bezier(0.16, 1, 0.3, 1) },
+  100: { opacity: 1, transform: [{ scale: 1 }], easing: EASE_OUT },
 }).delay(420).duration(820);
 /** A ring of light where it lands, a beat after. */
 const glint = new Keyframe({
   0: { opacity: 0, transform: [{ scale: 0.6 }] },
   30: { opacity: 1, transform: [{ scale: 1.4 }] },
-  100: { opacity: 0, transform: [{ scale: 4 }], easing: Easing.out(Easing.quad) },
+  100: { opacity: 0, transform: [{ scale: 4 }], easing: EASE_OUT },
 }).delay(1050).duration(900);
 
 /** One part at its place: centred on (x, y). The newest one (`fresh`) arrives with a glint. */
@@ -172,6 +173,23 @@ function GiltDiary({ item, size, fresh, initials }: Parts) {
   );
 }
 
+// Only finished clocks wake at the minute boundary. No running animation on the shelf.
+function useClock(earned: boolean) {
+  const [time, setTime] = useState(() => new Date());
+  useEffect(() => {
+    if (!earned) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const now = new Date();
+      setTime(now);
+      timer = setTimeout(tick, 60000 - now.getTime() % 60000);
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [earned]);
+  return time;
+}
+
 function MantelClock({ item, size, fresh, initials }: Parts) {
   const theme = useTheme();
   const { typography } = theme;
@@ -188,7 +206,9 @@ function MantelClock({ item, size, fresh, initials }: Parts) {
   const markH = dial * 0.085;
   // The hand points at the newest part set (or the start, before any).
   const last = item.parts.reduce((at, p, i) => (p === 'got' ? i : at), -1);
-  const handDeg = last < 0 ? 0 : (last * 360) / item.goal;
+  const time = useClock(item.earned);
+  const handDeg = item.earned ? time.getMinutes() * 6 : last < 0 ? 0 : (last * 360) / item.goal;
+  const hourDeg = item.earned ? (time.getHours() % 12) * 30 + time.getMinutes() / 2 : 300;
   const ink = WALNUT_DARK;
   return (
     <View style={{ width: size * 0.92, alignItems: 'center' }}>
@@ -221,8 +241,8 @@ function MantelClock({ item, size, fresh, initials }: Parts) {
               </Part>
             );
           }) : null}
-          {/* The hands: the long one at the newest part, the short one resting at ten. */}
-          {[{ deg: 300, len: dial * 0.24, w: Math.max(1.4, dial * 0.04) }, { deg: handDeg, len: dial * 0.36, w: Math.max(1, dial * 0.026) }].map((hand, i) => (
+          {/* Progress until complete, then local time. */}
+          {[{ deg: hourDeg, len: dial * 0.24, w: Math.max(1.4, dial * 0.04) }, { deg: handDeg, len: dial * 0.36, w: Math.max(1, dial * 0.026) }].map((hand, i) => (
             <View key={i} style={{ position: 'absolute', left: c - hand.w / 2, top: c - hand.len, width: hand.w, height: hand.len, borderRadius: hand.w, backgroundColor: ink, transformOrigin: 'bottom', transform: [{ rotate: `${hand.deg}deg` }] }} />
           ))}
           <View style={{ position: 'absolute', width: dial * 0.08, height: dial * 0.08, borderRadius: dial, backgroundImage: gold() }} />

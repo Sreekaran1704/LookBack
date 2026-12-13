@@ -57,7 +57,8 @@ export function AddFriendDial({ bottom, choices }: { bottom: number; choices: re
   };
 
   return (
-    <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+    // Above a search button stacked over it (zIndex 20): opened, its veil and choices cover that button.
+    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 30 }]}>
       <Animated.View pointerEvents={open ? 'auto' : 'none'} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.deskDeep, 0.73) }, veil]}>
         <Pressable onPress={() => setOpen(false)} style={StyleSheet.absoluteFill} />

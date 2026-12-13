@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { PressableScale } from '../../components/PressableScale';
 import { selectHaptic } from '../../lib/haptics';
 import { ActionBar, BarCard, PageFooter, PageHeader, usePageContentStyle, useInkCard } from '../../components/Screen';
@@ -17,6 +17,7 @@ import { formatDisplayDate, parseLocalDate } from '../../lib/dates';
 import { monthName } from '../../lib/yearSpread';
 import { mixHex, useTheme, withAlpha } from '../../theme';
 import { GOLD, GOLD_DARK, GOLD_LIGHT } from '../../theme/keepsake';
+import { EASE_OUT } from '../../components/transitions';
 
 const months = Array.from({ length: 12 }, (_, index) => index + 1);
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -79,7 +80,7 @@ export default function CalendarScreen() {
         ItemSeparatorComponent={() => <View style={{ height: spacing.lg }} />}
         ListHeaderComponent={
           <View style={{ marginBottom: spacing.xl, gap: spacing.lg }}>
-            <PageHeader title={validYear ? `${year}` : 'Calendar'} subtitle={validYear ? 'every day you wrote, bound in gold' : 'That year is out of reach.'} accent={colors.gilt} buddy={false} />
+            <PageHeader title={validYear ? `${year}` : 'Calendar'} subtitle={validYear ? undefined : 'That year is out of reach.'} accent={colors.gilt} buddy={false} />
             {validYear ? <YearNumbers pages={stats.written} run={stats.longestStreak} best={best ? monthName(best[0]).slice(0, 3) : '—'} /> : null}
           </View>
         }
@@ -138,7 +139,7 @@ function Month({ year, month, today, byDate, count, closed, onToggle }: {
   const open = useSharedValue(closed ? 0 : 1);
   const daysH = useSharedValue(0);
   useEffect(() => {
-    open.set(withTiming(closed ? 0 : 1, { duration: reduced ? 0 : FOLD_MS, easing: Easing.bezier(0.25, 0, 0.2, 1) }));
+    open.set(withTiming(closed ? 0 : 1, { duration: reduced ? 0 : FOLD_MS, easing: EASE_OUT }));
   }, [closed, open, reduced]);
   const daysStyle = useAnimatedStyle(() => (daysH.get() > 0 ? { height: daysH.get() * open.get(), opacity: open.get() } : {}));
   const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: `${90 * open.get()}deg` }] }));

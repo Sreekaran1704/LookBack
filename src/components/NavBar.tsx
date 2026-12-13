@@ -1,12 +1,12 @@
 import { router, useFocusEffect, usePathname } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { makeMutable, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { makeMutable, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, withAlpha } from '../theme';
 import type { IconName } from './Buttons';
 import { pagerPosition } from './pagerPosition';
-import { usePageActive } from './PageActive';
+import { usePageActiveValue } from './PageActive';
 import { EASE_OUT } from './transitions';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useReceivedLetters } from '../hooks/useSharing';
@@ -60,7 +60,10 @@ export function holdNavBar(hold: boolean) {
 
 export function NavBarProvider({ children }: { children: ReactNode }) {
   const [action, setAction] = useState<NavAction | null>(null);
-  return <NavBarContext.Provider value={{ action, setAction }}>{children}</NavBarContext.Provider>;
+  // The same value until the action changes: a new object each render re-rendered every page (even ones waiting to
+  // catch up with a new look) whenever the root did.
+  const value = useMemo(() => ({ action, setAction }), [action]);
+  return <NavBarContext.Provider value={value}>{children}</NavBarContext.Provider>;
 }
 
 /** Puts a screen's own button in the bar while that screen is focused. */
@@ -99,11 +102,11 @@ const TUCK_MS = 220;
 /** A scroll handler for a bar page's (Animated) ScrollView: hides the bar going down, shows it going up. */
 export function useNavScroll() {
   const last = useSharedValue(0);
-  const active = usePageActive();
+  const active = usePageActiveValue();
   const reduced = useReducedMotion();
   return useAnimatedScrollHandler({
     onScroll: (e) => {
-      if (!active) return;
+      if (!active.get()) return;
       const end = Math.max(0, e.contentSize.height - e.layoutMeasurement.height);
       const y = Math.max(0, Math.min(e.contentOffset.y, end));
       const dy = y - last.get();
@@ -225,7 +228,8 @@ export function NavBar() {
         accessibilityElementsHidden={hidden}
         style={[styles.wrap, barStyle]}
       >
-        <PaperTabs items={items} slide={on >= 0 ? pagerPosition : undefined} bottomInset={insets.bottom} center={<WriteButton />} centerAt={WRITE_AT} />
+        {/* Keep the tab artwork mounted while the bar slides away behind a reader or diary. */}
+        <PaperTabs items={items} slide={on >= 0 || hidden ? pagerPosition : undefined} bottomInset={insets.bottom} center={<WriteButton />} centerAt={WRITE_AT} />
       </Animated.View>
     </>
   );
@@ -250,19 +254,19 @@ function useMyPortrait(): PaperTab['picture'] {
 
 /**
  * The round button in the middle of the bar, a little bigger than the places beside it and standing up out of it:
- * write today's page (once written, edit it). The same stitched cream paper as the bar, with the highlighter wash
- * behind a pencil while today is still blank.
+ * write today's page (once written, edit it). Made like the bar beside it (its paper, grain, gilt stitching and ink,
+ * by day and by lamplight); the highlighter wash says today is still waiting to be written. Pressed, it dips into
+ * the bar.
  */
 function WriteButton() {
   const theme = useTheme();
-  const { colors, typography } = theme;
+  const { colors, typography, control } = theme;
   const today = useToday();
   const { data: entries = [] } = useAllEntries();
   const written = entries.some((e) => e.localDate === today);
-  const { barH } = useBarMetrics();
+  const { barH, icon } = useBarMetrics();
   const d = Math.round(barH * 1.22);
   const bar = useBarPaper();
-  // Made like the bar beside it: stitched card paper; the highlighter wash says today is still waiting to be written.
   return (
     <Pressable
       onPress={() => {
@@ -271,16 +275,21 @@ function WriteButton() {
       }}
       accessibilityRole="button"
       accessibilityLabel={written ? "Edit today's page" : "Write today's page"}
-      style={({ pressed }) => ({ width: d, height: d, borderRadius: d / 2, backgroundColor: bar.bg, boxShadow: theme.shadow(undefined, 1.6), alignItems: 'center', justifyContent: 'center', transform: [{ translateY: -barH * 0.28 }, { scale: pressed ? 0.95 : 1 }] })}
+      style={({ pressed }) => ({
+        width: d, height: d, borderRadius: d / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: bar.bg,
+        boxShadow: theme.shadow(undefined, pressed ? 0.6 : 1.6),
+        transform: [{ translateY: -barH * 0.28 + (pressed ? 2 : 0) }, { scale: pressed ? theme.motion.buttonPressScale : 1 }],
+      })}
     >
       <Texture kind="paper" opacity={bar.texture} radius={d / 2} />
       <Stitches radius={d / 2} />
       {written ? null : (
-        <View pointerEvents="none" style={{ position: 'absolute', left: theme.control.washInset + 2, right: theme.control.washInset + 2, top: theme.control.washInset + 2, bottom: theme.control.washInset + 2, transform: [{ rotate: '-8deg' }] }}>
+        <View pointerEvents="none" style={{ position: 'absolute', left: control.washInset + 2, right: control.washInset + 2, top: control.washInset + 2, bottom: control.washInset + 2, transform: [{ rotate: '-8deg' }] }}>
           <View style={{ flex: 1, borderRadius: d, backgroundColor: withAlpha(colors.gilt, 0.3) }} />
         </View>
       )}
-      <Ionicons name={written ? 'create-outline' : 'pencil'} size={23} color={bar.ink} />
+      {/* The outline pencil at the bar's own icon size: the filled one at 23 looked far too long beside the others. */}
+      <Ionicons name={written ? 'create-outline' : 'pencil-outline'} size={icon - 2} color={bar.ink} />
       <Text style={[typography.small, { color: bar.ink, fontSize: 12, lineHeight: 15, fontWeight: '700', paddingRight: 0 }]}>{written ? 'Edit' : 'Write'}</Text>
     </Pressable>
   );

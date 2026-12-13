@@ -16,10 +16,71 @@ export interface WhatsNewCard {
 export interface WhatsNewRelease {
   version: string;
   cards: WhatsNewCard[];
+  /** A tour of the whole app (the production launch): shown on its own and in full, never cut to six or mixed. */
+  tour?: boolean;
 }
 
 /** Newest first. */
 export const RELEASES: WhatsNewRelease[] = [
+  // Still a new app: every release for now opens with the whole tour (the user's call, 2026-12-11; again for 1.7.0).
+  {
+    version: '1.7.0',
+    tour: true,
+    cards: [
+      { picture: 'same-day', title: 'A letter from last year', body: 'Write a page today. A year from now, it comes back as a sealed letter from you.' },
+      { picture: 'recording', title: 'Write it, snap it, say it', body: 'Keep a few words, a photo, or a minute of your voice on tape.' },
+      { picture: 'keepsake', title: 'A monthly keepsake', body: 'Each day you write adds a piece to this month’s keepsake. Keep going to see it shine.' },
+      { picture: 'calendar', title: 'Your days in gold', body: 'Every day you write earns a gold stamp. See your streaks on the calendar.' },
+      { picture: 'capsule', title: 'Dear future me', body: 'Choose a date and seal your letter. It waits for you until that day.' },
+      { picture: 'people', title: 'A page for a friend', body: 'Scan a friend’s code to share a page. Send voice notes, reactions and songs in chat, and search your friends right there.' },
+      { picture: 'portrait', title: 'Your own stamp', body: 'Make your portrait, from hair to earrings. Add your birthday, and your stamp counts your friends.' },
+      { picture: 'mailbox', title: 'Private, and yours', body: 'Your diary lives on your phone. A private backup in Google Drive, birthday included, brings it to a new one.' },
+      { picture: 'cassettes', title: 'Day or night', body: 'Pick your paper, Day or Night, and one of six cassettes in You → Look. Switching is quick and smooth now.' },
+      { picture: 'widgets', title: 'On your home screen', body: 'Add a widget for today’s memory or the latest page from someone you love.' },
+      { picture: 'search', title: 'Find any moment', body: 'Find a page by word, friend or month. Or turn through a whole year, one page at a time.' },
+    ],
+  },
+  {
+    version: '1.6.1',
+    tour: true,
+    cards: [
+      { picture: 'same-day', title: 'A letter from last year', body: 'Write a page today. A year from now, it comes back as a sealed letter from you.' },
+      { picture: 'recording', title: 'Write it, snap it, say it', body: 'Keep a few words, a photo, or a minute of your voice on tape.' },
+      { picture: 'keepsake', title: 'A monthly keepsake', body: 'Each day you write adds a piece to this month’s keepsake. Keep going to see it shine.' },
+      { picture: 'calendar', title: 'Your days in gold', body: 'Every day you write earns a gold stamp. See your streaks on the calendar.' },
+      { picture: 'capsule', title: 'Dear future me', body: 'Choose a date and seal your letter. It waits for you until that day.' },
+      { picture: 'people', title: 'A page for a friend', body: 'Scan a friend’s code to share a page. Send voice notes, reactions and songs in chat.' },
+      { picture: 'portrait', title: 'Your little portrait', body: 'Choose everything from your hair to your earrings. Your portrait travels with every page you share.' },
+      { picture: 'mailbox', title: 'Private, and yours', body: 'Your diary lives on your phone. A private backup in Google Drive lets you bring it to a new one.' },
+      { picture: 'cassettes', title: 'Pick your tape', body: 'Choose one of six cassettes in You → Look. Your app icon changes when today’s page is empty.' },
+      { picture: 'widgets', title: 'On your home screen', body: 'Add a widget for today’s memory or the latest page from someone you love.' },
+      { picture: 'search', title: 'Find any moment', body: 'Find a page by word, friend or month. Or turn through a whole year, one page at a time.' },
+    ],
+  },
+  {
+    version: '1.5.3',
+    tour: true,
+    cards: [
+      { picture: 'same-day', title: 'A letter from last year', body: 'Write one small page a day. On the same day next year it comes back to you as a sealed letter from your past self.' },
+      { picture: 'recording', title: 'Write it, snap it, say it', body: 'Keep a few words, a photo that turns into a polaroid, or up to a minute of your voice on tape.' },
+      { picture: 'keepsake', title: 'A keepsake every month', body: 'Each day you write sets one more piece of this month\u2019s keepsake, with a charm for the day. Keep a run going and watch it shine.' },
+      { picture: 'calendar', title: 'Your days in gold', body: 'Every day you wrote, gold-stamped on a calendar, with runs chained together. Your years stand in a cupboard, one diary each.' },
+      { picture: 'capsule', title: 'Dear future me', body: 'Write a letter, pick a day, and seal it. It waits quietly until the day you chose.' },
+      { picture: 'people', title: 'Friends, pages and chat', body: 'Scan a friend\u2019s code, give them a page straight from your phone to theirs, and chat with voice notes, reactions and songs.' },
+      { picture: 'portrait', title: 'Make yourself', body: 'Draw a little portrait of you, from hair to earrings. It goes with every page you give, and it\u2019s kept safe in your Drive.' },
+      { picture: 'mailbox', title: 'Private, and yours', body: 'Your diary lives on your phone and in a private folder in your own Google Drive. A new phone gets everything back.' },
+      { picture: 'cassettes', title: 'Pick your tape', body: 'Six cassettes in You \u2192 Look. Yours is the app icon, and it changes through the day when today\u2019s page is still empty.' },
+      { picture: 'widgets', title: 'Widgets, newly made', body: 'Today and From your person, in your diary\u2019s leather and paper: today\u2019s photo, words or tape at a glance, and the latest page from someone you love.' },
+      { picture: 'search', title: 'Find any moment', body: 'Search your diary for a word, a friend or a month, and turn through a whole year of pages, bound.' },
+    ],
+  },
+  {
+    version: '1.5.1',
+    cards: [
+      { picture: 'cassettes', title: 'Finer tapes', body: 'Every cassette is made with more care: wound tape, real hubs, tiny screws, and its words engraved into the shell. Your app icon too.' },
+      { picture: 'lookback', title: 'A new way in', body: 'Opening the app, the tape winds on and draws out onto today\u2019s page. Home now scrolls straight up and down, too.' },
+    ],
+  },
   {
     version: '1.5.0',
     cards: [
@@ -81,7 +142,27 @@ export function compareVersions(a: string, b: string): number {
 export function whatsNewToShow(o: { seen: string | null; current: string; onboarded: boolean; releases?: WhatsNewRelease[] }): WhatsNewCard[] {
   const releases = o.releases ?? RELEASES;
   if (!o.onboarded) return [];
-  const due = releases.filter((r) => compareVersions(r.version, o.current) <= 0 && (o.seen === null ? compareVersions(r.version, o.current) === 0 : compareVersions(r.version, o.seen) > 0));
+  const upToNow = releases.filter((r) => compareVersions(r.version, o.current) <= 0);
+  const tour = latestTour(o.current, releases);
+  // Someone new (or from before this existed) gets the tour of the whole app, if there is one.
+  if (o.seen === null) return tour ? tour.cards : upToNow.filter((r) => compareVersions(r.version, o.current) === 0).flatMap((r) => r.cards);
+  const seen = o.seen;
+  const due = upToNow.filter((r) => compareVersions(r.version, seen) > 0);
+  // The tour not seen yet: what came after it, then the whole tour, in full.
+  if (tour && compareVersions(tour.version, seen) > 0) {
+    return [...due.filter((r) => compareVersions(r.version, tour.version) > 0).flatMap((r) => r.cards), ...tour.cards];
+  }
   // Several releases missed: newest first, at most six cards so it stays a glance.
   return due.flatMap((r) => r.cards).slice(0, 6);
+}
+
+/** The newest tour of the whole app at or before `current` (shown to new people once they finish the first run). */
+export function latestTour(current: string, releases: WhatsNewRelease[] = RELEASES): WhatsNewRelease | null {
+  return releases.find((r) => r.tour && compareVersions(r.version, current) <= 0) ?? null;
+}
+
+/** Whether these cards include the tour (the deck is then titled "Inside LookBack"). */
+export function showsTour(cards: readonly WhatsNewCard[], current: string, releases: WhatsNewRelease[] = RELEASES): boolean {
+  const tour = latestTour(current, releases);
+  return !!tour && tour.cards.some((c) => cards.includes(c));
 }

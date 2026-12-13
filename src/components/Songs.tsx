@@ -12,7 +12,8 @@ import { useTheme } from '../theme';
 import { withAlpha } from '../theme/yearColors';
 import { PressableScale } from './PressableScale';
 import { Texture } from './scrapbook/Texture';
-import { sheetIn } from './transitions';
+import { EASE_IN, EASE_OUT, sheetIn } from './transitions';
+import { overOurApp } from '../device/away';
 
 /** Wait this long after typing stops before asking the catalog. */
 const SEARCH_DEBOUNCE_MS = 350;
@@ -21,7 +22,7 @@ const SPIN_MS = 1800;
 /** Getting up to speed (and coasting to a stop) takes this long, a quarter turn at constant pull. */
 const SPIN_RAMP_MS = 900;
 const SPIN_RAMP_TURNS = (SPIN_RAMP_MS / SPIN_MS) / 2;
-const KINETIC = Easing.bezier(0.16, 1, 0.3, 1);
+const KINETIC = EASE_OUT;
 /** Drawing constants for the record: pressed black vinyl, a lighter rim, light caught in the grooves. */
 const VINYL = '#141414';
 const VINYL_DEEP = '#060606';
@@ -212,7 +213,7 @@ export function SongCard({ song, bare = false }: { song: Song; bare?: boolean })
         <View style={{ flex: 1 }}><ClipBar progress={clip.progress} color={hand} track={withAlpha(ink, 0.15)} /></View>
       </View>
       {song.line ? <Text style={[typography.hand, { color: hand, fontSize: 20, lineHeight: 24, textAlign: 'center' }]}>{song.line}</Text> : null}
-      <Pressable accessibilityRole="link" accessibilityLabel={`Hear all of ${song.title} in YouTube Music`} onPress={() => void Linking.openURL(fullSongUrl(song))}
+      <Pressable accessibilityRole="link" accessibilityLabel={`Hear all of ${song.title} in YouTube Music`} onPress={() => void overOurApp(() => Linking.openURL(fullSongUrl(song)))}
         style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
         <Ionicons name="logo-youtube" size={sizes.iconSmall} color={muted} />
         <Text style={[typography.small, { color: muted, fontSize: 13 }]}>Full song</Text>
@@ -319,7 +320,7 @@ export function SongSheet({ visible, name, onClose, onSend }: { visible: boolean
     },
     onDeactivate: (e) => {
       if (e.translationY > DISMISS_PX || e.velocityY > DISMISS_VELOCITY) {
-        drag.set(withTiming(DISMISS_TO_PX, { duration: 220, easing: Easing.in(Easing.quad) }, (done) => {
+        drag.set(withTiming(DISMISS_TO_PX, { duration: 220, easing: EASE_IN }, (done) => {
           if (done) scheduleOnRN(close);
         }));
       } else {
@@ -348,13 +349,13 @@ export function SongSheet({ visible, name, onClose, onSend }: { visible: boolean
               <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: withAlpha(colors.ink, 0.18), marginBottom: spacing.sm }} />
               <Text style={[typography.heading, { color: colors.ink }]}>{picked ? `Pick your ${clipMs / 1000} seconds ` : `A song for ${name} `}</Text>
               <Text style={[typography.small, { color: colors.inkMuted }]}>
-                {picked ? (typing ? 'A line to go with it, if you like.' : 'Choose how long, then slide the bright part along. It plays when you let go.') : 'Something that sounds like them, or like you two.'}
+                {picked ? (typing ? 'A line to go with it, if you like.' : 'Slide to pick the part. It plays when you let go.') : 'Something that sounds like them, or like you two.'}
               </Text>
             </View>
             </GestureDetector>
 
             {chosen ? (
-              <Animated.View key="pick" entering={reduce ? FadeIn : FadeInDown.duration(320).easing(Easing.bezier(0.16, 1, 0.3, 1))} style={{ flexShrink: 1 }}>
+              <Animated.View key="pick" entering={reduce ? FadeIn : FadeInDown.duration(320).easing(EASE_OUT)} style={{ flexShrink: 1 }}>
                <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
                 <View style={typing ? { flexDirection: 'row', alignItems: 'center', gap: spacing.md } : { alignItems: 'center', gap: spacing.sm }}>
                   <PressableScale onPress={clip.toggle} accessibilityRole="button" accessibilityLabel={clip.playing ? 'Pause' : `Play your ${clipMs / 1000} seconds`}>

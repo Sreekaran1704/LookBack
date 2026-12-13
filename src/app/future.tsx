@@ -18,7 +18,7 @@ export default function Screen() {
     <View style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
       <Animated.ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={pageContent}>
-        <PageHeader title="Future you" subtitle="letters sealed for a day to come" accent={palette.secondary} />
+        <PageHeader title="Future you" accent={palette.secondary} />
         <FutureLettersCard />
         <PageFooter label="you · letters to future you" />
       </Animated.ScrollView>

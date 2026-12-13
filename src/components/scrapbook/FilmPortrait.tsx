@@ -1,12 +1,15 @@
-import { memo, useId, type ReactNode } from 'react';
+import { memo, useId, type ReactNode, type Ref } from 'react';
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, Path, RadialGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
-import { coversHair, filmTone, PORTRAIT_OPTIONS, type Portrait, type PortraitExpression, type PortraitZoom } from '../../lib/portrait';
+import { birthdayLabel } from '../../lib/birthday';
+import { coversHair, encodePortrait, filmTone, PORTRAIT_OPTIONS, type Portrait, type PortraitExpression, type PortraitZoom } from '../../lib/portrait';
 import { mixHex } from '../../theme';
+import { Image } from 'expo-image';
+import { PixelRatio, View } from 'react-native';
+import { portraitArtUri } from './portraitImage';
 
 /**
- * Someone's portrait, as one frame cut from a strip of 35mm film running top to bottom: sprocket holes down both sides, the dark film base,
- * orange edge printing, and the picture inside with a soft vignette. The portrait is drawn from its parts (face shape,
- * build, eyes, brows, nose, mouth, hair, facial hair, head covering, top, accessory); the film stock tones every colour.
+ * The stamp, sticker and cameo share a single character drawing.
+ * Build, eyes, brows, nose, mouth, hair, facial hair, head covering, top, accessory — the film stock tones every colour.
  * Drawing constants live here (a scrapbook piece); the choices are in `lib/portrait.ts`.
  */
 
@@ -40,17 +43,10 @@ const BOW_KNOT = '#7A2230';
 const AVIATOR_LENS = '#6A5440';
 const SHADES = '#1C1A1E';
 const HEART_LENS = '#C84A64';
-/** The film: its base, the holes (the card shows through), the edge printing. */
-const FILM_BASE = '#1E1A16';
-const EDGE_PRINT = '#D9963C';
-const PICTURE_BG = ['#E6D2AE', '#DAD7D0', '#E7C7A0', '#2E2A3A'];
-const FRAME_W = 64;
+export const PICTURE_BG = ['#E5BB80', '#C6CED4', '#9DC5BA', '#55516A'];
 const CHAIN = '#F2D27A';
 const CHAIN_DARK = '#9C7426';
-const FRAME_H = 78;
-/** Sprocket holes down each side of the frame. */
-const HOLES = 7;
-/** The picture between the hole columns, with the edge printing in the band under it. */
+/** Crop for the keepsake cameo. */
 const PIC = { x: 8, y: 3, w: 48, h: 66 };
 /** The portrait (drawn on a 64-wide canvas) at its own proportions, its shoulders on the picture's foot; the sides crop. */
 const ART = { x: 0.64, y: 6.3, scale: 0.98 };
@@ -66,13 +62,21 @@ const FACE: Record<string, string> = {
 const pick = <K extends keyof typeof PORTRAIT_OPTIONS>(p: Portrait, k: K) => PORTRAIT_OPTIONS[k][p[k]] as (typeof PORTRAIT_OPTIONS)[K][number];
 
 /** The picture itself, in a 64 × 64 box. `face`: a passing expression drawn over the chosen eyes / mouth. */
-function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpression | null }) {
+function Art({ p, face = null }: { p: Portrait; face?: PortraitExpression | null }) {
+  return artTree({ p, face, uid: useId().replace(/[^a-zA-Z0-9]/g, '') });
+}
+
+/**
+ * The portrait's shapes, with no hooks, so the portrait maker can also write them out as one SVG document and have Skia
+ * paint it into a small image (`portraitImage.ts`): far cheaper than react-native-svg drawing ~200 shapes on the CPU.
+ */
+export function artTree({ p, face: expression = null, uid }: { p: Portrait; face?: PortraitExpression | null; uid: string }) {
   const t = (hex: string) => filmTone(p.film, hex);
   const sk = SKIN[p.skin] ?? SKIN[5]!;
   const hc = HAIR[p.hairColor] ?? HAIR[0]!;
   const out = TOPS[p.topColor] ?? TOPS[0]!;
   const shade = t(mixHex(sk, BLACK, 0.2));
-  const lip = t(mixHex(sk, LIPS, 0.42));
+  const lip = t(p.skin >= 10 ? '#E49C82' : mixHex(INK, LIPS, 0.28));
   const cov = t(mixHex(out, WHITE, 0.22));
   const covEdge = t(mixHex(out, BLACK, 0.06));
   const hcD = t(mixHex(hc, BLACK, 0.3));
@@ -85,13 +89,15 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
   const outL2 = t(mixHex(out, WHITE, 0.55));
   const scarf = t(mixHex(out, WHITE, 0.45));
   const scarfD = t(mixHex(out, WHITE, 0.3));
-  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const inkT = t(INK);
   const gold = t(GOLD);
   const hair = pick(p, 'hair');
   const cover = pick(p, 'cover');
   const hijab = cover === 'hijab';
   const showHair = !coversHair(p);
+  // Lift tall styles away from the perforated edge while keeping the chin at the collar.
+  const tall = cover !== 'none' || ['bun', 'top knot', 'afro', 'coils', 'twist-out'].includes(hair);
+  const headTransform = tall ? 'translate(-3.84 3.6) scale(1.12 0.92)' : 'translate(-6.4 -3.8) scale(1.2 1.08)';
   const face = FACE[pick(p, 'face')] ?? FACE.oval!;
   const blobs = (pts: number[][], r: number) => pts.map(([x, y], i) => <Circle key={i} cx={x} cy={y} r={r} fill={hcT} />);
   const crown = (y1: number) => (
@@ -127,8 +133,8 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
     crop: crown(27),
     'side part': (
       <G>
-        {crown(27)}
-        <Path d="M26 10.8 L27.5 17.5" stroke={hcL} strokeWidth={0.8} />
+        <Path d="M18 27Q13 17 21 13L18 12Q23 8 28 9Q36 5 43 9L41 10Q51 11 46 27L42 17Q35 21 28 18L31 16Q21 18 18 27" fill={hcT} />
+        <Path d="M22 14Q27 10 35 10M26 14Q31 12 35 12M41 12Q44 13 45 16" stroke={hcL} strokeWidth={0.65} strokeLinecap="round" fill="none" />
       </G>
     ),
     quiff: (
@@ -151,8 +157,13 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
     ponytail: crown(26),
     bun: crown(26),
     'top knot': crown(25),
-    afro: <Path d="M17 24 C20 18 26 16 32 17 C38 16 44 18 47 24 C44 19 38 18 32 19 C26 18 20 19 17 24Z" fill={hcT} />,
-    coils: blobs([[22, 16], [28, 13], [36, 13], [42, 16]], 4.5),
+    afro: <Path d="M17 24Q17 9 32 9T47 24Q42 17 32 19Q22 17 17 24Z" fill={hcT} />,
+    coils: (
+      <G>
+        {blobs([[19, 18], [24, 14], [30, 15], [36, 12], [41, 15], [45, 18]], 5)}
+        <Path d="M17 16q0 -3 3 -3 M23 11q1 -3 4 -2 M30 11q1 -3 4 -2 M37 9q2 -2 4 0 M43 13q3 -1 4 2" stroke={hcL} strokeLinecap="round" strokeWidth={0.8} fill="none" />
+      </G>
+    ),
     'twist-out': blobs([[21, 16], [27, 12], [33, 11], [39, 12], [44, 16]], 4.6),
     locs: (
       <G>
@@ -252,7 +263,7 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
     ) : expression === 'wink' ? (
       <Path d="M28.6 38.4 Q32 41.8 35.4 38.4" stroke={lip} strokeWidth={1.3} fill="none" strokeLinecap="round" />
     ) : bearded && mouthKind !== 'grin' ? (
-      <Path d="M29.4 40 q2.6 1.3 5.2 0" stroke={lip} strokeWidth={1.1} fill="none" />
+      <Path d="M29.4 40 q2.6 1.3 5.2 0" stroke={p.hairColor < 4 ? t(PEARL) : inkT} strokeWidth={1.1} fill="none" />
     ) : (
       {
         smile: <Path d="M28.6 38.6 Q32 41.4 35.4 38.6" stroke={lip} strokeWidth={1.2} fill="none" strokeLinecap="round" />,
@@ -588,7 +599,7 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
           <Path d={bodyPath} />
         </ClipPath>
       </Defs>
-      <Path d={bodyPath} fill={bodyFill} />
+      <Path d={bodyPath} fill={bodyFill} stroke={inkT} strokeWidth={0.55} />
       {top}
       <Rect x={nl} y={40} width={nw} height={9.5} fill={skT} />
       <Rect x={nl} y={40} width={nw} height={3.4} fill={shade} opacity={0.45} />
@@ -599,13 +610,13 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
     <G>
       {hijab ? null : (
         <G>
-          <Ellipse cx={17.6} cy={31} rx={2.3} ry={3.4} fill={skT} />
-          <Ellipse cx={46.4} cy={31} rx={2.3} ry={3.4} fill={skT} />
+          <Ellipse cx={17.6} cy={31} rx={2.3} ry={3.4} fill={skT} stroke={inkT} strokeWidth={0.5} />
+          <Ellipse cx={46.4} cy={31} rx={2.3} ry={3.4} fill={skT} stroke={inkT} strokeWidth={0.5} />
           <Path d="M17 30 q1 1.2 0.2 2.6 M47 30 q-1 1.2 -0.2 2.6" stroke={shade} strokeWidth={0.5} fill="none" />
         </G>
       )}
       <Path d={face} fill={skT} />
-      <Path d={face} fill="none" stroke={shade} strokeWidth={0.6} opacity={0.6} />
+      <Path d={face} fill="none" stroke={inkT} strokeWidth={0.62} />
       {eye(26.8)}
       {eye(37.2)}
       {brow(26.8, 1)}
@@ -617,8 +628,15 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
           <Ellipse cx={40.5} cy={35} rx={2.5} ry={1.4} fill={t(BLUSH)} opacity={0.35} />
         </G>
       ) : null}
-      {mouth}
+      {pick(p, 'freckles') === 'on' && [23, 41].map((x) => (
+        <G key={x} opacity={0.45}>
+          <Circle cx={x - 1.3} cy={35.4} r={0.27} fill={lip} />
+          <Circle cx={x} cy={34.8} r={0.32} fill={lip} />
+          <Circle cx={x + 1.25} cy={35.6} r={0.26} fill={lip} />
+        </G>
+      ))}
       {facialHair}
+      {mouth}
     </G>
   );
 
@@ -636,68 +654,118 @@ function Art({ p, face: expression = null }: { p: Portrait; face?: PortraitExpre
   }
   return (
     <G>
-      {showHair ? back[hair] : null}
+      <G transform={headTransform}>{showHair ? back[hair] : null}</G>
       {body}
-      {head}
-      {showHair ? front[hair] : null}
-      {earrings}
-      {coverArt}
-      {glasses}
-      {accessory}
+      <G transform={headTransform}>
+        {head}
+        {showHair ? front[hair] : null}
+        {earrings}
+        {coverArt}
+        {glasses}
+        {accessory}
+      </G>
     </G>
   );
 }
 
-/**
- * The portrait in its film frame. `size` is its height; it is 64:78 wide. `hole` is the colour behind the sprocket
- * holes (the card or page it sits on). `frame` is the number printed on the film's edge.
- */
-export const FilmPortrait = memo(function FilmPortrait({ portrait, size, hole, frame = '24A', face = null, charms }: {
-  portrait: Portrait; size: number; hole: string; frame?: string; face?: PortraitExpression | null;
-  /** This month's charms (their enamel colours), worn as a necklace: a gold chain round the neck, a charm per day written. */
+const POST_INK = '#192F43';
+const STOCK = '#FFF7E4';
+const SEAL = '#A6402F';
+
+// Cut the perforations into the outline, so the actual page shows through at every edge.
+function stampEdge(columns: number, rows: number) {
+  const edge = (dx: number, dy: number, count: number) => {
+    const r = (Math.abs(dx) + Math.abs(dy)) / count * 0.23;
+    const x = Math.sign(dx) * r;
+    const y = Math.sign(dy) * r;
+    const side = `l${dx / count / 2 - x} ${dy / count / 2 - y}`;
+    return (side + `a${r} ${r} 0 0 0 ${2*x} ${2*y}` + side).repeat(count);
+  };
+  return 'M1 1' + edge(62, 0, columns) + edge(0, 70, rows) + edge(-62, 0, columns) + edge(0, -70, rows) + 'Z';
+}
+const FULL_EDGE = stampEdge(14, 16);
+const SMALL_EDGE = stampEdge(8, 9);
+
+/** A keepsake stamp. Small list and nav versions reserve the whole print for the face. */
+export const FilmPortrait = memo(function FilmPortrait({ portrait, size, frame = '01', face = null, charms, name, birthday, tilted = false, paintedArt = false }: {
+  portrait: Portrait; size: number; hole?: string; frame?: string; face?: PortraitExpression | null;
   charms?: readonly string[];
+  name?: string;
+  birthday?: string;
+  tilted?: boolean;
+  /**
+   * Paint the portrait as a Skia image over the film (`portraitImage.ts`) instead of ~200 live SVG shapes: the frame
+   * draws in a few ms instead of ~70 (the portrait page, where it is big and changes as you choose).
+   */
+  paintedArt?: boolean;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const holes = [];
-  // The film runs top to bottom: a column of sprocket holes down each side.
-  for (let k = 0; k < HOLES; k++) {
-    const y = 2.6 + k * 10.6;
-    holes.push(<Rect key={`l${k}`} x={1.6} y={y} width={4} height={5.2} rx={1} fill={hole} />, <Rect key={`r${k}`} x={FRAME_W - 5.6} y={y} width={4} height={5.2} rx={1} fill={hole} />);
-  }
-  const lamplight = PORTRAIT_OPTIONS.film[portrait.film] === 'Lamplight';
-  return (
-    <Svg width={(size * FRAME_W) / FRAME_H} height={size} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}>
-      <Defs>
-        <ClipPath id={`c${id}`}>
-          <Rect x={PIC.x} y={PIC.y} width={PIC.w} height={PIC.h} rx={2.5} />
-        </ClipPath>
-        <RadialGradient id={`v${id}`} cx="50%" cy="45%" r="72%">
-          <Stop offset="0.6" stopColor={BLACK} stopOpacity={0} />
-          <Stop offset="1" stopColor={BLACK} stopOpacity={0.38} />
-        </RadialGradient>
-      </Defs>
-      <Rect width={FRAME_W} height={FRAME_H} rx={2} fill={FILM_BASE} />
-      {holes}
-      {size >= 60 ? (
-        <>
-          <SvgText x={PIC.x} y={FRAME_H - 2.6} fontSize={3.4} fill={EDGE_PRINT} fontFamily="monospace">
-            {frame}
-          </SvgText>
-          <SvgText x={PIC.x + PIC.w} y={FRAME_H - 2.6} fontSize={3.4} fill={EDGE_PRINT} fontFamily="monospace" textAnchor="end">
-            LB 400
-          </SvgText>
-        </>
-      ) : null}
-      <G clipPath={`url(#c${id})`}>
-        <Rect x={PIC.x} y={PIC.y} width={PIC.w} height={PIC.h} fill={PICTURE_BG[portrait.film] ?? PICTURE_BG[2]} />
-        <G transform={`translate(${ART.x} ${ART.y}) scale(${ART.scale})`}>
-          <Art p={portrait} face={face} />
-          {charms?.length ? <Necklace charms={charms} build={pick(portrait, 'build')} /> : null}
+  const small = size < 90;
+  const postmark = small ? undefined : birthdayLabel(birthday)?.toUpperCase();
+  const caption = name?.trim().replace(/\s+/g, ' ') || 'You';
+  // Wide glyphs need more room. Reserve the last ten units for the stamp number.
+  const units = Array.from(caption).reduce((n, c) => n + (/[ilI .']/.test(c) ? 0.36 : /[a-z0-9]/.test(c) ? 0.61 : 1), 0);
+  const captionSize = Math.min(5.2, 43 / units);
+  const edge = small ? SMALL_EDGE : FULL_EDGE;
+  const height = small ? 61 : 54;
+  const bg = PICTURE_BG[portrait.film] ?? PICTURE_BG[2]!;
+  const painted = paintedArt && !small && !charms?.length;
+  const unit = size / (tilted ? 78 : 72);
+  const origin = tilted ? -3 : 0;
+  // The picture square (5, 5, 54 × 54 on the film) in the portrait's own units: its group is translate(1.6 4.5) scale(0.95).
+  const artUri = painted ? portraitArtUri(portrait, face, `${(5 - 1.6) / 0.95} ${(5 - 4.5) / 0.95} ${54 / 0.95} ${54 / 0.95}`, Math.round(54 * unit * PixelRatio.get())) : null;
+  const film = (
+    <Svg pointerEvents="none" width={size * (tilted ? 70 / 78 : 64 / 72)} height={size} viewBox={tilted ? '-3 -3 70 78' : '0 0 64 72'}>
+      {/* Rotate the paths before rasterization to keep the perforations and type crisp. */}
+      <G transform={tilted ? 'rotate(4 32 36)' : undefined}>
+        <Defs>
+          <ClipPath id={`c${id}`}>
+            <Rect x={5} y={5} width={54} height={height} />
+          </ClipPath>
+        </Defs>
+        <Path d={edge} fill="#462C1B" opacity={0.18} transform="translate(0 0.65)" />
+        <Path d={edge} fill={STOCK} stroke="#B8A783" strokeWidth={0.29} />
+        <G clipPath={`url(#c${id})`}>
+          <Rect x={5} y={5} width={54} height={height} fill={bg} />
+          <Circle cx={32} cy={34} r={22} fill={WHITE} opacity={0.23} />
+          <Path d="M11 12Q11 15 13 15Q11 15 11 18Q11 15 9 15Q11 15 11 12 M53 38Q53 42 56 42Q53 42 53 46Q53 42 50 42Q53 42 53 38 M10 39v2m-1 -1h2" fill={STOCK} stroke={STOCK} strokeWidth={0.3} />
+          <G transform={small ? 'translate(-3.2 3) scale(1.1)' : 'translate(1.6 4.5) scale(0.95)'}>
+            {painted ? null : <Art p={portrait} face={face} />}
+            {charms?.length ? <Necklace charms={charms} build={pick(portrait, 'build')} /> : null}
+          </G>
         </G>
-        {lamplight ? <Rect x={PIC.x} y={PIC.y} width={PIC.w} height={PIC.h} fill={GOLD} opacity={0.08} /> : null}
-        <Rect x={PIC.x} y={PIC.y} width={PIC.w} height={PIC.h} fill={`url(#v${id})`} />
+        <Rect x={5} y={5} width={54} height={height} stroke={POST_INK} strokeWidth={0.55} fill="none" />
+        {!small ? (
+          <G fill={POST_INK}>
+            <SvgText x={5} y={66.6} fontSize={captionSize} fontFamily="serif" fontWeight="bold">{caption}</SvgText>
+            {units * captionSize < 30 && <Path d="M37 65H49" stroke={POST_INK} strokeWidth={0.35} />}
+            <SvgText x={59} y={66.8} fontSize={6} fontWeight="bold" fontFamily="serif" textAnchor="end">{frame}</SvgText>
+          </G>
+        ) : null}
+        {postmark ? (
+          <G transform="rotate(-17 53 10)">
+            <Circle cx={53} cy={10} r={9.6} fill={STOCK} stroke={SEAL} strokeWidth={0.55} />
+            <Circle cx={53} cy={10} r={8.3} stroke={SEAL} strokeWidth={0.32} fill="none" />
+            <Path d="M49 6.7h8M49 13.3h8" stroke={SEAL} strokeWidth={0.25} />
+            <SvgText x={53} y={11.25} fontSize={3.55} fontWeight="bold" fill={SEAL} textAnchor="middle">{postmark}</SvgText>
+          </G>
+        ) : null}
       </G>
     </Svg>
+  );
+  if (!painted) return film;
+  return (
+    <View style={{ width: size * (tilted ? 70 / 78 : 64 / 72), height: size }}>
+      {film}
+      {artUri ? (
+        <Image source={{ uri: artUri }} transition={90} cachePolicy="memory" pointerEvents="none"
+          style={{
+            position: 'absolute', left: (5 - origin) * unit, top: (5 - origin) * unit, width: 54 * unit, height: 54 * unit,
+            // Turned with the film (rotate(4 32 36)).
+            transformOrigin: [27 * unit, 31 * unit, 0], transform: tilted ? [{ rotate: '4deg' }] : [],
+          }} />
+      ) : null}
+    </View>
   );
 });
 
@@ -747,10 +815,10 @@ function Necklace({ charms, build }: { charms: readonly string[]; build: string 
  * with a passing `face` when there is one. The portrait maker's little "you" that hops out of the frame and follows you
  * down the choices.
  */
-export const PortraitSticker = memo(function PortraitSticker({ portrait, size, face = null }: { portrait: Portrait; size: number; face?: PortraitExpression | null }) {
+export const PortraitSticker = memo(function PortraitSticker({ portrait, size, face = null, svgRef }: { portrait: Portrait; size: number; face?: PortraitExpression | null; svgRef?: Ref<Svg> }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   return (
-    <Svg width={size} height={size} viewBox="0 0 64 64">
+    <Svg pointerEvents="none" ref={svgRef} width={size} height={size} viewBox="0 0 64 64">
       <Defs>
         <ClipPath id={`s${id}`}>
           <Circle cx={32} cy={32} r={29} />
@@ -759,7 +827,7 @@ export const PortraitSticker = memo(function PortraitSticker({ portrait, size, f
       <Circle cx={32} cy={32} r={31.5} fill={WHITE} />
       <G clipPath={`url(#s${id})`}>
         <Rect width={64} height={64} fill={PICTURE_BG[portrait.film] ?? PICTURE_BG[2]} />
-        <G transform="translate(2 4)">
+        <G transform="translate(0 4)">
           <Art p={portrait} face={face} />
         </G>
       </G>
@@ -778,7 +846,7 @@ export const CameoPortrait = memo(function CameoPortrait({ portrait, width, heig
   const viewH = PIC.w * (height / width);
   const top = PIC.y + Math.max(0, (PIC.h - viewH) * 0.35);
   return (
-    <Svg width={width} height={height} viewBox={`${PIC.x} ${top} ${PIC.w} ${viewH}`} preserveAspectRatio="xMidYMid slice">
+    <Svg pointerEvents="none" width={width} height={height} viewBox={`${PIC.x} ${top} ${PIC.w} ${viewH}`} preserveAspectRatio="xMidYMid slice">
       <Defs>
         <RadialGradient id={`v${id}`} cx="50%" cy="42%" r="70%">
           <Stop offset="0.55" stopColor={BLACK} stopOpacity={0} />
@@ -795,13 +863,13 @@ export const CameoPortrait = memo(function CameoPortrait({ portrait, width, heig
 });
 
 /** Where each zoom looks, in the picture's own 64 × 64 drawing: a square around the head, eyes, nose and mouth. */
-const ZOOM_BOX: Record<PortraitZoom, string> = {
-  whole: '4 6 56 56',
-  face: '12 9 40 40',
+export const ZOOM_BOX: Record<PortraitZoom, string> = {
+  whole: '2 0 60 60',
+  face: '11 7 42 42',
   chin: '15 22 34 34',
-  ears: '7 22 24 24',
-  head: '7 0 50 50',
-  eyes: '20 18 24 24',
+  ears: '3 21 24 24',
+  head: '4 -3 56 56',
+  eyes: '17 14 30 30',
   mouth: '20 27 24 24',
 };
 
@@ -811,9 +879,9 @@ const ZOOM_BOX: Record<PortraitZoom, string> = {
  */
 export const PortraitPart = memo(function PortraitPart({ portrait, zoom, size }: { portrait: Portrait; zoom: PortraitZoom; size: number }) {
   return (
-    <Svg width={size} height={size} viewBox={ZOOM_BOX[zoom]}>
+    <Svg pointerEvents="none" width={size} height={size} viewBox={ZOOM_BOX[zoom]}>
       <Rect x={-10} y={-10} width={84} height={84} fill={PICTURE_BG[portrait.film] ?? PICTURE_BG[2]} />
       <Art p={portrait} />
     </Svg>
   );
-});
+}, (a, b) => a.size === b.size && a.zoom === b.zoom && encodePortrait(a.portrait) === encodePortrait(b.portrait));

@@ -1,3 +1,4 @@
+import { portraitTarget } from './keepsakeTargets';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useMemo, useRef, type ComponentRef } from 'react';
@@ -13,9 +14,10 @@ import { GOLD, GOLD_DARK, GOLD_LIGHT, WALNUT_DARK } from '../theme/keepsake';
 import { MemoryKeepsake } from './MemoryKeepsake';
 import { holdPager } from './pagerPosition';
 import { PersonSeal } from './PersonSeal';
+import { useFriendNumber } from '../hooks/useSharing';
 import { PressableScale } from './PressableScale';
 import type { IconName } from './Buttons';
-import { BarBadge, BarCard, HAND_TAIL, Panel, useInkCard } from './Screen';
+import { BarBadge, BarCard, DESK_RULE_INSET, HAND_TAIL, Panel, useInkCard } from './Screen';
 
 /** The pieces of Home: the date and a hello at the top, the strip of days (with this month's charms), and the tiles. */
 
@@ -26,6 +28,7 @@ import { BarBadge, BarCard, HAND_TAIL, Panel, useInkCard } from './Screen';
 export function HomeGreeting({ today, name, portrait, charms }: { today: string; name: string; portrait: string | null; charms?: readonly string[] }) {
   const { colors, typography, spacing } = useTheme();
   const hello = `${greetingFor(new Date().getHours())}${name ? `, ${name}` : ''}`;
+  const friendNumber = useFriendNumber();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
       <View style={{ flex: 1, gap: 2 }}>
@@ -33,10 +36,12 @@ export function HomeGreeting({ today, name, portrait, charms }: { today: string;
           {formatDayMonth(today)}
           {HAND_TAIL}
         </Text>
-        <Text numberOfLines={1} style={[typography.caption, { color: colors.onDeskMuted }]}>{hello}</Text>
+        <Text numberOfLines={2} style={[typography.caption, { color: colors.onDeskMuted }]}>{hello}</Text>
       </View>
-      <PressableScale onPress={() => router.navigate('/you')} accessibilityRole="button" accessibilityLabel="You">
-        <PersonSeal name={name || 'you'} portrait={portrait} size={72} charms={charms} />
+      <PressableScale onPress={() => router.push('/portrait')} accessibilityRole="button" accessibilityLabel="Your portrait">
+        <View ref={portraitTarget} collapsable={false} style={{ padding: 2, borderRadius: 6, borderWidth: 1, borderColor: charms?.length ? colors.gilt : 'transparent' }}>
+          <PersonSeal name={name || 'you'} portrait={portrait} size={72} charms={charms} frame={friendNumber} />
+        </View>
       </PressableScale>
     </View>
   );
@@ -91,7 +96,7 @@ export function HomeDays({ entries, today }: { entries: readonly Entry[]; today:
         </View>
         {/* This month's keepsake, standing free on the leather; it opens Keepsakes. */}
         <PressableScale onPress={() => router.navigate('/keepsakes')} accessibilityRole="button" hitSlop={8}
-          accessibilityLabel={`${monthName(month)}'s ${keepsake.title}, ${keepsake.progress} of ${keepsake.goal}. See your keepsakes`}
+          accessibilityLabel={`${monthName(month)}'s ${keepsake.title}, ${keepsake.progress} of ${keepsake.goal}. See your charms`}
           style={{ alignItems: 'center', gap: 2 }}>
           <MemoryKeepsake item={keepsake} size={KEEPSAKE_SIZE} />
           <Text style={[typography.stamp, { color: card.gilt, fontSize: 10, lineHeight: 13, fontVariant: ['lining-nums'] }]}>{`${keepsake.progress} OF ${keepsake.goal}`}</Text>
@@ -99,7 +104,11 @@ export function HomeDays({ entries, today }: { entries: readonly Entry[]; today:
       </View>
       <ScrollView
         ref={strip}
+        // A new length (pages from an earlier start restored or removed) builds the strip afresh: Android keeps the old
+        // scroll position when the content shrinks, which left the strip scrolled past its end, blank.
+        key={days.length}
         horizontal
+        style={{ marginHorizontal: DESK_RULE_INSET + 1, overflow: 'hidden' }}
         showsHorizontalScrollIndicator={false}
         onContentSizeChange={() => strip.current?.scrollToEnd({ animated: false })}
         // A sideways drag here moves the days, not the page: hold the page slider while a finger is down.
@@ -107,7 +116,7 @@ export function HomeDays({ entries, today }: { entries: readonly Entry[]; today:
         onTouchEnd={() => holdPager(false)}
         onTouchCancel={() => holdPager(false)}
         onMomentumScrollEnd={() => holdPager(false)}
-        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingTop: 2, paddingBottom: 4 }}
+        contentContainerStyle={{ paddingHorizontal: spacing.lg - DESK_RULE_INSET - 1, paddingTop: 2, paddingBottom: 4 }}
       >
         {days.map((day, i) => {
           const entry = byDate.get(day.date);

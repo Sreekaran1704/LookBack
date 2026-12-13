@@ -2,8 +2,8 @@
   "expo": {
     "name": "LookBack",
     "slug": "yearbook",
-    "version": "1.5.0",
-    "orientation": "portrait",
+    "version": "1.7.0",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -18,7 +18,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#0B0B0C",
+        "backgroundColor": "#1E2A44",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -26,7 +26,7 @@
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
       "package": "com.yearbook.app",
-      "versionCode": 9,
+      "versionCode": 15,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW"
       ],
@@ -38,6 +38,7 @@
     "plugins": [
       "expo-router",
       "expo-sqlite",
+      "expo-background-task",
       "expo-font",
       "@react-native-community/datetimepicker",
       "expo-image",
@@ -80,6 +81,15 @@
       [
         "expo-alternate-app-icons",
         [
+          {
+            "name": "ClearDefault",
+            "ios": "./assets/icons/ClearDefault.png",
+            "android": {
+              "foregroundImage": "./assets/icons/ClearDefault-foreground.png",
+              "backgroundColor": "#0B0B0C",
+              "monochromeImage": "./assets/android-icon-monochrome.png"
+            }
+          },
           {
             "name": "Waiting",
             "ios": "./assets/icons/Waiting.png",
@@ -296,13 +306,14 @@
             "./node_modules/@expo-google-fonts/caveat/700Bold/Caveat_700Bold.ttf",
             "./node_modules/@expo-google-fonts/caveat/600SemiBold/Caveat_600SemiBold.ttf",
             "./node_modules/@expo-google-fonts/cormorant-garamond/600SemiBold/CormorantGaramond_600SemiBold.ttf",
+            "./node_modules/@expo-google-fonts/cormorant-garamond/600SemiBold_Italic/CormorantGaramond_600SemiBold_Italic.ttf",
             "./node_modules/@expo-google-fonts/im-fell-english/400Regular_Italic/IMFellEnglish_400Regular_Italic.ttf"
           ],
           "widgets": [
             {
               "name": "Today",
               "label": "LookBack · today",
-              "description": "Today, as it is: a polaroid for a photo, your words on a diary page, your cassette for a recording, a blank tape that cracks when days go unwritten.",
+              "description": "Your diary at a glance. See today’s photo, words or recording, or open a blank page to write.",
               "minWidth": "250dp",
               "minHeight": "150dp",
               "targetCellWidth": 4,
@@ -314,7 +325,7 @@
             {
               "name": "Person",
               "label": "LookBack · from your person",
-              "description": "The newest page your person gave you, on blush paper with a wax seal: their photo, their words or their voice.",
+              "description": "Keep the latest page from your person close, whether they sent a photo, a note or a recording.",
               "minWidth": "250dp",
               "minHeight": "150dp",
               "targetCellWidth": 4,
@@ -328,6 +339,7 @@
       ],
       "./plugins/withHighRefreshRate",
       "./plugins/withOptionalHardware",
+      "./plugins/withResizableActivities",
       "./plugins/withReleaseSigning",
       [
         "expo-audio",

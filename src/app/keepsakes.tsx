@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Pressable, SectionList, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DiaryDock } from '../components/DiaryDock';
 import { SectionLabel } from '../components/ListParts';
 import { MemoryKeepsake } from '../components/MemoryKeepsake';
@@ -9,7 +10,7 @@ import { PressableScale } from '../components/PressableScale';
 import { BarCard, HAND_TAIL, PageFooter, PageHeader, usePageContentStyle, useInkCard } from '../components/Screen';
 import { PaperBackground } from '../components/scrapbook/PaperBackground';
 import { Raster } from '../components/scrapbook/Raster';
-import { EASE_IN, EASE_OUT } from '../components/transitions';
+import { EASE_OUT, EASE_IN_OUT } from '../components/transitions';
 import { useAllEntries, useToday } from '../hooks/useData';
 import { tapHaptic } from '../lib/haptics';
 import { keepsakeKind, keepsakeLine, monthlyKeepsakes, type MonthlyKeepsake } from '../lib/memoryKeepsakes';
@@ -28,6 +29,7 @@ const keyOf = (item: MonthlyKeepsake) => `${item.year}-${item.month}`;
 /** The padding round each drawing in its card (it measures with it). */
 const SPOT_PAD = 6;
 const NEXT_NAME = { diary: 'a gilt diary', cupboard: 'a mantel clock', portrait: 'a portrait frame' } as const;
+type KeepsakeRow = { key: string; items: MonthlyKeepsake[] };
 
 /**
  * Your keepsakes: this month's, being built a part for every day you write, big at the top; then every month
@@ -39,20 +41,32 @@ export default function KeepsakesScreen() {
   const bar = useInkCard();
   const today = useToday();
   const { width } = useWindowDimensions();
+  const { top } = useSafeAreaInsets();
   const { data: entries } = useAllEntries();
   const all = useMemo(() => monthlyKeepsakes(entries?.map((entry) => entry.localDate) ?? [], today), [entries, today]);
   const current = all[0];
   const years = useMemo(() => {
     const groups = new Map<number, MonthlyKeepsake[]>();
-    for (const item of all.slice(1)) groups.set(item.year, [...(groups.get(item.year) ?? []), item]);
-    return [...groups.entries()];
+    for (const item of all.slice(1)) {
+      const group = groups.get(item.year) ?? [];
+      group.push(item);
+      groups.set(item.year, group);
+    }
+    return Array.from(groups, ([year, items]) => {
+      const data: KeepsakeRow[] = [];
+      for (let index = 0; index < items.length; index += 2) {
+        const first = items[index];
+        if (first) data.push({ key: keyOf(first), items: items.slice(index, index + 2) });
+      }
+      return { key: String(year), year, data };
+    });
   }, [all]);
   const finished = all.filter((item) => item.earned).length;
-  const content = usePageContentStyle({ thumbBar: true });
+  const content = usePageContentStyle({ thumbBar: true, gap: false });
   const cell = Math.floor((width - (spacing.gutter + spacing.xs) * 2 - spacing.md) / 2);
   const heroSize = Math.min(210, width * 0.52);
   const [picked, setPicked] = useState<Picked | null>(null);
-  const spots = useRef(new Map<string, ComponentRef<typeof View> | null>());
+  const spots = useRef(new Map<string, ComponentRef<typeof View>>());
   /** The lifted keepsake's put-down, so Back in the bar sets it down the same way a tap does. */
   const putDownRef = useRef<() => void>(() => setPicked(null));
 
@@ -60,37 +74,52 @@ export default function KeepsakesScreen() {
     const at = spots.current.get(keyOf(item));
     if (!at) return;
     tapHaptic();
-    at.measureInWindow((x: number, y: number, w: number) => setPicked({ item, x, y, w }));
+    at.measureInWindow((x: number, y: number, w: number) => {
+      if (w > 0) setPicked({ item, x, y, w });
+    });
   };
   const spot = (item: MonthlyKeepsake, size: number) => (
     // Left empty while it's up, so it looks lifted out of its place.
-    <View ref={(v) => { spots.current.set(keyOf(item), v); }} collapsable={false} style={{ opacity: picked && keyOf(picked.item) === keyOf(item) ? 0 : 1 }}>
+    <View ref={(v) => { if (v) spots.current.set(keyOf(item), v); else spots.current.delete(keyOf(item)); }}
+      collapsable={false} style={{ opacity: picked && keyOf(picked.item) === keyOf(item) ? 0 : 1 }}>
       <Raster><View style={{ padding: SPOT_PAD }}><MemoryKeepsake item={item} size={size} /></View></Raster>
     </View>
   );
   const next = current ? keepsakeKind((current.month % 12) + 1) : null;
+  const header = (
+    <View style={{ gap: spacing.xxl }}>
+      <PageHeader accent={colors.gilt} title="Charms" count={finished || undefined} />
+      {current ? (
+        <PressableScale onPress={() => pickUp(current)} accessibilityRole="button" accessibilityLabel={`${monthName(current.month)}'s ${current.title}: ${keepsakeLine(current)}. Pick it up`}>
+          <BarCard style={{ alignItems: 'center', paddingVertical: spacing.lg, paddingHorizontal: spacing.lg, gap: spacing.sm }}>
+            <Text style={[typography.stamp, { color: bar.muted, alignSelf: 'stretch', textAlign: 'center' }]}>{`${monthName(current.month).toUpperCase()} · IN THE MAKING`}</Text>
+            {spot(current, heroSize)}
+            <Text style={[typography.heading, { color: bar.ink, alignSelf: 'stretch', textAlign: 'center' }]}>{`${current.title}${HAND_TAIL}`}</Text>
+            <Text style={[typography.caption, { color: bar.muted, alignSelf: 'stretch', textAlign: 'center' }]}>{`${keepsakeLine(current)} `}</Text>
+            {next ? <Text style={[typography.small, { color: bar.muted, alignSelf: 'stretch', textAlign: 'center', opacity: 0.8 }]}>{`Next month: ${NEXT_NAME[next]} `}</Text> : null}
+          </BarCard>
+        </PressableScale>
+      ) : null}
+    </View>
+  );
 
   return (
     <View style={{ flex: 1 }}>
-      <PaperBackground variant="dots" desk />
-      <Animated.ScrollView contentContainerStyle={content}>
-        <PageHeader accent={colors.gilt} title="Keepsakes" count={finished || undefined} subtitle="One a month, a part for every day you write" />
-        {current ? (
-          <PressableScale onPress={() => pickUp(current)} accessibilityRole="button" accessibilityLabel={`${monthName(current.month)}'s ${current.title}: ${keepsakeLine(current)}. Pick it up`}>
-            <BarCard style={{ alignItems: 'center', paddingVertical: spacing.lg, paddingHorizontal: spacing.lg, gap: spacing.sm }}>
-              <Text style={[typography.stamp, { color: bar.muted, alignSelf: 'stretch', textAlign: 'center' }]}>{`${monthName(current.month).toUpperCase()} · IN THE MAKING`}</Text>
-              {spot(current, heroSize)}
-              <Text style={[typography.heading, { color: bar.ink, alignSelf: 'stretch', textAlign: 'center' }]}>{`${current.title}${HAND_TAIL}`}</Text>
-              <Text style={[typography.caption, { color: bar.muted, alignSelf: 'stretch', textAlign: 'center' }]}>{`${keepsakeLine(current)} `}</Text>
-              {next ? <Text style={[typography.small, { color: bar.muted, alignSelf: 'stretch', textAlign: 'center', opacity: 0.8 }]}>{`Next month: ${NEXT_NAME[next]} `}</Text> : null}
-            </BarCard>
-          </PressableScale>
-        ) : null}
-        {years.map(([year, items]) => (
-          <View key={year}>
-            <SectionLabel title={String(year)} />
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }}>
-              {items.map((item) => (
+      <PaperBackground variant="dots" desk waitForTexture />
+      <View style={{ flex: 1, paddingTop: top }} accessibilityElementsHidden={!!picked} importantForAccessibility={picked ? 'no-hide-descendants' : 'auto'}>
+        <SectionList
+          sections={years}
+          contentContainerStyle={[content, { paddingTop: spacing.lg }]}
+          initialNumToRender={3}
+          windowSize={5}
+          removeClippedSubviews={false}
+          stickySectionHeadersEnabled={false}
+          scrollEnabled={!picked}
+          ListHeaderComponent={header}
+          renderSectionHeader={({ section }) => <View style={{ marginTop: spacing.xxl }}><SectionLabel title={String(section.year)} /></View>}
+          renderItem={({ item: row, index }) => (
+            <View style={{ flexDirection: 'row', gap: spacing.md, marginTop: index === 0 ? 0 : spacing.md }}>
+              {row.items.map((item) => (
                 <PressableScale key={keyOf(item)} style={{ width: cell }} onPress={() => pickUp(item)} accessibilityRole="button"
                   accessibilityLabel={`${monthName(item.month)} ${item.year}, ${item.title}: ${keepsakeLine(item)}. Pick it up`}>
                   <BarCard style={{ alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.md, paddingHorizontal: spacing.sm }}>
@@ -103,11 +132,11 @@ export default function KeepsakesScreen() {
                 </PressableScale>
               ))}
             </View>
-          </View>
-        ))}
-        <PageFooter label="the keepsakes · one for every month" />
-      </Animated.ScrollView>
-      <DiaryDock actions={[{ key: 'back', label: 'Back', icon: 'chevron-back', onPress: () => (picked ? putDownRef.current() : router.back()) }]} />
+          )}
+          ListFooterComponent={<View style={{ marginTop: spacing.xxl }}><PageFooter label="the charms" /></View>}
+        />
+        <DiaryDock actions={[{ key: 'back', label: 'Back', icon: 'chevron-back', onPress: () => (picked ? putDownRef.current() : router.back()) }]} />
+      </View>
       {picked ? <LiftedKeepsake key={keyOf(picked.item)} picked={picked} onDown={() => setPicked(null)} downRef={putDownRef} /> : null}
     </View>
   );
@@ -154,7 +183,7 @@ function LiftedKeepsake({ picked, onDown, downRef }: { picked: Picked; onDown: (
     if (leaving.current) return;
     leaving.current = true;
     rock.set(withTiming(0, { duration: 120 }));
-    t.set(withTiming(0, { duration: reduceMotion ? 150 : lift.downMs, easing: EASE_IN }, (done) => {
+    t.set(withTiming(0, { duration: reduceMotion ? 150 : lift.downMs, easing: EASE_IN_OUT }, (done) => {
       if (done) runOnJS(onDown)();
     }));
   };
@@ -188,7 +217,7 @@ function LiftedKeepsake({ picked, onDown, downRef }: { picked: Picked; onDown: (
   const { item } = picked;
 
   return (
-    <View style={StyleSheet.absoluteFill}>
+    <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, scrim]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={putDown} accessibilityRole="button" accessibilityLabel="Put it down" />
       </Animated.View>

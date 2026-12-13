@@ -1,13 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Children, Fragment, useEffect, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { Easing, interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { tapHaptic } from '../lib/haptics';
 import { useTheme, withAlpha } from '../theme';
 import type { IconName } from './Buttons';
 import { PressableScale } from './PressableScale';
 import { Raster } from './scrapbook/Raster';
 import { Texture } from './scrapbook/Texture';
+import { EASE_OUT } from './transitions';
 
 /**
  * The calm pieces Home and You are built from, so both read as one designed page instead of a pile of different
@@ -81,8 +82,9 @@ const ICON_BADGE = 34;
  * One row: an icon on an ink disc, the label (with an optional line under it), and on the right a value and a chevron
  * when it opens something, or any control (`right`, e.g. a `Toggle`).
  */
-export function ListRow({ icon, label, sub, value, onPress, right }: {
+export function ListRow({ icon, label, sub, value, onPress, right, toggle }: {
   icon: IconName; label: string; sub?: string; value?: string; onPress?: () => void; right?: ReactNode;
+  toggle?: { checked: boolean; busy: boolean; disabled: boolean; onChange: (next: boolean) => void };
 }) {
   const { colors, typography, spacing, sizes } = useTheme();
   const body = (
@@ -95,9 +97,18 @@ export function ListRow({ icon, label, sub, value, onPress, right }: {
         {sub ? <Text style={[typography.small, { color: colors.inkMuted }]}>{sub}</Text> : null}
       </View>
       {value ? <Text numberOfLines={1} style={[typography.small, { color: colors.inkMuted, maxWidth: '45%', textAlign: 'right' }]}>{value}</Text> : null}
-      {right ?? (onPress ? <Ionicons name="chevron-forward" size={sizes.iconSmall} color={colors.inkMuted} /> : null)}
+      {toggle ? <ToggleMark value={toggle.checked} /> : right ?? (onPress ? <Ionicons name="chevron-forward" size={sizes.iconSmall} color={colors.inkMuted} /> : null)}
     </View>
   );
+  if (toggle) {
+    return (
+      <Pressable accessibilityRole="switch" accessibilityLabel={label}
+        accessibilityState={{ checked: toggle.checked, busy: toggle.busy, disabled: toggle.disabled }}
+        disabled={toggle.disabled} onPress={() => { tapHaptic(); toggle.onChange(!toggle.checked); }}>
+        {body}
+      </Pressable>
+    );
+  }
   if (!onPress) return body;
   return (
     <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={value ? `${label}, ${value}` : label}>
@@ -108,22 +119,28 @@ export function ListRow({ icon, label, sub, value, onPress, right }: {
 
 /** An on/off switch: an ink track when on, a pale one when off, the knob sliding across. */
 export function Toggle({ value, onChange, label }: { value: boolean; onChange: (next: boolean) => void; label: string }) {
+  return (
+    <Pressable accessibilityRole="switch" accessibilityState={{ checked: value }} accessibilityLabel={label} hitSlop={8}
+      onPress={() => { tapHaptic(); onChange(!value); }}>
+      <ToggleMark value={value} />
+    </Pressable>
+  );
+}
+
+function ToggleMark({ value }: { value: boolean }) {
   const { colors } = useTheme();
   const reduce = useReducedMotion();
   const on = useSharedValue(value ? 1 : 0);
   useEffect(() => {
-    on.set(reduce ? (value ? 1 : 0) : withTiming(value ? 1 : 0, { duration: 220, easing: Easing.bezier(0.16, 1, 0.3, 1) }));
+    on.set(reduce ? (value ? 1 : 0) : withTiming(value ? 1 : 0, { duration: 220, easing: EASE_OUT }));
   }, [value, reduce, on]);
   const off = withAlpha(colors.ink, 0.18);
   const track = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(on.get(), [0, 1], [off, colors.ink]) }));
   const knob = useAnimatedStyle(() => ({ transform: [{ translateX: on.get() * (TRACK_W - KNOB - 6) }] }));
   return (
-    <Pressable accessibilityRole="switch" accessibilityState={{ checked: value }} accessibilityLabel={label} hitSlop={8}
-      onPress={() => { tapHaptic(); onChange(!value); }}>
-      <Animated.View style={[{ width: TRACK_W, height: KNOB + 6, borderRadius: KNOB, padding: 3 }, track]}>
-        <Animated.View style={[{ width: KNOB, height: KNOB, borderRadius: KNOB / 2, backgroundColor: colors.paperWhite, boxShadow: `0px 1px 2px ${withAlpha(colors.ink, 0.35)}` }, knob]} />
-      </Animated.View>
-    </Pressable>
+    <Animated.View style={[{ width: TRACK_W, height: KNOB + 6, borderRadius: KNOB, padding: 3 }, track]}>
+      <Animated.View style={[{ width: KNOB, height: KNOB, borderRadius: KNOB / 2, backgroundColor: colors.paperWhite, boxShadow: `0px 1px 2px ${withAlpha(colors.ink, 0.35)}` }, knob]} />
+    </Animated.View>
   );
 }
 

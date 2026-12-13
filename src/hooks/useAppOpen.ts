@@ -1,10 +1,11 @@
-import { router, usePreventRemove } from 'expo-router';
+import { router, useIsFocused, usePreventRemove } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { usePanGesture } from 'react-native-gesture-handler';
 import { EASE_IN, EASE_OUT } from '../components/transitions';
+import { SWIPE_REVEAL, uncoverBelow } from '../components/Covered';
 
 /** Like a messaging app: the page slides in from the right over the one behind, which dims; back slides it away. */
 const OPEN_MS = 300;
@@ -28,17 +29,22 @@ export function useAppOpen(_origin: { x?: string | string[]; y?: string | string
   const departing = useRef(false);
   const swipedOff = useRef(false);
   const [ready, setReady] = useState(false);
+  // A page can be built ahead of the tap (`router.prefetch`, the Chat tab does it for the top friend): it waits, built
+  // and still, until it is really opened, then slides in at once.
+  const focused = useIsFocused();
+  const [shown, setShown] = useState(focused);
+  if (focused && !shown) setShown(true);
   const [released, setReleased] = useState(false);
   const [laidOut, setLaidOut] = useState(false);
   const onLayout = () => setLaidOut(true);
   // Waits for the page's content (so it slides in whole), but never longer than WAIT_MS.
   const [waited, setWaited] = useState(false);
   useEffect(() => {
-    if (contentReady) return;
+    if (contentReady || !shown) return;
     const timer = setTimeout(() => setWaited(true), WAIT_MS);
     return () => clearTimeout(timer);
-  }, [contentReady]);
-  const go = laidOut && (contentReady || waited);
+  }, [contentReady, shown]);
+  const go = shown && laidOut && (contentReady || waited);
 
   useEffect(() => {
     if (!go || departing.current) return;
@@ -51,11 +57,12 @@ export function useAppOpen(_origin: { x?: string | string[]; y?: string | string
     return () => cancelAnimationFrame(frame);
   }, [go, progress, reduced]);
 
-  usePreventRemove(!released, ({ repeat }) => {
+  usePreventRemove(shown && !released, ({ repeat }) => {
     if (departing.current) return;
     // No re-render on the way out (it rebuilt the whole page into a texture, a 60 ms first frame): fading and
     // shrinking the page is a property change Android draws without one.
     departing.current = true;
+    uncoverBelow();
     const finish = () => { setReleased(true); repeat(); };
     // After a swipe it carries on from where the finger let go, as fast as it was going (no fresh ease-in).
     const swiped = swipedOff.current;
@@ -76,12 +83,13 @@ export function useAppOpen(_origin: { x?: string | string[]; y?: string | string
     activeOffsetX: 16,
     failOffsetX: -12,
     failOffsetY: [-16, 16],
+    onActivate: () => { SWIPE_REVEAL.set(1); },
     onUpdate: (e) => {
       progress.set(1 - Math.max(0, e.translationX) / width);
     },
     onDeactivate: (e) => {
       if (e.translationX > width * SWIPE_SHARE || e.velocityX > SWIPE_VELOCITY) scheduleOnRN(goBack);
-      else progress.set(withTiming(1, { duration: 220, easing: EASE_OUT }));
+      else progress.set(withTiming(1, { duration: 220, easing: EASE_OUT }, () => SWIPE_REVEAL.set(0)));
     },
   });
 
@@ -98,6 +106,8 @@ export function useAppOpen(_origin: { x?: string | string[]; y?: string | string
     /** A dark sheet behind the page (put it before the page): the page behind dims as this one slides over it. */
     scrimStyle,
     ready,
+    /** True once the page has really been opened (not just built ahead). */
+    shown,
     close: () => router.back(),
     layer: !ready,
     /** Wrap the page in a GestureDetector with this, for swipe-to-go-back. */

@@ -1,10 +1,14 @@
+import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
-import { AndroidImportance } from 'expo-notifications';
+import { AndroidImportance, AndroidNotificationVisibility, IosAuthorizationStatus } from 'expo-notifications';
 import { Platform } from 'react-native';
-import { capsulesRepository, entriesRepository, resolvePhotoUri, settingsRepository } from '../data';
+import { capsulesRepository, entriesRepository, resolvePhotoUri, settingsRepository, type Profile } from '../data';
 import { onThisDay, toLocalDate } from '../lib/dates';
 import { yearPalette } from '../theme/yearColors';
 import { describeMemories, planReminders } from './planner';
+import { writingPortrait, writingPortraitFile } from './writingArtwork';
+import { planWritingReminders, WRITING_KIND, writingReminderPreview, type WritingExpression } from './writingPlanner';
+import { overOurApp } from '../device/away';
 
 /**
  * Android channels can't change their sound once created, so the chime gets a new channel id; the
@@ -17,6 +21,9 @@ const CHIME = 'chime.wav';
 /** A gentle double tap rather than a buzz. */
 const VIBRATION = [0, 40, 90, 40];
 const MEMORY_KIND = 'memory';
+const WRITING_CHANNEL = 'writing-reminders';
+const WRITING_PREVIEW_ID = 'writing-reminder-preview';
+let writingChannelReady = false;
 const TEST_DELAY_SECONDS = 3;
 
 let configured = false;
@@ -53,6 +60,16 @@ export async function configureNotifications(): Promise<void> {
         enableVibrate: true,
         lightColor: yearPalette(2025).primary,
       });
+      await Notifications.setNotificationChannelAsync(WRITING_CHANNEL, {
+        name: 'Writing reminders',
+        description: 'A nudge when today’s diary page is still blank.',
+        importance: AndroidImportance.DEFAULT,
+        lockscreenVisibility: AndroidNotificationVisibility.PRIVATE,
+        sound: CHIME,
+        vibrationPattern: VIBRATION,
+        enableVibrate: true,
+      });
+      writingChannelReady = true;
       // Alerts that someone has a page for you (sent by Firebase while LookBack is closed, like Blip's).
       await Notifications.setNotificationChannelAsync(PAGES_CHANNEL_ID, {
         name: 'Pages from your people',
@@ -75,15 +92,29 @@ function channelId(): string | undefined {
   return Platform.OS === 'android' && channelReady ? CHANNEL_ID : undefined;
 }
 
-export async function hasPermission(): Promise<boolean> {
-  const current = await Notifications.getPermissionsAsync();
-  return current.granted;
+function notificationsAllowed(status: Notifications.NotificationPermissionsStatus): boolean {
+  return status.granted || status.ios?.status === IosAuthorizationStatus.PROVISIONAL;
 }
 
-export async function requestPermission(): Promise<boolean> {
-  if (await hasPermission()) return true;
-  const result = await Notifications.requestPermissionsAsync();
-  return result.granted;
+export async function hasPermission(): Promise<boolean> {
+  return notificationsAllowed(await Notifications.getPermissionsAsync());
+}
+
+let permissionRequest: Promise<boolean> | undefined;
+
+export function isRequestingNotificationPermission() {
+  return permissionRequest !== undefined;
+}
+
+export function requestPermission(): Promise<boolean> {
+  permissionRequest ??= (async () => {
+    const current = await Notifications.getPermissionsAsync();
+    if (notificationsAllowed(current)) return true;
+    if (!current.canAskAgain) return false;
+    const result = await overOurApp(() => Notifications.requestPermissionsAsync());
+    return notificationsAllowed(result);
+  })().finally(() => { permissionRequest = undefined; });
+  return permissionRequest;
 }
 
 async function cancelMemoryNotifications(): Promise<void> {
@@ -174,6 +205,111 @@ export async function sendTestNotification(): Promise<boolean> {
       seconds: TEST_DELAY_SECONDS,
       channelId: channelId(),
     },
+  });
+  return true;
+}
+
+type WritingCopy = { title: string; body: string; expression: WritingExpression };
+
+async function scheduleWriting(
+  identifier: string,
+  copy: WritingCopy,
+  portrait: File | null,
+  trigger: Notifications.SchedulableNotificationTriggerInput,
+  signature?: string,
+) {
+  const content: Notifications.NotificationContentInput = {
+    title: copy.title,
+    body: copy.body,
+    data: {
+      kind: WRITING_KIND,
+      ...(signature ? { signature } : null),
+      ...(portrait && Platform.OS === 'android' ? { portrait: portrait.name } : null),
+    },
+    sound: CHIME,
+    vibrate: VIBRATION,
+  };
+
+  // iOS may move an attachment when it takes ownership. Give each request its own copy.
+  let attachment: File | undefined;
+  try {
+    if (portrait && Platform.OS === 'ios') {
+      attachment = new File(Paths.cache, `${identifier}-portrait.png`);
+      try {
+        if (attachment.exists) attachment.delete();
+        await portrait.copy(attachment);
+        content.attachments = [{ identifier: 'portrait', url: attachment.uri, type: null, typeHint: 'public.png' }];
+      } catch (error) {
+        console.warn('[writing reminders] portrait attachment unavailable', error);
+      }
+    }
+    await Notifications.scheduleNotificationAsync({ identifier, content, trigger });
+  } finally {
+    if (attachment?.exists) attachment.delete();
+  }
+}
+
+function artworkFor(profile: Profile, expression: WritingExpression) {
+  const file = writingPortraitFile(writingPortrait(profile), expression);
+  return file.exists ? file : null;
+}
+
+let writingQueue = Promise.resolve();
+
+export function refreshWritingReminders(): Promise<void> {
+  if (Platform.OS === 'web') return Promise.resolve();
+  writingQueue = writingQueue.catch(() => undefined).then(async () => {
+    const [settings, scheduled] = await Promise.all([
+      settingsRepository.getWritingReminder(),
+      Notifications.getAllScheduledNotificationsAsync(),
+    ]);
+    const previous = new Map(scheduled
+      .filter((item) => item.content.data?.kind === WRITING_KIND && item.identifier !== WRITING_PREVIEW_ID)
+      .map((item) => [item.identifier, item]));
+    const enabled = settings.enabled && await hasPermission();
+    if (!enabled) {
+      await Promise.all([...previous.keys()].map((id) => Notifications.cancelScheduledNotificationAsync(id)));
+      return;
+    }
+
+    const [entries, profile] = await Promise.all([entriesRepository.getAll(), settingsRepository.getProfile()]);
+    const now = new Date();
+    const plan = planWritingReminders(entries.map((entry) => entry.localDate), {
+      today: toLocalDate(now),
+      now,
+      hour: settings.hour,
+      minute: settings.minute,
+      name: profile.name,
+    });
+    const plannedIds = new Set(plan.map((item) => item.identifier));
+    // Remove saved days even if an unrelated future notification fails to register.
+    await Promise.all([...previous.keys()].filter((id) => !plannedIds.has(id))
+      .map((id) => Notifications.cancelScheduledNotificationAsync(id)));
+    const portraits = new Map<WritingExpression, File | null>();
+    for (const item of plan) {
+      if (!portraits.has(item.expression)) portraits.set(item.expression, artworkFor(profile, item.expression));
+      const portrait = portraits.get(item.expression) ?? null;
+      const signature = JSON.stringify([item.fireAt.getTime(), item.title, item.body, portrait?.name]);
+      if (previous.get(item.identifier)?.content.data?.signature === signature) continue;
+      if (item.fireAt.getTime() <= Date.now()) continue;
+      await scheduleWriting(item.identifier, item, portrait, {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: item.fireAt,
+        channelId: writingChannelReady ? WRITING_CHANNEL : undefined,
+      }, signature);
+    }
+  });
+  return writingQueue;
+}
+
+export async function previewWritingReminder(): Promise<boolean> {
+  if (!(await requestPermission())) return false;
+  const profile = await settingsRepository.getProfile();
+  const copy = writingReminderPreview(profile.name);
+  await scheduleWriting(WRITING_PREVIEW_ID, copy, artworkFor(profile, copy.expression), {
+    type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+    seconds: TEST_DELAY_SECONDS,
+    channelId: writingChannelReady ? WRITING_CHANNEL : undefined,
   });
   return true;
 }

@@ -1,3 +1,6 @@
+// Home's letters as in the Play Store release: the envelope opens in place (flap, then the page slides up out of it on a
+// quick spring) and a tap on the page opens the memory. A multi-step reader that carried the letter onto its own page
+// was tried and removed (2026-12-12): it felt slow next to this.
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
@@ -45,6 +48,11 @@ const DRAG_TURN = 16;
 const ENVELOPE_RATIO = 0.64;
 /** How far the letter rises out of the envelope, as a share of the envelope height. */
 const RISE_RATIO = 0.62;
+/**
+ * The room the letter rises into overlaps the page above it (the section heading), so Home doesn't keep a big empty gap
+ * over a sealed envelope; only this much shows between the heading and the envelope.
+ */
+const PERCH_SHOWN = 0.12;
 const FLAP_RATIO = 0.56;
 const LETTER_RATIO = 0.84;
 const LETTER_INSET = 14;
@@ -184,13 +192,8 @@ function LetterDeck({ entries, today, paired, onOpen, width }: Props & { width: 
 
   return (
     <View style={{ alignItems: 'center', gap: spacing.md }}>
-      <View style={{ width, height: rise + height + DECK_STEP_Y * (DECK_VISIBLE - 1) }}>
-        {/* A line announcing the post, in the space the open letter rises into. */}
-        <View pointerEvents="none" style={[styles.perch, { position: 'absolute', left: 0, right: 0, top: 0, height: rise }]}>
-          <Text style={[typography.caption, { color: colors.onDeskMuted, flex: 1, textAlign: 'center', paddingBottom: spacing.lg }]}>
-            {`${entries.length} letters came back from your past self. Swipe to shuffle, tap one to open it.`}
-          </Text>
-        </View>
+      <View style={{ width, height: rise + height + DECK_STEP_Y * (DECK_VISIBLE - 1), marginTop: -rise * (1 - PERCH_SHOWN) }}>
+        {/* The space above is where the open letter rises; the count is in the section's corner ("4 letters"). */}
         <GestureDetector gesture={pan}>
           {/* While a finger is on the deck the pages hold still: the swipe moves the letter, not the whole page. */}
           <View style={StyleSheet.absoluteFill} onTouchStart={() => holdPager(true)} onTouchEnd={() => holdPager(false)} onTouchCancel={() => holdPager(false)}>
@@ -213,40 +216,22 @@ function LetterDeck({ entries, today, paired, onOpen, width }: Props & { width: 
         </Text>
       ) : null}
       {frontEntry ? <SharedDayNote letters={paired?.get(frontEntry.localDate)} /> : null}
-      {/* One gilt chip per year (the top letter's is lit); tap one to bring its letter up. */}
-      <View style={[styles.stamps, { gap: spacing.sm }]}>
-        {entries.map((entry, index) => {
-          const year = parseLocalDate(entry.localDate).year;
-          const on = index === front;
-          return (
-            <Pressable
-              key={entry.id}
-              onPress={() => bringToFront(index)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              accessibilityLabel={`Letter from ${year}`}
-              hitSlop={sizes.hitSlop}
-              style={{
-                height: 34,
-                paddingHorizontal: spacing.sm + 2,
-                borderRadius: 8,
-                flexDirection: 'row',
-                gap: 6,
-                alignItems: 'center',
-                justifyContent: 'center',
-                // Like the bar's highlight: a soft gilt wash with a gilt edge on the chosen year, a fine gilt ring on the rest.
-                backgroundColor: on ? withAlpha(colors.gilt, 0.18) : 'transparent',
-                borderWidth: on ? 1.2 : StyleSheet.hairlineWidth * 2,
-                borderColor: withAlpha(colors.gilt, on ? 0.9 : 0.45),
-              }}
-            >
-              {/* A dot of the year's wax. */}
-              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.year(year).primary, borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(FOIL_LIGHT, 0.8) }} />
-              <Text style={[typography.label, { color: on ? colors.giltBright : colors.onDeskMuted, paddingRight: 0, fontSize: 16, lineHeight: 20, fontVariant: ['lining-nums', 'tabular-nums'] }]}>{year}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      {/* The top letter's year between two arrows: back brings the last letter up, forward sends this one to the back. */}
+      {frontEntry ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.lg }}>
+          <Pressable onPress={() => bringToFront(order[order.length - 1] ?? front)} hitSlop={sizes.hitSlop} accessibilityRole="button" accessibilityLabel="The letter before"
+            style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(colors.gilt, 0.45) }}>
+            <Ionicons name="chevron-back" size={18} color={colors.giltBright} />
+          </Pressable>
+          <View accessibilityLabel={`Letter from ${parseLocalDate(frontEntry.localDate).year}, ${order.indexOf(front) + 1} of ${entries.length}`} style={{ minWidth: 84, alignItems: 'center' }}>
+            <Text style={[typography.label, { color: colors.giltBright, paddingRight: 0, fontSize: 20, lineHeight: 26, fontVariant: ['lining-nums', 'tabular-nums'] }]}>{parseLocalDate(frontEntry.localDate).year}</Text>
+          </View>
+          <Pressable onPress={() => cycle(-width * FLY_OUT)} hitSlop={sizes.hitSlop} accessibilityRole="button" accessibilityLabel="The next letter"
+            style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(colors.gilt, 0.45) }}>
+            <Ionicons name="chevron-forward" size={18} color={colors.giltBright} />
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -397,14 +382,9 @@ export function Letter({ samplePhoto, entry, today, width, onOpen, first, perch 
       {/* A sealed, still envelope is kept as a texture: its soft shadow is drawn once instead of every frame
           (the bunnies bob all the time, which would otherwise redraw it 60 times a second). */}
       <Raster enabled={!open && !settling}>
-      <View style={{ width, height: rise + height, transform: [{ rotate: deg(tilt) }] }}>
+      <View style={{ width, height: rise + height, marginTop: perch ? -rise * (1 - PERCH_SHOWN) : 0, transform: [{ rotate: deg(tilt) }] }}>
         {/* Waiting on top of the sealed envelope. */}
         <Animated.View pointerEvents="none" style={[styles.perch, { height: rise, paddingHorizontal: spacing.md }, closedOnly]}>
-          {perch ? (
-            <Text style={[typography.caption, { color: colors.onDeskMuted, flex: 1, textAlign: 'center', paddingBottom: spacing.lg }]}>
-              {first ? `A letter came back, from ${year}. Lift the seal or tap to open.` : `…and one from ${year}`}
-            </Text>
-          ) : null}
         </Animated.View>
 
         <View style={{ position: 'absolute', top: rise, width, height }}>

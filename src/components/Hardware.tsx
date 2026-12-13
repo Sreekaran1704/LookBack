@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, withSpring } from 'react-native-reanimated';
 import { pressHaptic, toggleHaptic } from '../lib/haptics';
 import { control, useTheme, withAlpha } from '../theme';
 import type { IconName } from './Buttons';

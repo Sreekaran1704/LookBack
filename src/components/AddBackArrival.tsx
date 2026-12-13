@@ -19,7 +19,7 @@ export function AddBackArrival() {
       visible
       mood="wave"
       title={`${who.name} added you`}
-      message={`Add ${who.name} back, so you can give each other pages and theirs come straight in.${problem ? `\n\n${problem}` : ''}`}
+      message={`Add ${who.name} back to share pages.${problem ? `\n\n${problem}` : ''}`}
       confirmLabel="Add back"
       confirmIcon="person-add-outline"
       cancelLabel="Not now"

@@ -1,0 +1,4 @@
+• A new look: the ivory cassette is LookBack's icon and default tape. Picked your own? It stays.
+• After saving a page, today's piece of your keepsake lands first, then how far the month has got, in plain words.
+• Shorter, simpler first pages, with text that sits properly centred.
+• Clearer Google Drive backup step.

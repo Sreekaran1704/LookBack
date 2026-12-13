@@ -20,6 +20,7 @@ import { formatVoiceMs } from '../../lib/voice';
 import { PlayButton, VoiceRow, Waveform, type VoicePlayer } from './Waveform';
 import { WritableText, type NoteEditor } from './WritableText';
 import { Texture } from './Texture';
+import { EASE_OUT } from '../transitions';
 
 interface PolaroidProps {
   width: number;
@@ -142,7 +143,7 @@ export const Polaroid = memo(function Polaroid({
     }
     turn.set(withTiming(target, { duration: motion.flipMs, easing: Easing.inOut(Easing.cubic) }));
     hearts.set(0);
-    hearts.set(withDelay(motion.flipMs * 0.8, withSequence(withTiming(1, { duration: motion.flipHeartsMs, easing: Easing.out(Easing.quad) }), withTiming(0, { duration: 0 }))));
+    hearts.set(withDelay(motion.flipMs * 0.8, withSequence(withTiming(1, { duration: motion.flipHeartsMs, easing: EASE_OUT }), withTiming(0, { duration: 0 }))));
   }, [showBack, reduceMotion, turn, hearts, motion.flipMs, motion.flipHeartsMs, motion.imageFadeMs]);
 
   const cardStyle = useAnimatedStyle(() => {
@@ -268,7 +269,7 @@ export const Polaroid = memo(function Polaroid({
             {voice && voiceInPrint ? <SoundPrint size={photo} tint={tint} wave={voice.wave} ms={voice.ms} player={voice.player} /> : null}
             {uri ? (
               <View style={[{ width: photo, height: photo }, vintageFilm(theme)]}>
-                <MemoryPhoto key={uri} source={{ uri }} recyclingKey={uri} cachePolicy="memory" size={photo} transition={theme.lite ? 0 : motion.imageFadeMs} />
+                <MemoryPhoto key={uri} source={{ uri }} recyclingKey={uri} cachePolicy="memory" size={photo} transition={reduceMotion || theme.lite ? 0 : motion.imageFadeMs} />
               </View>
             ) : null}
             {uri && film ? (

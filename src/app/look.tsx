@@ -18,7 +18,7 @@ export default function Screen() {
     <View style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
       <Animated.ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={pageContent}>
-        <PageHeader title="Look" subtitle="your paper and your cassette" accent={palette.secondary} />
+        <PageHeader title="Look" accent={palette.secondary} />
         <LookCard palette={palette} />
         <PageFooter label="you · the look" />
       </Animated.ScrollView>

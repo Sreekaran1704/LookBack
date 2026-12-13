@@ -6,7 +6,8 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { stepIn, stepOut } from '../components/transitions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PillButton } from '../components/Buttons';
-import { TimeSheet } from '../components/TimeSheet';
+import { TimeSheet, Wheel } from '../components/TimeSheet';
+import { MONTH_DAYS, MONTHS } from '../lib/birthday';
 import { ActionBar, type BarAction } from '../components/Screen';
 import { SlideSwitch } from '../components/Hardware';
 import { PaperPicker } from '../components/Pickers';
@@ -18,16 +19,19 @@ import { PaperBackground } from '../components/scrapbook/PaperBackground';
 import { accountRepository, backupRepository, DEFAULT_REMINDER, settingsRepository, type AccountStatus, type BackupStatus } from '../data';
 import { AppleSignInButton } from '../components/AppleSignIn';
 import { useProfile, useReminderSettings, useToday } from '../hooks/useData';
+import { useFriendNumber } from '../hooks/useSharing';
 import { parseLocalDate } from '../lib/dates';
 import { encodePortrait, portraitFor, randomPortrait, type Portrait } from '../lib/portrait';
 import { successHaptic } from '../lib/haptics';
 import { requestPermission } from '../notifications/scheduler';
-import { useLook, useTheme, type PaperTone } from '../theme';
+import { useLook, useTheme, withAlpha, type PaperTone } from '../theme';
 
 import { Letter } from '../components/scrapbook/MemoryLetters';
 import { SAMPLE_PHOTO, sampleMemory } from '../lib/sampleMemory';
 
-const STEPS = ['hello', 'name', 'portrait', 'paper', 'reminder', 'backup', 'done'] as const;
+// Google comes before your name and portrait: connecting brings back what a reinstall lost (your pages, name and
+// portrait from Drive), so the next steps open already filled in.
+const STEPS = ['hello', 'backup', 'name', 'birthday', 'portrait', 'paper', 'reminder', 'done'] as const;
 /** How tall your portrait is on the first run's portrait step. */
 const PORTRAIT_H = 170;
 
@@ -42,8 +46,9 @@ function formatTime(hour: number, minute: number): string {
 
 /**
  * First run (and "Read the first page again" in Settings): the diary's first pages, one at a time, under its stamp:
- * what the diary is for, whose it is (your name), its paper and day or lamplight (the whole app changes as you
- * pick), when letters from the past should arrive, and whether to keep a copy in Google Drive. Each answer is saved
+ * what the diary is for, whether to keep a copy in Google Drive (and bring back an earlier one), whose it is (your
+ * name and portrait), its paper and day or lamplight (the whole app changes as you pick), and when letters from the
+ * past should arrive. Each answer is saved
  * as soon as it's given, so leaving halfway keeps what was chosen.
  */
 export default function WelcomeScreen() {
@@ -56,12 +61,18 @@ export default function WelcomeScreen() {
   const [step, setStep] = useState(0);
   const current = STEPS[step] ?? 'hello';
   const { data: profile } = useProfile();
+  const friendNumber = useFriendNumber();
   const [name, setName] = useState('');
   const [seenName, setSeenName] = useState<string | undefined>(undefined);
   if (profile?.name !== undefined && profile.name !== seenName) {
     setSeenName(profile.name);
     if (profile.name) setName(profile.name);
   }
+
+  // Your birthday (month and day only, for the stamp): wheels start on the saved one, or today.
+  const [bMonth, setBMonth] = useState(() => (profile?.birthday ? Number(profile.birthday.slice(0, 2)) : parseLocalDate(today).month) - 1);
+  const [bDay, setBDay] = useState(() => (profile?.birthday ? Number(profile.birthday.slice(3)) : parseLocalDate(today).day) - 1);
+  const birthdayValue = `${String(bMonth + 1).padStart(2, '0')}-${String(bDay + 1).padStart(2, '0')}`;
 
   // Your portrait while you make it; until the first change, the saved one (or the one your name would give you).
   const [portraitEdits, setPortrait] = useState<Portrait | null>(null);
@@ -77,6 +88,7 @@ export default function WelcomeScreen() {
 
   const next = () => {
     if (current === 'name') settingsRepository.setProfile({ name: name.trim() }).catch(() => undefined);
+    if (current === 'birthday') settingsRepository.setProfile({ birthday: birthdayValue }).catch(() => undefined);
     if (current === 'portrait') settingsRepository.setProfile({ portrait: encodePortrait(portrait) }).then(tellFriendsAboutMe, () => undefined);
     setStep((s) => Math.min(s + 1, STEPS.length - 1));
   };
@@ -97,6 +109,8 @@ export default function WelcomeScreen() {
       ? { key: 'begin', icon: 'arrow-forward', label: 'Begin', primary: colors.gilt, onPress: next }
       : current === 'name'
         ? { key: 'name', icon: 'arrow-forward', label: who ? `${who}'s diary` : 'Skip', primary: who ? colors.gilt : undefined, onPress: next }
+        : current === 'birthday'
+          ? { key: 'birthday', icon: 'arrow-forward', label: "That's it", primary: colors.gilt, onPress: next }
         : current === 'portrait'
           ? { key: 'portrait', icon: 'arrow-forward', label: 'This is me', primary: colors.gilt, onPress: next }
           : current === 'paper'
@@ -104,6 +118,7 @@ export default function WelcomeScreen() {
             : null;
   const barActions: BarAction[] = [
     ...(step > 0 && current !== 'done' ? [{ key: 'back', icon: 'chevron-back' as const, label: 'Back', onPress: back }] : []),
+    ...(current === 'birthday' ? [{ key: 'skip', icon: 'play-skip-forward-outline' as const, label: 'Skip', accessibilityLabel: 'Skip the birthday', onPress: () => setStep((s) => s + 1) }] : []),
     ...(current === 'portrait' ? [{ key: 'surprise', icon: 'shuffle' as const, label: 'Surprise', accessibilityLabel: 'Surprise me: a whole new portrait', onPress: () => setPortrait(randomPortrait()) }] : []),
     ...(onward ? [onward] : []),
   ];
@@ -137,7 +152,7 @@ export default function WelcomeScreen() {
             {current === 'hello' ? (
               <Page
                 title="This is your diary"
-                body="Write down what's weighing on you, or say it out loud onto a tape. A year from today it comes back to you, so you can see how it feels now."
+                body="Write or record a little each day. A year later, it comes back to you."
               >
                 {showSample ? (
                   <View style={{ alignItems: 'center', gap: spacing.sm }}>
@@ -145,12 +160,12 @@ export default function WelcomeScreen() {
                     <Letter entry={example} today={today} width={Math.min(width * 0.72, 320)} first={false} perch={false} label={false} samplePhoto={SAMPLE_PHOTO}
                       onOpen={(id) => router.navigate({ pathname: '/memory/[id]', params: { id, sample: '1' } })} />
                   </View>
-                ) : <PillButton label="Open a sample anniversary letter" icon="mail-outline" large onPress={() => setShowSample(true)} />}
+                ) : <PillButton label="See a sample letter" icon="mail-outline" large onPress={() => setShowSample(true)} />}
               </Page>
             ) : null}
 
             {current === 'name' ? (
-              <Page title="Whose diary is this?" body="A first name, for the cover. You can skip this.">
+              <Page title="Whose diary is this?" body="Your first name, for the cover.">
                 <View style={{ backgroundColor: colors.paper, borderRadius: 3, padding: spacing.lg, boxShadow: theme.shadow(undefined, 1) }}>
                   <TextInput
                     value={name}
@@ -168,21 +183,34 @@ export default function WelcomeScreen() {
               </Page>
             ) : null}
 
+            {current === 'birthday' ? (
+              <Page title="When's your birthday?" body="Just the month and day, for your stamp.">
+                <View style={{ backgroundColor: colors.paper, borderRadius: 3, paddingVertical: spacing.md, boxShadow: theme.shadow(undefined, 1), flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+                  <View pointerEvents="none" style={{ position: 'absolute', width: '84%', height: 52, borderRadius: 26, backgroundColor: withAlpha(colors.gilt, 0.16) }} />
+                  <Wheel items={MONTHS} index={bMonth} width={100} label="Month" small onChange={(m) => {
+                    setBMonth(m);
+                    setBDay((d) => Math.min(d, MONTH_DAYS[m]! - 1));
+                  }} />
+                  <Wheel key={bMonth} items={Array.from({ length: MONTH_DAYS[bMonth]! }, (_, i) => String(i + 1))} index={bDay} width={88} label="Day" onChange={setBDay} />
+                </View>
+              </Page>
+            ) : null}
+
             {current === 'portrait' ? (
-              <Page title="And what do you look like?" body="Make a little portrait of yourself. It goes with the pages you give, so your people know they're from you. Change it any time on You.">
+              <Page title="And what do you look like?" body="Friends see it on the pages you send.">
                 <Animated.View ref={filmRef} collapsable={false} style={{ alignSelf: 'center' }}>
-                  <FilmPortrait portrait={portrait} size={PORTRAIT_H} hole={colors.desk} face={face} />
+                  <FilmPortrait name={who} birthday={profile?.birthday ?? birthdayValue} portrait={portrait} size={PORTRAIT_H} hole={colors.desk} face={face} frame={friendNumber} paintedArt />
                 </Animated.View>
                 <PortraitChoices value={portrait} onChange={setPortrait} />
               </Page>
             ) : null}
 
-            {current === 'paper' ? <PaperStep onNext={next} name={who} accent={palette.primary} /> : null}
+            {current === 'paper' ? <PaperStep onNext={next} accent={palette.primary} /> : null}
             {current === 'reminder' ? <ReminderStep onNext={next} /> : null}
             {current === 'backup' ? <BackupStep onNext={next} /> : null}
 
             {current === 'done' ? (
-              <Page title={who ? `Ready, ${who}` : 'Ready'} body="Your diary is ready. What's weighing on you today?">
+              <Page title={who ? `Ready, ${who}` : 'Ready'} body="What's on your mind today?">
                 <PillButton label="Write today's page" icon="create-outline" tone="dark" large onPress={() => finish(true)} />
                 <PillButton label="Look around first" icon="home-outline" large onPress={() => finish(false)} />
               </Page>
@@ -202,19 +230,20 @@ function Page({ title, body, children }: { title: string; body: string; children
   const { colors, spacing, typography } = useTheme();
   return (
     <View style={{ gap: spacing.lg }}>
-      <Text style={[typography.title, { color: colors.giltBright, textAlign: 'center' }]}>{title}</Text>
-      <Text style={[typography.printItalic, { color: colors.onDeskMuted, textAlign: 'center', fontSize: 19, lineHeight: 27 }]}>{body}</Text>
+      {/* The type styles pad the right for italic tips; the same on the left keeps centred lines truly centred. */}
+      <Text style={[typography.title, { color: colors.giltBright, textAlign: 'center', paddingLeft: typography.title.paddingRight }]}>{title}</Text>
+      <Text style={[typography.printItalic, { color: colors.onDeskMuted, textAlign: 'center', fontSize: 19, lineHeight: 27, paddingLeft: typography.printItalic.paddingRight }]}>{body}</Text>
       <View style={{ gap: spacing.md, marginTop: spacing.md }}>{children}</View>
     </View>
   );
 }
 
-function PaperStep({ onNext, name, accent }: { onNext: () => void; name: string; accent: string }) {
+function PaperStep({ onNext, accent }: { onNext: () => void; accent: string }) {
   const theme = useTheme();
   const { spacing, radii, colors } = theme;
   const { look, setLook } = useLook();
   return (
-    <Page title="Choose your paper" body={`${name ? `${name}, pick` : 'Pick'} the paper your diary is written on. Lamplight is the same paper at night.`}>
+    <Page title="Choose your paper" body="Night is the same paper by lamplight.">
       <View style={{ backgroundColor: colors.panel, borderRadius: radii.panel, padding: spacing.lg, gap: spacing.lg, boxShadow: theme.shadow(undefined, 1) }}>
         <PaperPicker value={look.paper} tone={look.tone} onChange={(paper) => setLook({ ...look, paper })} />
         <SlideSwitch<PaperTone> options={TONES} value={look.tone} onChange={(tone) => setLook({ ...look, tone })} />
@@ -242,7 +271,7 @@ function ReminderStep({ onNext }: { onNext: () => void }) {
   };
 
   return (
-    <Page title="Letters from the past" body="On days when a page from an earlier year comes back, the diary sends you a quiet letter. When should it arrive?">
+    <Page title="Letters from the past" body="When an old page comes back, when should we tell you?">
       <View style={[styles.center, { backgroundColor: colors.panel, borderRadius: radii.panel, padding: spacing.lg, boxShadow: theme.shadow(undefined, 1) }]}>
         <PillButton label={formatTime(reminder.hour, reminder.minute)} icon="time-outline" onPress={() => setPicking(true)} accessibilityLabel="Change the time" />
         <Text style={[typography.small, { color: colors.inkMuted, marginTop: spacing.sm }]}>tap to change the time</Text>
@@ -297,14 +326,14 @@ function BackupStep({ onNext }: { onNext: () => void }) {
   };
   if (status?.account) {
     return (
-      <Page title="Your copy is safe" body={`Backing up to ${status.account}.`}>
+      <Page title="You’re backed up" body={status.account}>
         <PillButton label="Go on" icon="arrow-forward" tone="dark" large onPress={onNext} />
       </Page>
     );
   }
   return (
-    <Page title="Keep a copy?" body={`Your diary lives on this phone. Connect Google to keep a private copy in your own Drive (a "${status?.folder ?? 'LookBack'}" folder only you can see) and to let people you trust give you pages.`}>
-      {status?.available ? <PillButton label={busy ? 'Connecting…' : 'Connect Google'} icon="logo-google" tone="dark" large onPress={connect} disabled={busy} /> : null}
+    <Page title="Back up your diary" body="Saved privately in your Google Drive. Used LookBack before? Your pages come back.">
+      {status?.available ? <PillButton label={busy ? 'Connecting…' : 'Back up with Google'} icon="logo-google" tone="dark" large onPress={connect} disabled={busy} /> : null}
       {account?.appleAvailable ? <AppleSignInButton onPress={connectApple} disabled={busy} /> : null}
       <PillButton label="Maybe later" large onPress={onNext} />
     </Page>

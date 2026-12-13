@@ -255,12 +255,15 @@ export const AlbumStack = memo(function AlbumStack({
                 <Stop offset="0.5" stopColor={GOLD} />
                 <Stop offset="1" stopColor={GOLD_DARK} />
               </LinearGradient>
-              <Pattern id={linenId} width={6} height={6} patternUnits="userSpaceOnUse">
-                <Line x1={0} y1={0} x2={6} y2={6} stroke={withAlpha(LINEN_LIGHT, 0.05)} strokeWidth={1} />
-                <Line x1={6} y1={0} x2={0} y2={6} stroke={withAlpha(LINEN_DARK, 0.06)} strokeWidth={1} />
-              </Pattern>
+              {!coverOnly ? (
+                <Pattern id={linenId} width={6} height={6} patternUnits="userSpaceOnUse">
+                  <Line x1={0} y1={0} x2={6} y2={6} stroke={withAlpha(LINEN_LIGHT, 0.05)} strokeWidth={1} />
+                  <Line x1={6} y1={0} x2={0} y2={6} stroke={withAlpha(LINEN_DARK, 0.06)} strokeWidth={1} />
+                </Pattern>
+              ) : null}
             </Defs>
-            <Rect x={0} y={0} width={coverW} height={coverH} fill={`url(#${linenId})`} />
+            {/* The flying cover already has a leather image. Repeating an SVG tile over it stalls Android's draw. */}
+            {!coverOnly ? <Rect x={0} y={0} width={coverW} height={coverH} fill={`url(#${linenId})`} /> : null}
             {/* Spine with stitching. */}
             <Rect x={0} y={0} width={sizes.albumSpine} height={coverH} fill={withAlpha(LINEN_DARK, 0.16)} />
             <Line

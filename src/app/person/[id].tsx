@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { BackHandler, Keyboard, KeyboardAvoidingView, ScrollView, Text, View, StyleSheet } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import type { IconName } from '../../components/Buttons';
 import { Composer, MessageMenu, ReactionChips, SnippetSheet, VoiceBubble, type SnippetBubble } from '../../components/Chat';
 import { SongCard, SongSheet } from '../../components/Songs';
@@ -25,11 +25,13 @@ import { sharingRepository } from '../../data/sharingRepository';
 import { deleteForEveryone, deleteForMe, seeChat, sendChat } from '../../data/social/postman';
 import { useAppOpen } from '../../hooks/useAppOpen';
 import { useAllEntries, useProfile, useToday } from '../../hooks/useData';
-import { threadLoaded, useGivenPages, useGonePeople, useMessages, useOutbox, usePeople, useReactions, useReceivedLetters } from '../../hooks/useSharing';
+import { threadLoaded, useGivenPages, useGonePeople, useMessages, usePeople, useReactions, useReceivedLetters } from '../../hooks/useSharing';
 import { canUnsend, chatUnlocked, reactionsOn } from '../../lib/chat';
 import { formatDisplayDate, toLocalDate } from '../../lib/dates';
 import { groupByPerson } from '../../lib/sharedPeople';
 import { mixHex, useTheme, withAlpha } from '../../theme';
+import { EASE_OUT } from '../../components/transitions';
+import { sentWord } from '../../lib/sentStatus';
 
 const fileUri = (path: string | null) => (path ? sharingRepository.fileUri(path) : null);
 const SEAL = 48;
@@ -65,7 +67,6 @@ export default function PersonScreen() {
   const content = usePageContentStyle({ thumbBar: true });
   const people = usePeople();
   const letters = useReceivedLetters();
-  const outbox = useOutbox();
   const gone = useGonePeople();
   const reactions = useReactions();
   const { data: entries } = useAllEntries();
@@ -75,6 +76,7 @@ export default function PersonScreen() {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const [memoryMode, setMemoryMode] = useState(false);
   const reduced = useReducedMotion();
+  const [openedAt] = useState(() => Date.now());
   // Two lists that both stay built: the chat, and the memories (only the pages, as big cards). Switching flies each
   // page from its bubble to its card (and back) like Tidy up; nothing is built or thrown away on the way.
   const chatFlip = useFlip(true);
@@ -185,7 +187,7 @@ export default function PersonScreen() {
     } else {
       inMemories.current = false;
       liftOut(memFlip, false, () => { finish(); takeSnapLater(); });
-      chatFlip.shown.set(withDelay(CHAT_BACK_AFTER_MS, withTiming(1, { duration: CHAT_BACK_MS, easing: Easing.out(Easing.cubic) })));
+      chatFlip.shown.set(withDelay(CHAT_BACK_AFTER_MS, withTiming(1, { duration: CHAT_BACK_MS, easing: EASE_OUT })));
     }
   };
   const backToThread = useRef<() => void>(() => undefined);
@@ -211,16 +213,16 @@ export default function PersonScreen() {
   const [problem, setProblem] = useState('');
   /** Their message or page being reported (its words go with the report). */
   const [reporting, setReporting] = useState<Item | null>(null);
-  // Looking at the chat: their new messages are read, and their phone hears they've been seen.
+  // Looking at the chat: their new messages are read, and their phone hears they've been seen. Not while it is only
+  // built ahead of the tap (nobody has looked yet).
   useEffect(() => {
-    if (messages.some((m) => !m.mine && m.state === 'new')) void seeChat(id);
-  }, [messages, id]);
+    if (open.shown && messages.some((m) => !m.mine && m.state === 'new')) void seeChat(id);
+  }, [messages, id, open.shown]);
 
   const group = groupByPerson(people, letters).find((g) => g.id === id) ?? null;
   const person = group?.person ?? null;
   const name = group?.name ?? 'Someone';
   const myName = profile?.name || 'me';
-  const waiting = outbox.filter((o) => o.personId === id).length;
   const notFriends = !!person && !person.friends;
   const canChat = !!person?.friends && chatUnlocked(group?.letters.length ?? 0, given.length);
   const fail = (e: unknown) => setProblem(e instanceof Error ? e.message : String(e));
@@ -253,7 +255,9 @@ export default function PersonScreen() {
     ...given.map((g): Item => {
       const entry = entries?.find((e) => e.id === g.entryId) ?? null;
       const date = entry?.localDate ?? g.memoryDate;
-      const how = { waiting: 'on its way', sealed: 'sealed, waiting for them', kept: 'they have it', declined: 'they said not now', returned: 'goes when you are both online' }[g.state];
+      // Like Snapchat: one short word, no step-by-step sending. Sealed in their box is delivered (it's theirs once they
+      // open the app); kept is opened.
+      const how = sentWord(g.state);
       return {
         key: `out-${g.id}`,
         target: g.id,
@@ -268,8 +272,8 @@ export default function PersonScreen() {
         voiceMs: null,
         hasVoice: !!entry?.voicePath,
         unread: false,
-        foot: `${formatDisplayDate(toLocalDate(new Date(g.givenAt)))} · ${how}`,
-        icon: ({ waiting: 'time-outline', sealed: 'mail-outline', kept: 'checkmark-done', declined: 'close-circle-outline', returned: 'time-outline' } as const)[g.state],
+        foot: `${how} · ${formatDisplayDate(toLocalDate(new Date(g.givenAt)))}`,
+        icon: ({ waiting: 'paper-plane-outline', sealed: 'paper-plane', kept: 'mail-open-outline', declined: 'close-circle-outline', returned: 'paper-plane-outline' } as const)[g.state],
         iconOn: g.state === 'kept',
         state: 'page',
         label: `Open your page from ${date ? formatDisplayDate(date) : 'that day'}`,
@@ -310,7 +314,7 @@ export default function PersonScreen() {
         : notFriends
           ? "hasn't added you back yet · pages go once they do"
           : canChat
-            ? `${person?.best ? '❤️ best friends · ' : ''}${pages.length === 1 ? 'one page' : `${pages.length} pages`} between you${waiting ? ` · ${waiting} on the way` : ''}`
+            ? `${person?.best ? '❤️ best friends · ' : ''}${pages.length === 1 ? 'one page' : `${pages.length} pages`} between you`
             : 'give them a page to start your chat';
 
   /** How many items the thread had when it last scrolled to the newest. */
@@ -366,8 +370,9 @@ export default function PersonScreen() {
         accessibilityLabel={`${name}'s profile`}
       >
         <View>
-          {/* The film portrait is an SVG (painted on the CPU): a plain frame stands in until the page has opened. */}
-          {open.ready ? <PersonSeal name={group.name} portrait={group.portrait} size={SEAL} hole={colors.desk} /> : <View style={{ width: (SEAL * 64) / 78, height: SEAL, borderRadius: 2, backgroundColor: colors.ink }} />}
+          {/* The film portrait is an SVG painted on the CPU (~33 ms the first time). It is drawn with the rest of the page
+              before the page moves; held back until after the slide, it cost a 56 ms frame as the page came to rest. */}
+          <PersonSeal name={group.name} portrait={group.portrait} size={SEAL} hole={colors.desk} />
           {best ? <Text style={{ position: 'absolute', right: -6, bottom: -4, fontSize: 16 }}>❤️</Text> : null}
         </View>
       </PressableScale>
@@ -424,6 +429,7 @@ export default function PersonScreen() {
                 (
                   <FlipItem key={it.key} flip={chatFlip} id={it.key} layer={it.kind === 'page'}>
                     <Bubble
+                      fresh={!reduced && Date.parse(it.at) >= openedAt}
                       mine={it.mine}
                       bare={it.kind === 'song' && !!it.song}
                       label={it.label}
@@ -440,7 +446,11 @@ export default function PersonScreen() {
                         it.song ? <SongCard song={it.song} bare /> : <Text style={[typography.caption, { color: colors.inkMuted }]}>a song</Text>
                       ) : (
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-                          <MemoryTile item={it} size={THUMB} />
+                          {it.unread ? <Ionicons name="mail" size={THUMB * 0.7} color={colors.inkBlue} /> : (
+                            <View style={it.photo ? { transform: [{ rotate: it.mine ? '2deg' : '-2deg' }] } : undefined}>
+                              <MemoryTile item={it} size={THUMB} />
+                            </View>
+                          )}
                           <View style={{ flex: 1 }}>
                             <Text numberOfLines={1} style={[typography.print, { color: colors.ink, fontWeight: it.unread ? '700' : '400' }]}>
                               {it.date ? formatDisplayDate(it.date) : 'a page'}
@@ -501,7 +511,7 @@ export default function PersonScreen() {
                 if (then) requestAnimationFrame(() => requestAnimationFrame(then));
               }}
             >
-              <PageHeader title={`You & ${name}`} subtitle="just your memories together" accent={colors.gilt} buddy={false} emblem={emblem} />
+              <PageHeader title={`You & ${name}`} accent={colors.gilt} buddy={false} emblem={emblem} />
               {memThread.length ? (
                 <View style={{ gap: spacing.xl }}>
                   {memThread.map((it, i) => (
@@ -551,7 +561,7 @@ export default function PersonScreen() {
               again cost the way back its first frame, and folding it made Android re-measure its text box. */}
           {open.ready && canChat && !selecting ? (
             <View pointerEvents={memoryMode ? 'none' : 'auto'} style={memoryMode ? { position: 'absolute', left: 0, right: 0, bottom: 0, opacity: 0 } : null}>
-            <Composer onSendText={(text) => sendChat(id, { kind: 'text', text }).catch(fail)} onSendVoice={(v) => sendChat(id, { kind: 'voice', uri: v.uri, ms: v.ms, wave: v.wave }).catch(fail)}
+            <Composer onSendText={(text) => sendChat(id, { kind: 'text', text }).then(() => true, (error) => { fail(error); return false; })} onSendVoice={(v) => sendChat(id, { kind: 'voice', uri: v.uri, ms: v.ms, wave: v.wave }).catch(fail)}
               onSong={() => setSongs(true)} />
             </View>
           ) : null}
@@ -741,7 +751,9 @@ function MemoryCard({ item, tilt, who }: { item: Item; tilt: number; who: string
  * left, yours on the right washed in gilt with its corner tucked in at the bottom right. Paper stays light, so the
  * words are ink in both tones.
  */
-function Bubble({ mine, onPress, onLongPress, picked, label, bare = false, children }: { mine: boolean; onPress: (() => void) | null; onLongPress: (() => void) | null; picked: boolean | null; label: string; bare?: boolean; children: ReactNode }) {
+const arrive = FadeInDown.duration(230).easing(EASE_OUT);
+
+function Bubble({ fresh, mine, onPress, onLongPress, picked, label, bare = false, children }: { fresh: boolean; mine: boolean; onPress: (() => void) | null; onLongPress: (() => void) | null; picked: boolean | null; label: string; bare?: boolean; children: ReactNode }) {
   const theme = useTheme();
   const { colors, spacing } = theme;
   const body = (
@@ -768,7 +780,7 @@ function Bubble({ mine, onPress, onLongPress, picked, label, bare = false, child
     </View>
   );
   return (
-    <View style={{ width: '82%', alignSelf: mine ? 'flex-end' : 'flex-start' }}>
+    <Animated.View entering={fresh ? arrive : undefined} style={{ width: '82%', alignSelf: mine ? 'flex-end' : 'flex-start' }}>
       {onPress || onLongPress ? (
         <PressableScale onPress={onPress ?? undefined} onLongPress={onLongPress ?? undefined} delayLongPress={350} accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Long press to add it to today's memory or delete it">
           {body}
@@ -776,6 +788,6 @@ function Bubble({ mine, onPress, onLongPress, picked, label, bare = false, child
       ) : (
         body
       )}
-    </View>
+    </Animated.View>
   );
 }

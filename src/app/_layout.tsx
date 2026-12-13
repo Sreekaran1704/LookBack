@@ -9,7 +9,7 @@ import { SwipeBackLayout } from '../components/SwipeBack';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import * as SystemUI from 'expo-system-ui';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -21,18 +21,25 @@ import { Intro } from '../components/Intro';
 import { NavBar, NavBarProvider } from '../components/NavBar';
 import { preloadBuddy } from '../components/scrapbook/Buddy';
 import { StatusPillProvider } from '../components/StatusPill';
+import { WritingReminderPortraits } from '../components/WritingReminderPortraits';
 import { WhatsNewSheet } from '../components/WhatsNewSheet';
 import { KeepsakeRevealHost } from '../components/KeepsakeReveal';
-import { preloadLook, ThemeProvider } from '../components/ThemeProvider';
-import { syncAppIcon } from '../device/appIcon';
+import { preloadLook, ScreenThemeHold, ThemeProvider, useFrontTheme } from '../components/ThemeProvider';
+import { afterCalmFrames } from '../components/calmFrames';
+import { scheduleAppIconSync, syncAppIcon } from '../device/appIcon';
 import { backupRepository, capsulesRepository, entriesRepository, settingsRepository } from '../data';
 import { startPostman } from '../data/social/postman';
-import { preloadEntries, useAllEntries, useToday } from '../hooks/useData';
-import { configureNotifications, refreshReminders } from '../notifications/scheduler';
-import { useTheme } from '../theme';
+import { preloadEntries, preloadShowKeepsakes, useAllEntries, useToday } from '../hooks/useData';
+import { configureNotifications, isRequestingNotificationPermission, refreshReminders, refreshWritingReminders } from '../notifications/scheduler';
+import { WRITING_KIND } from '../notifications/writingPlanner';
+import { motion as motionTokens, useTheme } from '../theme';
 import { refreshPersonWidget, refreshWidget } from '../widget';
 import { sharingRepository } from '../data/sharingRepository';
-import { whatsNewToShow, type WhatsNewCard } from '../lib/whatsNew';
+import { latestTour, whatsNewToShow, type WhatsNewCard } from '../lib/whatsNew';
+import { lockPhonePortrait } from '../lib/orientation';
+
+// Phones stay upright (from code, not the manifest: see `lockPhonePortrait`), before the first screen draws.
+lockPhonePortrait();
 
 const APP_VERSION = Constants.expoConfig?.version ?? '0';
 
@@ -47,7 +54,12 @@ SplashScreen.setOptions({ duration: SPLASH_FADE_MS, fade: true });
 /** Background work (reminders, backup) waits until the intro has finished, so it can't cost frames there. */
 const DEFER_STARTUP_WORK_MS = 3000;
 
+function refreshWriting() {
+  refreshWritingReminders().catch((error: unknown) => console.warn('[writing reminders] refresh failed', error));
+}
+
 function refresh() {
+  refreshWriting();
   refreshReminders().catch((error: unknown) => console.warn('[reminders] refresh failed', error));
 }
 
@@ -55,7 +67,9 @@ function refresh() {
 export const unstable_settings = { initialRouteName: '(tabs)' };
 
 /** Pages that go back with a swipe (SwipeBackLayout). */
-const SWIPE_BACK = new Set(['capsule/new', 'capsule/[id]', 'review/[year]', 'calendar/[year]', 'memory/[id]', 'year/[year]', 'settings', 'look', 'account', 'keepsakes', 'future', 'portrait', 'letters', 'letter/[id]']);
+/** How long reminders and widgets wait after a settings change (a tap on the paper or tone), so the page changes first. */
+const SETTINGS_SETTLE_MS = 1200;
+const SWIPE_BACK = new Set(['capsule/new', 'capsule/[id]', 'review/[year]', 'calendar/[year]', 'memory/[id]', 'year/[year]', 'settings', 'look', 'account', 'keepsakes', 'future', 'portrait', 'letter/[id]']);
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -78,11 +92,12 @@ export default function RootLayout() {
         // Every entry goes into memory now, so the home screen and the intro have them in their first frame.
         // The bunny's pictures are decoded now too, so it is on screen in the intro's first frame.
         // The paper look too, so the first frame is already on the person's own paper.
-        await Promise.all([preloadEntries(), preloadLook(), configureNotifications(), preloadBuddy().catch(() => undefined)]);
+        await Promise.all([preloadEntries(), preloadShowKeepsakes().catch(() => true), preloadLook(), configureNotifications(), preloadBuddy().catch(() => undefined)]);
         if (!cancelled) setReady(true);
         setTimeout(() => {
           refresh();
           backupRepository.syncIfDue(); // quiet daily backup when connected; never throws
+          void scheduleAppIconSync(); // the icon's mood keeps up while the app stays closed
           // Open your inbox, so people can give you pages (and pages waiting for them can go).
           startPostman().catch(() => undefined);
         }, DEFER_STARTUP_WORK_MS);
@@ -96,7 +111,7 @@ export default function RootLayout() {
       if (state === 'active') {
         refresh();
         backupRepository.syncIfDue();
-      } else if (state === 'background') {
+      } else if (state === 'background' && !isRequestingNotificationPermission()) {
         // The icon's bunny changes mood only while the app is closed (see device/appIcon).
         syncAppIcon();
       }
@@ -117,12 +132,35 @@ export default function RootLayout() {
       refresh();
       refreshWidget();
     });
-    const unsubSettings = settingsRepository.subscribe(() => {
-      refresh();
-      refreshWidget(); // the widget is drawn on the chosen paper
-    });
+    const unsubWritingReminder = settingsRepository.subscribeWritingReminder(refreshWriting);
+    // A new portrait or name goes up to Drive straight away (if connected), so a reinstall gets it back.
+    const unsubProfile = settingsRepository.subscribeProfileEdits(() => backupRepository.syncSoon());
+    // Reminders and widgets (drawn on the chosen paper) catch up once things are quiet: done at the tap, they ran on the
+    // JS thread just as the page was changing (a new paper or tone), and made the switch stutter.
+    let settingsTimer: ReturnType<typeof setTimeout> | null = null;
+    let cancelCalm: (() => void) | null = null;
+    const onSettings = () => {
+      if (settingsTimer) clearTimeout(settingsTimer);
+      cancelCalm?.();
+      settingsTimer = setTimeout(() => {
+        cancelCalm = afterCalmFrames(() => {
+          refresh();
+          refreshWidget(); // the widget is drawn on the chosen paper
+        }, 1500);
+      }, SETTINGS_SETTLE_MS);
+    };
+    const unsubSettingsNow = settingsRepository.subscribe(onSettings);
+    const unsubLook = settingsRepository.subscribeLook(onSettings);
+    const unsubSettings = () => {
+      unsubSettingsNow();
+      unsubLook();
+      if (settingsTimer) clearTimeout(settingsTimer);
+      cancelCalm?.();
+    };
     // A page from your person arrived, was opened or removed: their widget shows the newest.
-    const unsubCapsules = capsulesRepository.subscribe(refresh);
+    const unsubCapsules = capsulesRepository.subscribe(() => {
+      refreshReminders().catch((error: unknown) => console.warn('[reminders] refresh failed', error));
+    });
     const unsubSharing = sharingRepository.subscribe(refreshPersonWidget);
     return () => {
       cancelled = true;
@@ -130,6 +168,8 @@ export default function RootLayout() {
       tapped.remove();
       unsubEntries();
       unsubSettings();
+      unsubWritingReminder();
+      unsubProfile();
       unsubCapsules();
       unsubSharing();
     };
@@ -150,18 +190,35 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
   const theme = useTheme();
   const { colors, motion } = theme;
   const [showIntro, setShowIntro] = useState(true);
-  // First run: once the intro has lifted, the bunny asks its few questions. After an update instead, what's new.
+  // First run: once the intro has lifted, the bunny asks its few questions. After an update instead, what's new. The
+  // launch tour (`tour` in lib/whatsNew) is also shown to someone new, as soon as they finish those questions.
   const [news, setNews] = useState<WhatsNewCard[]>([]);
+  const newsShown = useRef(false);
   useEffect(() => {
     if (showIntro || loading) return;
-    (async () => {
+    let first = true;
+    const check = async () => {
+      if (newsShown.current) return;
       const [done, seen] = await Promise.all([settingsRepository.getOnboarded(), settingsRepository.getWhatsNewSeen()]);
-      if (!done) router.push('/welcome');
-      const cards = whatsNewToShow({ seen, current: APP_VERSION, onboarded: done });
-      if (cards.length > 0) setNews(cards);
-      // A fresh install has nothing to catch up on; either way this version's news is done with.
-      else if (seen !== APP_VERSION) await settingsRepository.setWhatsNewSeen(APP_VERSION);
-    })().catch(() => undefined);
+      if (!done) {
+        if (first) router.push('/welcome');
+        first = false;
+        // A fresh install has nothing to catch up on, unless this version is the tour: that waits for the questions.
+        if (!latestTour(APP_VERSION) && seen !== APP_VERSION) await settingsRepository.setWhatsNewSeen(APP_VERSION);
+        return;
+      }
+      first = false;
+      const cards = whatsNewToShow({ seen, current: APP_VERSION, onboarded: true });
+      if (cards.length > 0) {
+        newsShown.current = true;
+        setNews(cards);
+      } else if (seen !== APP_VERSION) await settingsRepository.setWhatsNewSeen(APP_VERSION);
+    };
+    check().catch(() => undefined);
+    // Finishing the first run is a settings change: look again then.
+    return settingsRepository.subscribe(() => {
+      check().catch(() => undefined);
+    });
   }, [showIntro, loading]);
   const closeNews = () => {
     setNews([]);
@@ -169,6 +226,13 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
   };
   const { data: entries = [] } = useAllEntries();
   const today = useToday();
+  const lastResponse = Notifications.useLastNotificationResponse();
+  useEffect(() => {
+    if (loading || showIntro || lastResponse?.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+    if (lastResponse.notification.request.content.data?.kind !== WRITING_KIND) return;
+    Notifications.clearLastNotificationResponse();
+    router.navigate('/entry');
+  }, [loading, showIntro, lastResponse]);
 
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(colors.desk).catch(() => undefined);
@@ -209,44 +273,11 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
       <BookFlightProvider>
       <NavBarProvider>
       {/* Dark icons on the pale day cover, light ones at night. */}
-      <StatusBar style={theme.dark ? 'light' : 'dark'} />
-      <Stack
-        // Every page you open into goes back like a chat app: swipe right and it follows the finger, showing the page
-        // behind (SwipeBackLayout; its container is transparent so that page really shows). Chat and a friend's profile
-        // do this themselves (useAppOpen); Home's tabs, the writing page and first run don't.
-        screenLayout={({ route, children }) => (SWIPE_BACK.has(route.name) ? <SwipeBackLayout>{children}</SwipeBackLayout> : children)}
-        screenOptions={({ route }) => ({
-          headerShown: false,
-          contentStyle: { backgroundColor: SWIPE_BACK.has(route.name) ? 'transparent' : colors.desk },
-          // The plain slide: 'ios_from_right' redrew the page behind in software (CPU) mid-slide, a 1 s stall.
-          animation: 'slide_from_right',
-          animationDuration: motion.screenMs,
-        })}
-      >
-        <Stack.Screen name="(tabs)" />
-        {/* Pages you open into are transparent modals: they look and move exactly like a push, but Android keeps the
-            pages underneath attached, so going back shows Home as it was instead of repainting it (a 270 ms frame). */}
-        <Stack.Screen name="entry" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="capsule/new" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        <Stack.Screen name="capsule/[id]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        <Stack.Screen name="review/[year]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        <Stack.Screen name="calendar/[year]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        <Stack.Screen name="memory/[id]" options={({ route }) => ({ presentation: 'transparentModal', ...(route.params && 'sw' in route.params ? { animation: 'none', contentStyle: { backgroundColor: 'transparent' } } : { animation: 'slide_from_right' }) })} />
-        {/* Opens hidden under the diary's page (BookFlight), which then fades away; going back fades too. */}
-        <Stack.Screen name="year/[year]" options={{ presentation: 'transparentModal', animation: 'fade', animationDuration: 190 }} />
-        <Stack.Screen name="welcome" options={{ animation: 'fade', gestureEnabled: false }} />
-        <Stack.Screen name="settings" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        <Stack.Screen name="look" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        <Stack.Screen name="account" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        <Stack.Screen name="keepsakes" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        <Stack.Screen name="future" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        <Stack.Screen name="portrait" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        <Stack.Screen name="letters" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        <Stack.Screen name="letter/[id]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
-        {/* Chat and a friend's profile open like apps on a Samsung phone (useAppOpen): no stack slide of their own. */}
-        <Stack.Screen name="person/[id]" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
-        <Stack.Screen name="friend/[id]" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
-      </Stack>
+      <FrontStatusBar />
+      {/* The desk behind every page (screens are transparent, so the navigator needn't know the look). */}
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.desk }]} />
+      <RootStack />
+      {!showIntro ? <WritingReminderPortraits /> : null}
       <NavBar />
       <KeepsakeRevealHost />
       <GiftArrival />
@@ -266,3 +297,55 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
 const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: 'center' },
 });
+
+/**
+ * The pages. Built once and never re-rendered by a new look: re-rendering the navigator rebuilt every screen's
+ * descriptors, which re-rendered every page (Home, Years, Chat, You) and cost ~0.8 s on each day/night switch. Pages
+ * take the look from the theme (`ThemeHold` lets the ones out of sight catch up later); the desk colour behind them is
+ * painted by the shell.
+ */
+const RootStack = memo(function RootStack() {
+  return (
+    <Stack
+      // Every page you open into goes back like a chat app: swipe right and it follows the finger, showing the page
+      // behind (SwipeBackLayout; its container is transparent so that page really shows). Chat and a friend's profile
+      // do this themselves (useAppOpen); Home's tabs, the writing page and first run don't.
+      screenLayout={({ route, children }) => <ScreenThemeHold>{SWIPE_BACK.has(route.name) ? <SwipeBackLayout>{children}</SwipeBackLayout> : children}</ScreenThemeHold>}
+      screenOptions={({ route }) => ({
+        headerShown: false,
+        contentStyle: { backgroundColor: 'transparent' },
+        // The plain slide: 'ios_from_right' redrew the page behind in software (CPU) mid-slide, a 1 s stall.
+        animation: 'slide_from_right',
+        animationDuration: motionTokens.screenMs,
+      })}
+    >
+      <Stack.Screen name="(tabs)" />
+      {/* Pages you open into are transparent modals: they look and move exactly like a push, but Android keeps the
+          pages underneath attached, so going back shows Home as it was instead of repainting it (a 270 ms frame). */}
+      <Stack.Screen name="entry" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="capsule/new" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+      <Stack.Screen name="capsule/[id]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+      <Stack.Screen name="review/[year]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+      <Stack.Screen name="calendar/[year]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+      <Stack.Screen name="memory/[id]" options={({ route }) => ({ presentation: 'transparentModal', ...(route.params && 'sw' in route.params ? { animation: 'none', contentStyle: { backgroundColor: 'transparent' } } : { animation: 'slide_from_right' }) })} />
+      {/* Opens hidden under the diary's page (BookFlight), which then fades away; going back fades too. */}
+      <Stack.Screen name="year/[year]" options={{ presentation: 'transparentModal', animation: 'fade', animationDuration: 190 }} />
+      <Stack.Screen name="welcome" options={{ animation: 'fade', gestureEnabled: false }} />
+      <Stack.Screen name="settings" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+      <Stack.Screen name="look" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+      <Stack.Screen name="account" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+      <Stack.Screen name="keepsakes" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+      <Stack.Screen name="future" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+      <Stack.Screen name="portrait" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+      <Stack.Screen name="letter/[id]" options={{ presentation: 'transparentModal', animation: 'slide_from_right' }} />
+      {/* Chat and a friend's profile open like apps on a Samsung phone (useAppOpen): no stack slide of their own. */}
+      <Stack.Screen name="person/[id]" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
+      <Stack.Screen name="friend/[id]" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
+    </Stack>
+  );
+});
+
+/** The status bar follows the look just chosen, with the page in front (the rest of the app catches up after). */
+function FrontStatusBar() {
+  return <StatusBar style={useFrontTheme().dark ? 'light' : 'dark'} />;
+}

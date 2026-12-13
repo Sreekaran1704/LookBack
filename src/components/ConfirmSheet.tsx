@@ -35,7 +35,7 @@ export function ConfirmSheet({ visible, title, message, confirmLabel, confirmIco
   const stamp = sizes.buddy * 0.9;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onDismiss}>
+    <Modal visible={visible} transparent animationType={reduceMotion ? 'none' : 'fade'} statusBarTranslucent navigationBarTranslucent onRequestClose={onDismiss}>
       {/* The dimmed page fades in and out with the dialog (the Modal's fade); the card eases up into place. */}
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.55) }]}>
         <Pressable accessibilityLabel={onDismiss === onCancel ? cancelLabel : 'Close'} onPress={onDismiss} style={StyleSheet.absoluteFill} />

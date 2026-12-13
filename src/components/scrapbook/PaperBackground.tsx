@@ -16,6 +16,8 @@ interface Props {
   desk?: boolean;
   /** For a `desk` page: a year color to tint the paper with (inside a year's diary). */
   wash?: string;
+  /** Use the base color while the texture is being painted for an animated transition. */
+  waitForTexture?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -74,7 +76,7 @@ function grainMatrix(hex: string, strength: number): number[] {
  * A `desk` background is the page itself: cream paper in light mode, black paper (pale grain and
  * faint pale lines, darker towards the edges) in dark mode.
  */
-export const PaperBackground = memo(function PaperBackground({ variant = 'grid', color, desk = false, wash, style }: Props) {
+export const PaperBackground = memo(function PaperBackground({ variant = 'grid', color, desk = false, wash, waitForTexture = false, style }: Props) {
   const theme = useTheme();
   const { colors, opacity } = theme;
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -162,6 +164,7 @@ export const PaperBackground = memo(function PaperBackground({ variant = 'grid',
 
   const key = [base, variant, desk, midnight, Math.round(width), Math.round(height), patternColor, grainColor, grainStrength].join('|');
   const [painted, setPainted] = useState<{ key: string; image: SkImage } | null>(null);
+  const [failedKey, setFailedKey] = useState<string>();
   const cached = paperCache.get(key);
   const image = cached ?? (painted?.key === key ? painted.image : null);
 
@@ -231,11 +234,17 @@ export const PaperBackground = memo(function PaperBackground({ variant = 'grid',
     job
       .then((img) => {
         paperPending.delete(key);
-        if (!img) return;
+        if (!img) {
+          if (alive) setFailedKey(key);
+          return;
+        }
         rememberPaper(key, img);
         if (alive) setPainted({ key, image: img });
       })
-      .catch(() => paperPending.delete(key));
+      .catch(() => {
+        paperPending.delete(key);
+        if (alive) setFailedKey(key);
+      });
     return () => {
       alive = false;
     };
@@ -243,9 +252,10 @@ export const PaperBackground = memo(function PaperBackground({ variant = 'grid',
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, width]);
 
+  const waiting = waitForTexture && !image && failedKey !== key;
   return (
-    <View style={[StyleSheet.absoluteFill, style]} onLayout={onLayout} pointerEvents="none">
-      {width > 0 ? (
+    <View style={[StyleSheet.absoluteFill, waiting && { backgroundColor: base }, style]} onLayout={onLayout} pointerEvents="none">
+      {width > 0 && !waiting ? (
         <Canvas style={StyleSheet.absoluteFill}>
           {image ? <SkiaImage image={image} x={0} y={0} width={width} height={height} fit="fill" /> : layers}
         </Canvas>

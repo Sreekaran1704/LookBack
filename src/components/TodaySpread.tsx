@@ -1,14 +1,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
-import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ConfirmSheet } from './ConfirmSheet';
+import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { entriesRepository, newEntryId, resolvePhotoUri, type Entry } from '../data';
 import { formatDiaryDate, formatDisplayDate, resurfaceDate } from '../lib/dates';
-import { successHaptic, tapHaptic } from '../lib/haptics';
+import { tapHaptic } from '../lib/haptics';
 import { formatVoiceMs } from '../lib/voice';
 import { useTheme, withAlpha } from '../theme';
 import { revealKeepsake } from './KeepsakeReveal';
-import { useStatusPill } from './StatusPill';
+import { ReturnStamp } from './ReturnStamp';
+import { useReducedMotion } from 'react-native-reanimated';
 import { MentionSuggest } from './MentionSheet';
 import { usePeople } from '../hooks/useSharing';
 import { completeMention, finishedMentions, mentionLine, mentionSuggestions, toggleMention, typingMention, type Mention } from '../lib/mentions';
@@ -28,7 +30,7 @@ interface Props {
   /** The full writing page, for adding a photo or a voice note. */
   onWrite: (mode: 'photo' | 'voice') => void;
   /** Called as writing starts, so the page can scroll the spread above the keyboard. */
-  onStartWriting?: () => void;
+  onWritingChange?: (writing: boolean) => void;
 }
 
 /** The open book: its height for its width, the cover showing around the pages, and the page stack under them. */
@@ -50,12 +52,17 @@ const POLAROID = '#FBFAF6';
  * holds a photo as a taped polaroid or a voice note as a cassette in its pouch, or the date with "+ a photo" and
  * "+ your voice", which open the full writing page for those.
  */
-export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriting }: Props) {
+export function TodaySpread({ entry, today, width, onOpen, onWrite, onWritingChange }: Props) {
   const theme = useTheme();
   const { colors, typography, spacing } = theme;
-  const statusPill = useStatusPill();
+  const reduced = useReducedMotion();
+  const pending = useRef(false);
+  const [stamped, setStamped] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState('');
+  const [retry, setRetry] = useState<'photo' | 'page' | null>(null);
   const [saving, setSaving] = useState(false);
   // Friends tagged with "@" while writing here, as on the writing page; kept with the page.
   const [mentions, setMentions] = useState<Mention[]>([]);
@@ -107,6 +114,7 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
         <Texture kind="paper" opacity={0.4} />
         <View style={[{ width: '100%', aspectRatio: 1 }, vintageFilm(theme)]}>
           <Image source={{ uri }} style={{ flex: 1 }} contentFit="cover" transition={theme.motion.imageFadeMs} cachePolicy="memory-disk" />
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundImage: 'linear-gradient(126deg, rgba(255,255,255,0.20), transparent 45%, rgba(23,14,9,0.06))' }]} />
         </View>
         {/* A strip of tape holding it to the page. */}
         <View style={{ position: 'absolute', top: -8, left: polaroidW * 0.3, width: polaroidW * 0.4, height: 16, backgroundColor: TAPE_STRIP, transform: [{ rotate: '4deg' }], borderLeftWidth: 1, borderRightWidth: 1, borderColor: 'rgba(0,0,0,0.05)' }} />
@@ -154,39 +162,51 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
 
   // Writing on the page itself: the words become a text box in the same hand, and are kept when you're done.
   const startWriting = () => {
+    if (pending.current) return;
+    if (timer.current) clearTimeout(timer.current);
+    setStamped(false);
     tapHaptic();
     setDraft(entry?.text ?? '');
     setMentions(entry?.mentions ?? []);
     setWriting(true);
-    onStartWriting?.();
+    onWritingChange?.(true);
   };
-  const keep = async () => {
-    if (!writing || saving) return;
+  const keep = async (addPhoto = false) => {
+    if (!writing || pending.current) return;
     const text = draft;
     const before = entry?.mentions ?? [];
     const changed = text.trim() !== (entry?.text.trim() ?? '') || mentions.length !== before.length || mentions.some((m) => !before.some((b) => b.id === m.id));
     const empty = text.trim().length === 0 && !uri && !hasVoice;
     if (!changed || empty) {
       setWriting(false);
+      onWritingChange?.(false);
+      if (addPhoto) onWrite('photo');
       return;
     }
+    pending.current = true;
     setSaving(true);
     try {
       await entriesRepository.saveForDate({ id: entry?.id ?? newEntryId(), localDate: today, text, photo: { kind: 'keep' }, mentions });
-      successHaptic();
-      statusPill.show(`Kept until ${formatDisplayDate(resurfaceDate(today))}`);
+      Keyboard.dismiss();
       setWriting(false);
-      if (!entry) revealKeepsake(today);
-    } catch (error) {
-      Alert.alert("Couldn't keep it", error instanceof Error ? error.message : String(error));
+      onWritingChange?.(false);
+      if (addPhoto) { onWrite('photo'); return; }
+      setStamped(true);
+      timer.current = setTimeout(() => {
+        setStamped(false);
+        if (!entry) revealKeepsake(today);
+      }, reduced ? 650 : 1050);
+    } catch {
+      setRetry(addPhoto ? 'photo' : 'page');
     } finally {
+      pending.current = false;
       setSaving(false);
     }
   };
 
   const link = (label: string, onPress: () => void, a11y: string) => (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={a11y} hitSlop={8}>
-      <Text style={[typography.hand, { color: colors.sepia, fontSize: 18, lineHeight: 22, paddingRight: 0 }]}>{label} </Text>
+      <Text style={[typography.label, { color: colors.sepia, fontSize: 16, lineHeight: 22, paddingRight: 0 }]}>{label} </Text>
     </Pressable>
   );
 
@@ -203,8 +223,9 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
             onChangeText={onWords}
             // Not while a friend is being picked: tapping their name must not keep the page half-written.
             onBlur={() => {
-              if (!suggestions.length) void keep();
+              if (!suggestions.length && !retry) void keep();
             }}
+            editable={!saving}
             autoFocus
             multiline
             placeholder="What's weighing on you today?"
@@ -217,8 +238,12 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
             style={[typography.hand, { flex: 1, color: colors.inkBlue, fontSize: 19, lineHeight: LINE_GAP, marginTop: spacing.xs, padding: 0, paddingRight: 0 }]}
           />
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.xs }}>
-            {link('+ photo', () => onWrite('photo'), 'Add a photo or a voice note')}
-            {link(saving ? 'keeping…' : 'keep ✓', () => void keep(), "Keep today's page")}
+            <Pressable disabled={saving} accessibilityRole="button" accessibilityLabel="Add a photo or a voice note" hitSlop={6} onPress={() => void keep(true)}>
+              <Text style={[typography.label, { color: colors.sepia, fontSize: 15 }]}>+ photo</Text>
+            </Pressable>
+            <Pressable disabled={saving} accessibilityRole="button" accessibilityLabel="Keep today's page" hitSlop={6} onPress={() => void keep()}>
+              <Text style={[typography.label, { color: colors.sepia, fontSize: 15 }]}>{saving ? 'Saving…' : 'Keep ✓'}</Text>
+            </Pressable>
           </View>
         </>
       ) : (
@@ -230,7 +255,7 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
           ) : (
             <>
               <Text style={[typography.hand, { color: colors.inkBlue, fontSize: 21, lineHeight: LINE_GAP, marginTop: spacing.xs }]}>Dear me, </Text>
-              <Text style={[typography.hand, { color: withAlpha(colors.ink, 0.35), fontSize: 18, lineHeight: LINE_GAP }]}>what&apos;s weighing on you today? </Text>
+              <Text style={[typography.hand, { color: withAlpha(colors.ink, 0.64), fontSize: 18, lineHeight: LINE_GAP }]}>today I want to remember… </Text>
             </>
           )}
           {uri ? pouch : null}
@@ -298,6 +323,16 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
   return (
     <View>
       <Raster enabled={!writing}>{spread}</Raster>
+      {retry ? (
+        <ConfirmSheet visible title="Couldn’t save this page" message="Your words are still here. Try saving again before you leave."
+          cancelLabel="Edit" confirmLabel="Try again" confirmIcon="refresh"
+          onCancel={() => setRetry(null)} onConfirm={() => { setRetry(null); void keep(retry === 'photo'); }} />
+      ) : null}
+      {stamped ? (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 10 }}>
+          <ReturnStamp until={formatDisplayDate(resurfaceDate(today))} />
+        </View>
+      ) : null}
       {writing && mentions.length ? (
         <Text style={[typography.print, { color: colors.giltBright, textAlign: 'center', alignSelf: 'stretch', marginTop: spacing.sm }]}>{`${mentionLine(mentions)} `}</Text>
       ) : null}

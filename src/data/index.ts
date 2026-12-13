@@ -1,5 +1,5 @@
 export { entriesRepository, newEntryId, type EntriesRepository } from './entriesRepository';
-export { settingsRepository, DEFAULT_REMINDER, type SettingsRepository, type Profile } from './settingsRepository';
+export { settingsRepository, DEFAULT_REMINDER, DEFAULT_WRITING_REMINDER, type SettingsRepository, type Profile } from './settingsRepository';
 export { backupRepository, type BackupRepository, type BackupResult, type BackupStatus } from './backupRepository';
 export { resolvePhotoUri, widgetPhoto } from './photoStore';
 export { resolveVoiceUri } from './voiceStore';

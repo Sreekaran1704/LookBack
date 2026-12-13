@@ -1,11 +1,15 @@
 import { createChangeEmitter } from './changes';
 import { getDb } from './db';
+import { readBirthday } from '../lib/birthday';
 import { parsePortrait } from '../lib/portrait';
 import { parseLook, type Look } from '../theme/papers';
 import type { ReminderSettings, BackupInfo } from './types';
 
 export const DEFAULT_REMINDER: ReminderSettings = { enabled: false, hour: 9, minute: 0 };
 
+export const DEFAULT_WRITING_REMINDER: ReminderSettings = { enabled: false, hour: 20, minute: 0 };
+
+const KEY_WRITING_REMINDER = 'writingReminder';
 const KEY_REMINDER = 'reminder';
 /** The page look ({ paper, tone }); was 'system' | 'light' | 'dark' before paper colors (parseLook reads both). */
 const KEY_THEME = 'themeMode';
@@ -16,6 +20,8 @@ const KEY_AUTO_ACCEPT = 'pagesArriveByThemselves';
 const KEY_WIDGET_PERSON = 'widgetPerson';
 const KEY_WHATS_NEW = 'whatsNewSeen';
 const KEY_ADD_BACK_DISMISSED = 'addBackDismissed';
+const KEY_LAUNCH_SOUND = 'launchSound';
+const KEY_SHOW_KEEPSAKES = 'showKeepsakes';
 
 const NO_BACKUP: BackupInfo = { account: null, lastBackupAt: null };
 
@@ -24,16 +30,36 @@ export interface Profile {
   name: string;
   /** Your portrait's code (`lib/portrait.ts`), or null until you make one. It goes with the pages you give. */
   portrait: string | null;
+  birthday?: string;
+  /**
+   * When you last changed your name or portrait (ISO), so the Drive backup knows which copy is newer. '' = never by
+   * hand (an empty profile, one from before this was kept, or one filled in for you from your Google name).
+   */
+  updatedAt: string;
 }
 
 export interface SettingsRepository {
   getReminder(): Promise<ReminderSettings>;
   setReminder(patch: Partial<ReminderSettings>): Promise<ReminderSettings>;
+  getWritingReminder(): Promise<ReminderSettings>;
+  setWritingReminder(patch: Partial<ReminderSettings>): Promise<void>;
+  subscribeWritingReminder(listener: () => void): () => void;
+  /**
+   * A new paper, tone or cassette (not part of `subscribe`: everything listening there reloads and re-renders, which
+   * made the day/night switch stall; the theme has its own store).
+   */
+  subscribeLook(listener: () => void): () => void;
+  /** Your name or portrait was changed by hand (so the Drive copy should follow soon). */
+  subscribeProfileEdits(listener: () => void): () => void;
   getLook(): Promise<Look>;
   setLook(look: Look): Promise<void>;
   getProfile(): Promise<Profile>;
-  /** Changes only the fields given (setting your name keeps your portrait, and the other way round). */
-  setProfile(patch: Partial<Profile>): Promise<void>;
+  /**
+   * Changes only the fields given (setting your name keeps your portrait, and the other way round) and stamps it as
+   * changed now. `quiet`: keep the old stamp (a name filled in for you, not by you, mustn't beat your Drive copy).
+   * Restoring from Drive passes `updatedAt` itself.
+   */
+  setProfile(patch: Partial<Profile>, options?: { quiet?: boolean }): Promise<void>;
   /** Whether the first-run questions (name, paper, reminder, backup) have been answered. */
   getOnboarded(): Promise<boolean>;
   setOnboarded(done: boolean): Promise<void>;
@@ -41,6 +67,12 @@ export interface SettingsRepository {
   /** Whether pages from your people come in without asking (on unless turned off). */
   getAutoAccept(): Promise<boolean>;
   setAutoAccept(on: boolean): Promise<void>;
+  /** Whether the cassette clicks as the app opens (off unless turned on). */
+  getLaunchSound(): Promise<boolean>;
+  setLaunchSound(on: boolean): Promise<void>;
+  /** Whether finished keepsakes are put on display: on the shelves and around your portrait (on unless turned off). */
+  getShowKeepsakes(): Promise<boolean>;
+  setShowKeepsakes(on: boolean): Promise<void>;
   /** Whose pages the "From your person" widget shows (null: whoever gave you something last). */
   getWidgetPerson(): Promise<string | null>;
   setWidgetPerson(id: string | null): Promise<void>;
@@ -54,22 +86,26 @@ export interface SettingsRepository {
   subscribe(listener: () => void): () => void;
 }
 
-function parseReminder(raw: string | undefined): ReminderSettings {
-  if (!raw) return DEFAULT_REMINDER;
+function parseReminder(raw: string | null, fallback = DEFAULT_REMINDER): ReminderSettings {
+  if (!raw) return fallback;
   try {
     const value = JSON.parse(raw) as Partial<ReminderSettings>;
     return {
-      enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_REMINDER.enabled,
-      hour: typeof value.hour === 'number' ? value.hour : DEFAULT_REMINDER.hour,
-      minute: typeof value.minute === 'number' ? value.minute : DEFAULT_REMINDER.minute,
+      enabled: typeof value.enabled === 'boolean' ? value.enabled : fallback.enabled,
+      hour: typeof value.hour === 'number' ? value.hour : fallback.hour,
+      minute: typeof value.minute === 'number' ? value.minute : fallback.minute,
     };
   } catch {
-    return DEFAULT_REMINDER;
+    return fallback;
   }
 }
 
 function createSqliteSettingsRepository(): SettingsRepository {
   const changes = createChangeEmitter();
+  const writingReminderChanges = createChangeEmitter();
+  const lookChanges = createChangeEmitter();
+  /** Your name or portrait changed by hand (not filled in for you, not restored): it should reach Drive soon. */
+  const profileEdits = createChangeEmitter();
 
   async function read(key: string): Promise<string | null> {
     const db = await getDb();
@@ -77,10 +113,10 @@ function createSqliteSettingsRepository(): SettingsRepository {
     return row?.value ?? null;
   }
 
-  async function write(key: string, value: string): Promise<void> {
+  async function write(key: string, value: string, emitter = changes): Promise<void> {
     const db = await getDb();
     await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, value);
-    changes.emit();
+    emitter.emit();
   }
 
   async function getReminder(): Promise<ReminderSettings> {
@@ -89,7 +125,11 @@ function createSqliteSettingsRepository(): SettingsRepository {
       'SELECT value FROM settings WHERE key = ?',
       KEY_REMINDER,
     );
-    return parseReminder(row?.value);
+    return parseReminder(row?.value ?? null);
+  }
+
+  async function getWritingReminder(): Promise<ReminderSettings> {
+    return parseReminder(await read(KEY_WRITING_REMINDER), DEFAULT_WRITING_REMINDER);
   }
 
   async function getBackup(): Promise<BackupInfo> {
@@ -120,23 +160,37 @@ function createSqliteSettingsRepository(): SettingsRepository {
       changes.emit();
       return next;
     },
+    getWritingReminder,
+    async setWritingReminder(patch) {
+      await write(KEY_WRITING_REMINDER, JSON.stringify({ ...(await getWritingReminder()), ...patch }), writingReminderChanges);
+    },
+    subscribeWritingReminder: writingReminderChanges.subscribe,
+    subscribeLook: lookChanges.subscribe,
+    subscribeProfileEdits: profileEdits.subscribe,
     async getLook() {
       return parseLook(await read(KEY_THEME));
     },
     async setLook(look) {
-      await write(KEY_THEME, JSON.stringify(look));
+      await write(KEY_THEME, JSON.stringify(look), lookChanges);
     },
     async getProfile() {
       try {
         const value = JSON.parse((await read(KEY_PROFILE)) ?? '{}') as Partial<Profile>;
-        return { name: typeof value.name === 'string' ? value.name : '', portrait: parsePortrait(value.portrait) ? (value.portrait as string) : null };
+        return {
+          name: typeof value.name === 'string' ? value.name : '',
+          birthday: readBirthday(value.birthday),
+          portrait: parsePortrait(value.portrait) ? (value.portrait as string) : null,
+          updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : '',
+        };
       } catch {
-        return { name: '', portrait: null };
+        return { name: '', portrait: null, updatedAt: '' };
       }
     },
-    async setProfile(patch) {
+    async setProfile(patch, options) {
       const current = await repo.getProfile();
-      await write(KEY_PROFILE, JSON.stringify({ ...current, ...patch }));
+      const updatedAt = patch.updatedAt ?? (options?.quiet ? current.updatedAt : new Date().toISOString());
+      await write(KEY_PROFILE, JSON.stringify({ ...current, ...patch, updatedAt }));
+      if (!options?.quiet && patch.updatedAt === undefined) profileEdits.emit();
     },
     async getOnboarded() {
       return (await read(KEY_ONBOARDED)) === '1';
@@ -150,6 +204,18 @@ function createSqliteSettingsRepository(): SettingsRepository {
     },
     async setAutoAccept(on) {
       await write(KEY_AUTO_ACCEPT, on ? '1' : '0');
+    },
+    async getLaunchSound() {
+      return (await read(KEY_LAUNCH_SOUND)) === '1';
+    },
+    async setLaunchSound(on) {
+      await write(KEY_LAUNCH_SOUND, on ? '1' : '0');
+    },
+    async getShowKeepsakes() {
+      return (await read(KEY_SHOW_KEEPSAKES)) !== '0';
+    },
+    async setShowKeepsakes(on) {
+      await write(KEY_SHOW_KEEPSAKES, on ? '1' : '0');
     },
     async getWidgetPerson() {
       return (await read(KEY_WIDGET_PERSON)) || null;

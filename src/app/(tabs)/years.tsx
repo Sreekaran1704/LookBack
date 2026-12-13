@@ -1,3 +1,4 @@
+import { yearsScroll } from '../../components/keepsakeTargets';
 import { memo } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -30,15 +31,11 @@ function YearsScreen() {
   return (
     <View style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
-      <Animated.ScrollView contentContainerStyle={pageContent} onScroll={onScroll} scrollEventThrottle={16}>
+      <Animated.ScrollView ref={yearsScroll} contentContainerStyle={pageContent} onScroll={onScroll} scrollEventThrottle={16}>
         <PageHeader
           title="Years"
           count={years.length > 0 ? years.length : undefined}
-          subtitle={
-            oldest !== undefined
-              ? `${entries.length} ${entries.length === 1 ? 'memory' : 'memories'} since ${oldest}.\nOpen a year. Meet yourself again.`
-              : 'Your diaries will stand here.'
-          }
+          subtitle={oldest !== undefined ? undefined : 'Your diaries will stand here.'}
           accent={palette.secondary}
           buddyAccent={palette.primary}
           wall

@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import QRCode from 'react-native-qrcode-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { openBluetoothSettings } from '../../modules/lookback-nearby';
@@ -18,6 +18,8 @@ import { useTheme, withAlpha } from '../theme';
 import { PillButton } from './Buttons';
 import { PersonButton } from './PersonSeal';
 import { useInkCard } from './Screen';
+import { overOurApp } from '../device/away';
+import { EASE_OUT } from './transitions';
 
 /** The QR code's size, and the ring that pulses while the phone looks for (or shows itself to) people nearby. */
 const QR_SIZE = 184;
@@ -31,7 +33,7 @@ function Pulse({ icon, on }: { icon: React.ComponentProps<typeof Ionicons>['name
   const pulse = useSharedValue(0);
   useEffect(() => {
     if (reduceMotion || !on) return;
-    pulse.set(withRepeat(withTiming(1, { duration: PULSE_MS, easing: Easing.out(Easing.quad) }), -1, false));
+    pulse.set(withRepeat(withTiming(1, { duration: PULSE_MS, easing: EASE_OUT }), -1, false));
   }, [pulse, reduceMotion, on]);
   const ringStyle = useAnimatedStyle(() => ({ opacity: 0.55 * (1 - pulse.get()), transform: [{ scale: 0.6 + pulse.get() * 0.9 }] }));
   return (
@@ -55,7 +57,7 @@ function NearbyBlocked({ state, onRetry }: { state: NearbyState; onRetry: () => 
   if (state === 'offline')
     return (
       <>
-        <Text style={[typography.caption, { color: colors.inkMuted, textAlign: 'center', alignSelf: 'stretch' }]}>{"Couldn't reach LookBack's server, so people nearby can't find you yet. Check your connection."}</Text>
+        <Text style={[typography.caption, { color: colors.inkMuted, textAlign: 'center', alignSelf: 'stretch' }]}>{"Can't reach LookBack. Check your connection."}</Text>
         <PillButton label="Try again" icon="refresh" onPress={onRetry} />
       </>
     );
@@ -90,7 +92,7 @@ export function NearbyPeople({ state, people, onRetry, onPick, actionLabel, busy
         ) : compact ? (
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, alignSelf: 'stretch' }}>
             <Ionicons name="people-outline" size={18} color={colors.gilt} style={{ marginTop: 2 }} />
-            <Text style={[typography.caption, { color: colors.inkMuted, flex: 1 }]}>Looking for people beside you… ask them to open Shared on their phone.</Text>
+            <Text style={[typography.caption, { color: colors.inkMuted, flex: 1 }]}>Looking for people nearby…</Text>
           </View>
         ) : (
           <Text style={[typography.caption, { color: colors.inkMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
@@ -166,7 +168,7 @@ export function MyCard({ id, name, onDone, onBar = false }: { id: string; name: 
     svg.toDataURL((base64) => {
       sharingRepository
         .saveCodeImage(base64)
-        .then((uri) => Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: `Add ${name} on LookBack` }))
+        .then((uri) => overOurApp(() => Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: `Add ${name} on LookBack` })))
         // Shared: the card has done its job, so it folds away rather than waiting to be hidden by hand.
         .then(() => onDone?.())
         .catch((e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
@@ -214,7 +216,7 @@ export function ScanPerson({ visible, onPerson, onClose }: { visible: boolean; o
   // A code someone shared as a picture: pick it from your photos and read it.
   const fromPhoto = async () => {
     setPhotoProblem('');
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+    const result = await overOurApp(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 }));
     const asset = result.canceled ? undefined : result.assets[0];
     if (!asset) return;
     const codes = await scanFromURLAsync(asset.uri, ['qr']).catch(() => []);
@@ -257,9 +259,9 @@ export function ScanPerson({ visible, onPerson, onClose }: { visible: boolean; o
           ) : (
             <>
               <Text style={[typography.print, { color: colors.paperWhite, textAlign: 'center', alignSelf: 'stretch' }]}>
-                {permission?.canAskAgain === false ? 'Camera access is off for LookBack. You can switch it on in Settings, or add them nearby instead.' : 'LookBack needs the camera to scan their code.'}
+                {permission?.canAskAgain === false ? 'Camera is off for LookBack. Turn it on in Settings.' : 'LookBack needs the camera to scan their code.'}
               </Text>
-              {permission?.canAskAgain !== false ? <PillButton label="Allow the camera" icon="camera-outline" onPress={() => void requestPermission()} /> : null}
+              {permission?.canAskAgain !== false ? <PillButton label="Allow the camera" icon="camera-outline" onPress={() => void overOurApp(requestPermission)} /> : null}
               <PillButton label="From a photo" icon="images-outline" onPress={() => void fromPhoto()} />
               {photoProblem ? <Text style={[typography.caption, { color: colors.paperWhite, textAlign: 'center', alignSelf: 'stretch' }]}>{photoProblem}</Text> : null}
             </>

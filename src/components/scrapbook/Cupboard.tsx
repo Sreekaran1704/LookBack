@@ -11,8 +11,10 @@ import { useSvgId } from './shared';
 interface Props {
   /** What stands on each shelf, top shelf first: book spines, left to right. */
   shelves: ReactNode[][];
-  /** Sits at the right end of the bottom shelf (a bookend). */
+  /** Sits at the right end of a shelf (a bookend). */
   decor?: ReactNode;
+  /** Which shelf the decor stands on (top = 0); the bottom one unless given. */
+  decorShelf?: number;
   width: number;
 }
 
@@ -37,7 +39,7 @@ const GRAIN_DARK = '#000000';
  * edges catch the light and cast a soft shadow below, and two feet. The wood is drawn once and kept
  * as a texture, so it costs nothing while scrolling.
  */
-export const Cupboard = memo(function Cupboard({ shelves, decor, width }: Props) {
+export const Cupboard = memo(function Cupboard({ shelves, decor, decorShelf, width }: Props) {
   const theme = useTheme();
   const { colors, spacing, radii } = theme;
   const [height, setHeight] = useState(0);
@@ -160,7 +162,7 @@ export const Cupboard = memo(function Cupboard({ shelves, decor, width }: Props)
           <View key={r}>
             <View style={[styles.row, { paddingTop: spacing.xl, paddingHorizontal: SHELF_INSET, gap: BOOK_GAP }]}>
               {row}
-              {r === shelves.length - 1 && decor ? <View style={styles.decor}>{decor}</View> : null}
+              {r === Math.min(decorShelf ?? shelves.length - 1, shelves.length - 1) && decor ? <View style={styles.decor}>{decor}</View> : null}
             </View>
             <Shelf last={r === shelves.length - 1} />
           </View>

@@ -42,7 +42,7 @@ const MUTED_INK = 0.74;
 export function useBarPaper(): { bg: string; ink: string; muted: string; texture: number } {
   const theme = useTheme();
   if (theme.dark) return { bg: theme.nav.strip, ink: theme.nav.ink, muted: theme.nav.inkMuted, texture: 0.16 };
-  return { bg: theme.colors.panel, ink: theme.colors.ink, muted: withAlpha(theme.colors.ink, MUTED_INK), texture: 0.5 };
+  return { bg: theme.colors.panel, ink: theme.colors.ink, muted: withAlpha(theme.colors.ink, MUTED_INK), texture: 0.32 };
 }
 
 /** Height of the bar and the gap under it (without the room for the phone's own bar). */
@@ -200,8 +200,9 @@ export function Wash({ color, edge = false, marker = false }: { color: string; e
         flex: 1,
         borderRadius: control.radius - control.washInset + 2,
         backgroundColor: withAlpha(color, edge ? 0.12 : 0.2),
-        borderWidth: edge ? StyleSheet.hairlineWidth * 2 : 0,
-        borderColor: withAlpha(color, 0.6),
+        borderWidth: edge ? StyleSheet.hairlineWidth : 0,
+        boxShadow: edge ? 'inset 0px 2px 3px rgba(29,17,7,0.18)' : undefined,
+        borderColor: withAlpha(color, 0.35),
       }}
     />
   );
@@ -247,7 +248,7 @@ function BarItem({ tab, index, slide, barH }: { tab: PaperTab; index: number; sl
           </View>
         ) : null}
       </View>
-      <Text numberOfLines={1} style={[typography.small, { color, fontSize: labelSize, lineHeight: labelSize + 3, marginTop: 3, alignSelf: 'stretch', textAlign: 'center', fontWeight: lit ? '700' : '600', paddingRight: 0, letterSpacing: 0.3 }]}>
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[typography.small, { color, fontSize: labelSize, lineHeight: labelSize + 3, marginTop: 3, alignSelf: 'stretch', textAlign: 'center', fontWeight: lit ? '700' : '600', paddingRight: 0, letterSpacing: 0.3 }]}>
         {tab.label}
       </Text>
     </View>
@@ -268,7 +269,7 @@ function BarItem({ tab, index, slide, barH }: { tab: PaperTab; index: number; sl
       {slide ? (
         <>
           {content(muted, false)}
-          <Animated.View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }, litStyle]}>{content(ink, true, true)}</Animated.View>
+          <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }, litStyle]}>{content(ink, true, true)}</Animated.View>
         </>
       ) : (
         content(on ? ink : muted, on)

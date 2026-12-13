@@ -3,15 +3,17 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import Animated, { Easing, Keyframe, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import Animated, { Keyframe, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { CHARMS, type Keepsake, type PieceState } from '../lib/keepsake';
 import { monthName } from '../lib/yearSpread';
+import { useShowKeepsakes } from '../hooks/useData';
 import { ENAMELS, GOLD, GOLD_DARK, GOLD_LIGHT, SPARE_BEAD } from '../theme/keepsake';
 import { mixHex, useTheme, withAlpha } from '../theme';
 import type { IconName } from './Buttons';
 import { Texture } from './scrapbook/Texture';
+import { EASE_OUT } from './transitions';
 
-const KINETIC = Easing.bezier(0.16, 1, 0.3, 1);
+const KINETIC = EASE_OUT;
 /** A diary is this wide for its height. */
 const DIARY_RATIO = 0.78;
 /** How deep the year colour is taken for the leather (the same as the diaries in the cupboard). */
@@ -28,7 +30,7 @@ const arrive = (delay: number) => new Keyframe({
 const flash = (delay: number) => new Keyframe({
   0: { opacity: 0, transform: [{ scale: 0.4 }] },
   30: { opacity: 0.9, transform: [{ scale: 1 }] },
-  100: { opacity: 0, transform: [{ scale: 2.4 }], easing: Easing.out(Easing.quad) },
+  100: { opacity: 0, transform: [{ scale: 2.4 }], easing: EASE_OUT },
 }).delay(delay).duration(800);
 
 /** How wide a charm diary is when drawn `height` tall. */
@@ -204,8 +206,10 @@ function Charm({ state, size, enamel, icon, showIcon }: { state: PieceState; siz
 
 /**
  * What your portrait's necklace wears: this month's charms (their enamel colours), and once a month you finished
- * (every day written) is over, its charms stay on too. The necklace shows the newest few.
+ * (every day written) is over, its charms stay on too. The necklace shows the newest few. None when keepsakes are
+ * kept off display (You → Keepsakes on display).
  */
 export function useWornCharms(entries: readonly { localDate: string }[], today: string): string[] {
-  return useMemo(() => monthlyKeepsakes(entries.map((e) => e.localDate), today).filter((item) => item.kind === 'portrait' && item.placed).slice(0, 4).map((item) => ENAMELS[item.month % ENAMELS.length] ?? GOLD), [entries, today]);
+  const shown = useShowKeepsakes();
+  return useMemo(() => !shown ? [] : monthlyKeepsakes(entries.map((e) => e.localDate), today).filter((item) => item.kind === 'portrait' && item.placed).slice(0, 4).map((item) => ENAMELS[item.month % ENAMELS.length] ?? GOLD), [entries, today, shown]);
 }

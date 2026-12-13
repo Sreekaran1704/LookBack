@@ -1,13 +1,12 @@
 import { entriesRepository, settingsRepository, widgetPhoto } from '../data';
 import { sharingRepository } from '../data/sharingRepository';
 import { iconStateFor } from '../lib/appIcon';
-import { addDays, formatMonthDay, matchesOnThisDay, parseLocalDate, toLocalDate, yearProgress } from '../lib/dates';
+import { addDays, formatMonthDay, matchesOnThisDay, toLocalDate, yearProgress } from '../lib/dates';
 import { formatVoiceMs } from '../lib/voice';
 import { cassetteStyle, makeTheme } from '../theme';
 import type { PersonWidgetProps } from './PersonWidget';
 import type { TodayWidgetProps } from './TodayWidget';
 
-const LINE_LIMIT = 90;
 const WORDS_LIMIT = 220;
 
 /** Everything the Today widget shows, read through the repositories (it runs without the app open). */
@@ -27,7 +26,7 @@ export async function loadTodayWidget(now: Date = new Date()): Promise<TodayWidg
   const kind: TodayWidgetProps['kind'] = !entry ? 'empty' : photo ? 'photo' : entry.voicePath ? 'voice' : 'words';
   return {
     kind,
-    today: entry ? { id: entry.id, text: text.split('\n').slice(0, 2).join(' ').slice(0, LINE_LIMIT), hasPhoto: entry.photoPath !== null, hasVoice: entry.voicePath !== null } : null,
+    entryId: entry?.id ?? null,
     words: text.slice(0, WORDS_LIMIT),
     photo,
     voiceLabel: entry?.voicePath ? `${entry.voiceTitle || 'your voice'} · ${formatVoiceMs(entry.voiceMs)}` : null,
@@ -39,10 +38,6 @@ export async function loadTodayWidget(now: Date = new Date()): Promise<TodayWidg
     streak,
     paper: theme.paper,
     dark: theme.dark,
-    year: theme.year(parseLocalDate(todayDate).year),
-    ink: theme.colors.ink,
-    inkMuted: theme.colors.inkMuted,
-    paperWhite: theme.colors.paperWhite,
     cassette: cassetteStyle(look.cassette),
   };
 }
@@ -94,6 +89,7 @@ export async function loadPersonWidget(now: Date = new Date()): Promise<PersonWi
         }
       : null,
     paper: theme.paper,
+    dark: theme.dark,
     cassette: cassetteStyle(look.cassette),
   };
 }

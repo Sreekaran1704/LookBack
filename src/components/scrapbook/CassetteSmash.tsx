@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { thudHaptic } from '../../lib/haptics';
 import { Cassette } from './Cassette';
+import { EASE_OUT } from '../transitions';
 
 /** Hits it takes to break, how long the pieces take to fall, and the pieces (a grid, each a little uneven). */
 const HITS = 4;
@@ -99,7 +100,7 @@ export function CassetteSmash({ width, title, detail, onBroken }: { width: numbe
     shake.set(withSequence(withTiming(1, { duration: 45 }), withTiming(-0.7, { duration: 60 }), withTiming(0.3, { duration: 50 }), withTiming(0, { duration: 70 })));
     if (next.length >= HITS) {
       setBroken(true);
-      burst.set(withTiming(1, { duration: BURST_MS, easing: Easing.out(Easing.quad) }));
+      burst.set(withTiming(1, { duration: BURST_MS, easing: EASE_OUT }));
       setTimeout(onBroken, BURST_MS + 200);
     }
   };

@@ -1,5 +1,5 @@
 /**
- * A person's portrait (the little film-frame picture of them on the You and Shared pages): the choices they made in the
+ * A person's portrait (the little postage stamp of them on the You and Shared pages): the choices they made in the
  * portrait maker, a short code that carries them to the people they give pages to, and a default for anyone who hasn't
  * made one. Every option is open to everyone; nothing is grouped by gender. Pure module (no React Native imports).
  *
@@ -20,6 +20,7 @@ export const PORTRAIT_OPTIONS = {
   nose: ['small', 'button', 'broad', 'long'],
   mouth: ['smile', 'grin', 'neutral', 'smirk'],
   blush: ['none', 'blush'],
+  freckles: ['off', 'on'],
   hair: [
     'bald', 'buzz', 'crop', 'side part', 'quiff', 'fade', 'mullet', 'bob', 'waves', 'long', 'long curly', 'ponytail',
     'bun', 'top knot', 'afro', 'coils', 'twist-out', 'locs', 'box braids', 'cornrows',
@@ -44,7 +45,7 @@ export type Portrait = Record<PortraitPart, number>;
 /** The order parts are written in a code. Append only. */
 export const PART_KEYS: readonly PortraitPart[] = [
   'face', 'build', 'skin', 'eyes', 'eyeColor', 'lashes', 'brows', 'nose', 'mouth', 'blush', 'hair', 'hairColor', 'beard',
-  'cover', 'top', 'topColor', 'accessory', 'film', 'glasses', 'earrings',
+  'cover', 'top', 'topColor', 'accessory', 'film', 'glasses', 'earrings', 'freckles',
 ];
 
 /**
@@ -78,6 +79,7 @@ export const PORTRAIT_SECTIONS: readonly { part: PortraitPart; label: string; zo
   { part: 'face', label: 'Face shape', zoom: 'face' },
   { part: 'nose', label: 'Nose', zoom: 'mouth' },
   { part: 'mouth', label: 'Mouth', zoom: 'mouth' },
+  { part: 'freckles', label: 'Freckles', zoom: 'mouth' },
   { part: 'blush', label: 'Blush', zoom: 'mouth' },
   { part: 'eyes', label: 'Eyes', zoom: 'eyes' },
   { part: 'eyeColor', label: 'Eye colour', zoom: 'eyes', swatch: true },
@@ -96,16 +98,13 @@ export const PORTRAIT_SECTIONS: readonly { part: PortraitPart; label: string; zo
   { part: 'film', label: 'Film', zoom: 'whole' },
 ];
 
-/**
- * The maker's tabs, by where on you a part is: Face (skin, shape, nose, mouth, blush), Eyes, Hair (with facial hair and
- * head coverings) and Style (build, clothes, glasses, earrings, extras, film). Each holds some of PORTRAIT_SECTIONS, in order; `zoom` is
- * where the tab's own picture looks.
- */
-export const PORTRAIT_TABS: readonly { key: string; label: string; zoom: PortraitZoom; parts: readonly PortraitPart[] }[] = [
-  { key: 'face', label: 'Face', zoom: 'face', parts: ['skin', 'face', 'nose', 'mouth', 'blush'] },
-  { key: 'eyes', label: 'Eyes', zoom: 'eyes', parts: ['eyes', 'eyeColor', 'brows', 'lashes'] },
-  { key: 'hair', label: 'Hair', zoom: 'head', parts: ['hair', 'hairColor', 'beard', 'cover'] },
-  { key: 'style', label: 'Style', zoom: 'whole', parts: ['build', 'top', 'topColor', 'glasses', 'earrings', 'accessory', 'film'] },
+// The first part opens directly below the tab. Keep its colour choices adjacent.
+export const PORTRAIT_TABS: readonly { label: string; parts: readonly PortraitPart[] }[] = [
+  { label: 'Hair', parts: ['hair', 'hairColor', 'beard', 'cover'] },
+  { label: 'Face', parts: ['face', 'skin', 'freckles', 'blush', 'mouth', 'nose'] },
+  { label: 'Eyes', parts: ['eyes', 'eyeColor', 'brows', 'lashes'] },
+  { label: 'Outfit', parts: ['top', 'topColor', 'build'] },
+  { label: 'Extras', parts: ['glasses', 'earrings', 'accessory', 'film'] },
 ];
 
 /**
@@ -145,7 +144,9 @@ const RADIX = 36;
 const DEFAULT_FILM = 2;
 
 export function encodePortrait(p: Portrait): string {
-  return CODE_PREFIX + PART_KEYS.map((k) => p[k].toString(RADIX)).join('');
+  // Keep the previous code length for people who haven't opted into freckles.
+  const digits = PART_KEYS.map((k) => p[k].toString(RADIX)).join('');
+  return CODE_PREFIX + (p.freckles ? digits : digits.slice(0, -1));
 }
 
 /** Reads a code (from this phone or another): null when it isn't one, or names an option that doesn't exist. */
@@ -209,6 +210,7 @@ export function randomPortrait(random: () => number = Math.random, classic = fal
     brows: pick('brows'),
     nose: pick('nose'),
     mouth: pick('mouth'),
+    freckles: 0,
     blush: sometimes('blush', 0.4),
     hair: pick('hair'),
     hairColor: pick('hairColor'),

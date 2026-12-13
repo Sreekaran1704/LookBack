@@ -17,6 +17,8 @@ interface Props {
   uri?: string | null;
   /** The date at the top of the page ("The 20th of November, 2025"). */
   date: string;
+  /** The same date, shorter, for when the page is too narrow for `date` ("21st Dec, 2024"). */
+  shortDate?: string;
   /** A voice memory: a small cassette tucked into a paper pocket glued to the page. */
   voice?: { ms: number | null; player?: VoicePlayer };
   numberOfLines?: number;
@@ -41,6 +43,8 @@ const PAD_BOTTOM = 18;
 const HAND_SIZE = 23;
 const HAND_LINE = 28;
 const DATE_SIZE = 16;
+/** The date face's average letter width, in ems (to tell whether the long date fits). */
+const DATE_CHAR_EM = 0.46;
 const PHOTO_RATIO = 0.75;
 const CORNER = 16;
 const POCKET_RATIO = 0.42;
@@ -57,7 +61,7 @@ const REEL_TAPE = '#3A2A1A';
  * sepia print, a photo held by photo corners, a voice memory as a cassette in a paper pocket, and the person's own
  * words handwritten in blue-black ink on ruled lines. No tape, stickers or tilt: it's a page, not a scrap.
  */
-export const DiaryPage = memo(function DiaryPage({ width, text, uri, date, voice, numberOfLines, lift = 1, editor, reply, replyEditor }: Props) {
+export const DiaryPage = memo(function DiaryPage({ width, text, uri, date, shortDate, voice, numberOfLines, lift = 1, editor, reply, replyEditor }: Props) {
   const theme = useTheme();
   const { colors, typography } = theme;
   const k = width / BASE_WIDTH;
@@ -66,6 +70,9 @@ export const DiaryPage = memo(function DiaryPage({ width, text, uri, date, voice
   const [wordsH, setWordsH] = useState(0);
   const onWords = (e: LayoutChangeEvent) => setWordsH(e.nativeEvent.layout.height);
   const inner = width - (PAD_LEFT + PAD_RIGHT) * k;
+  // The long date at this size would run past the page (a small page in a pile): write the short one instead.
+  const dateSize = DATE_SIZE * Math.max(0.8, k);
+  const dateText = shortDate && date.length * dateSize * DATE_CHAR_EM > inner ? shortDate : date;
   const hasWords = text.trim().length > 0 || editor !== undefined;
   const ruled = Math.max(1, Math.floor(wordsH / lineH));
   const shape = { borderTopLeftRadius: 2, borderBottomLeftRadius: 2, borderTopRightRadius: 7 * k, borderBottomRightRadius: 7 * k };
@@ -91,8 +98,9 @@ export const DiaryPage = memo(function DiaryPage({ width, text, uri, date, voice
         ]}
       >
         <View style={{ position: 'absolute', left: MARGIN_AT * k, top: 0, bottom: 0, width: StyleSheet.hairlineWidth * 2, backgroundColor: colors.marginLine }} />
-        <Text numberOfLines={1} style={[typography.caption, { color: colors.sepia, fontSize: DATE_SIZE * Math.max(0.8, k), lineHeight: DATE_SIZE * Math.max(0.8, k) * 1.3 }]}>
-          {date}
+        {/* Shrinks to fit a small page rather than losing its year to "…" (full width: Android under-measures). */}
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55} style={[typography.caption, { color: colors.sepia, fontSize: DATE_SIZE * Math.max(0.8, k), lineHeight: DATE_SIZE * Math.max(0.8, k) * 1.3, alignSelf: 'stretch', paddingRight: 2 * k }]}>
+          {dateText}
         </Text>
 
         {uri ? <TuckedPhoto uri={uri} width={inner} k={k} /> : null}

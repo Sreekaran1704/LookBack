@@ -26,6 +26,7 @@ import { usePeople } from '../hooks/useSharing';
 import { portraitFor } from '../lib/portrait';
 import { FilmPortrait } from './scrapbook/FilmPortrait';
 import { Texture } from './scrapbook/Texture';
+import { EASE_OUT } from './transitions';
 
 /**
  * A page crossing from one phone to the other, the way AirDrop and Blip show it: the other person's seal at the top
@@ -58,7 +59,7 @@ function Ripple({ index, on, color }: { index: number; on: boolean; color: strin
       return;
     }
     t.set(0);
-    t.set(withDelay((RIPPLE_MS / RIPPLES) * index, withRepeat(withTiming(1, { duration: RIPPLE_MS, easing: Easing.out(Easing.quad) }), -1, false)));
+    t.set(withDelay((RIPPLE_MS / RIPPLES) * index, withRepeat(withTiming(1, { duration: RIPPLE_MS, easing: EASE_OUT }), -1, false)));
   }, [on, index, t]);
   const style = useAnimatedStyle(() => ({ opacity: 0.6 * (1 - t.get()) * (t.get() > 0 ? 1 : 0), transform: [{ scale: 1 + t.get() * 2.1 }] }));
   return <Animated.View pointerEvents="none" style={[styles.ripple, { width: SEAL, height: SEAL, borderRadius: SEAL / 2, borderColor: color }, style]} />;
@@ -154,7 +155,7 @@ export function GiftFlight({
   useEffect(() => {
     if (!visible) return;
     const target = state === 'done' || state === 'sealed' ? 1 : state === 'moving' ? Math.max(0.08, progress) : state === 'connecting' ? 0.04 : 0;
-    ring.set(withTiming(target, { duration: 420, easing: Easing.out(Easing.cubic) }));
+    ring.set(withTiming(target, { duration: 420, easing: EASE_OUT }));
     // The page leaves your hand as the bytes go (receiving: it comes down as they arrive).
     p.set(withTiming(state === 'done' || state === 'sealed' ? 1 : target * 0.75, { duration: state === 'done' || state === 'sealed' ? 520 : 420, easing: Easing.inOut(Easing.cubic) }));
     if (state === 'done' || state === 'sealed') {
@@ -165,7 +166,7 @@ export function GiftFlight({
     }
     if (state === 'failed' || state === 'declined') {
       rejectHaptic();
-      p.set(withTiming(0, { duration: 500, easing: Easing.out(Easing.cubic) }));
+      p.set(withTiming(0, { duration: 500, easing: EASE_OUT }));
       shake.set(withSequence(withTiming(1, { duration: 60 }), withTiming(-1, { duration: 80 }), withTiming(1, { duration: 80 }), withTiming(0, { duration: 60 })));
     }
   }, [visible, state, progress, direction, p, ring, landed, shake, sealPop]);
@@ -177,7 +178,8 @@ export function GiftFlight({
     const k = p.get();
     // Giving: from your hand up into their seal. Receiving: from their seal down into your hand.
     const along = direction === 'out' ? k : 1 - k;
-    const y = -travel * along;
+    const edge = state === 'done' && direction === 'out' ? Math.min(1, Math.max(0, landed.get())) : 0;
+    const y = -travel * along - edge * sealY;
     const scale = direction === 'out' ? interpolate(k, [0, 0.75, 1], [1, 0.62, 0.08]) : interpolate(k, [0, 1], [0.12, 1]);
     const lift = Math.sin(Math.PI * k) * 38; // a gentle arc
     const tilt = (direction === 'out' ? -1 : 1) * interpolate(k, [0, 0.5, 1], [-3, 7, 0]);
@@ -193,9 +195,9 @@ export function GiftFlight({
   const stuck = problem && (state === 'failed' || state === 'waiting') ? problem : null;
   const problemWords = stuck
     ? {
-        gone: { line: `${name}'s account is gone`, sub: 'They deleted their sharing account, so they have a new one now. Add them again (their code, or beside you), then give it to them.' },
-        offline: { line: `You're offline`, sub: "It'll go by itself as soon as you're back on Wi-Fi or mobile data." },
-        unreachable: { line: `Couldn't reach ${name}'s phone`, sub: 'Some mobile networks block phone-to-phone connections. Trying again… On the same Wi-Fi it always goes.' },
+        gone: { line: `${name}'s account is gone`, sub: 'Add them again with their new code.' },
+        offline: { line: `You're offline`, sub: "It'll go once you're back online." },
+        unreachable: { line: `Couldn't reach ${name}'s phone`, sub: 'Trying again… On the same Wi-Fi it always goes.' },
         changed:
           direction === 'out'
             ? { line: `${name}'s phone has changed`, sub: 'To be sure it\'s really them, scan their code again, then give it again.' }
@@ -226,10 +228,10 @@ export function GiftFlight({
   const sub = problemWords
     ? problemWords.sub
     : state === 'sealed'
-      ? `Their phone wasn't reachable, so it waits for them sealed: only ${name}'s phone can open it, and it's thrown away once they have it.`
+      ? `Sealed until ${name}'s phone is back. Only theirs can open it.`
       : state === 'done'
       ? direction === 'out'
-        ? 'Straight from your phone to theirs. Nothing was kept anywhere in between.'
+        ? 'Straight from your phone to theirs.'
         : 'Kept on this phone only.'
       : live
         ? 'Phone to phone, encrypted end to end.'
@@ -246,7 +248,7 @@ export function GiftFlight({
             ))}
             <ProgressRing progress={ring} color={colors.gilt} track={withAlpha(colors.paperWhite, 0.15)} />
             <View style={{ alignItems: 'center', justifyContent: 'center', boxShadow: theme.shadow(undefined, 1.4) }}>
-              <FilmPortrait portrait={portraitFor(person?.portrait, name)} size={PORTRAIT_H} hole={theme.paper.darkDeep} />
+              <FilmPortrait name={name} portrait={portraitFor(person?.portrait, name)} size={PORTRAIT_H} hole={theme.paper.darkDeep} />
               <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: 3, alignItems: 'center', justifyContent: 'center', backgroundColor: withAlpha(colors.green, 0.92) }, tickStyle]}>
                 <Ionicons name="checkmark" size={58} color={colors.paperWhite} />
               </Animated.View>

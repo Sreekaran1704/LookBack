@@ -8,6 +8,7 @@ import { settingsRepository } from './settingsRepository';
 import { socialClient, socialConfigured } from './social/client';
 import { forgetAlerts } from './social/alerts';
 import { startPostman, stopPostman } from './social/postman';
+import { overOurApp } from '../device/away';
 
 /**
  * Your account. On Android it's your Google account, connected once for everything: it backs your diary up to your own
@@ -92,7 +93,7 @@ export const accountRepository = {
     // Apple gives the name only the first time: use it if the diary has none yet.
     const given = credential.fullName?.givenName;
     const profile = await settingsRepository.getProfile();
-    if (!profile.name && given) await settingsRepository.setProfile({ name: given.slice(0, 24) });
+    if (!profile.name && given) await settingsRepository.setProfile({ name: given.slice(0, 24) }, { quiet: true });
     changes.emit();
     return data.user?.email ?? credential.email ?? 'Apple ID';
   },
@@ -113,7 +114,7 @@ export const accountRepository = {
     const identity = await chooseGoogleIdentity(digest);
     if (!identity) return null;
     const email = identity.user.email ?? identity.user.id;
-    const drive = await GoogleOneTapSignIn.requestScopes([DRIVE_SCOPE]);
+    const drive = await overOurApp(() => GoogleOneTapSignIn.requestScopes([DRIVE_SCOPE]));
     if (!drive.accessToken) return null;
     await settingsRepository.setBackup({ account: email, lastBackupAt: null });
     // Signed in with Apple already: Google is only the Drive here (signing in with it would make a second account).
@@ -124,7 +125,7 @@ export const accountRepository = {
       await startPostman().catch(() => undefined);
     }
     const profile = await settingsRepository.getProfile();
-    if (!profile.name && identity.user.givenName) await settingsRepository.setProfile({ name: identity.user.givenName.slice(0, 24) });
+    if (!profile.name && identity.user.givenName) await settingsRepository.setProfile({ name: identity.user.givenName.slice(0, 24) }, { quiet: true });
     changes.emit();
     return email;
   },

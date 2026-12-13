@@ -16,6 +16,7 @@ import {
 import { cassetteStyle, type CassetteStyle } from './cassettes';
 import { cardColors, DAY_CARD_LIFT, DEFAULT_LOOK, navColors, paperByName, type CardColors, type Look, type NavColors, type Paper } from './papers';
 import { mixHex, withAlpha, yearPalette, type YearPalette } from './yearColors';
+import { scaledSpacing, type Spacing } from './layout';
 
 export interface Theme {
   scheme: 'light' | 'dark';
@@ -31,7 +32,8 @@ export interface Theme {
   /** The cassette the person picked: the app icon and every cassette drawn in the app. */
   cassette: CassetteStyle;
   colors: ColorTokens;
-  spacing: typeof spacing;
+  /** The gaps, scaled to the window's width (`layoutScale`): the same layout breathes the same on every phone. */
+  spacing: Spacing;
   /** One size and make for every control (bar, buttons, slips, switches). */
   control: typeof control;
   radii: typeof radii;
@@ -54,8 +56,8 @@ const STITCH_ALPHA = 0.5;
 const CARD_DIM_NIGHT = 0.06;
 
 /** The whole theme for a look: the chosen leather as the desk (the cover every page sits on), by day or lamplight. */
-export function makeTheme(look: Look): Theme {
-  const key = `${look.paper}:${look.tone}:${look.cassette}`;
+export function makeTheme(look: Look, scale = 1): Theme {
+  const key = `${look.paper}:${look.tone}:${look.cassette}:${scale}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const paper = paperByName(look.paper);
@@ -95,6 +97,7 @@ export function makeTheme(look: Look): Theme {
     cassette: cassetteStyle(look.cassette),
     colors,
     ...base,
+    spacing: scale === 1 ? spacing : scaledSpacing(scale),
     // Soft warm shadows on the pale day cover; deep ones at night.
     shadow: (_tint, lift = 1) => paperShadow(colors.shadowBase, lift, dark),
   };
@@ -130,3 +133,4 @@ export * from './tokens';
 export * from './yearColors';
 export * from './papers';
 export * from './cassettes';
+export * from './layout';

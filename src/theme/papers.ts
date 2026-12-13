@@ -72,6 +72,9 @@ export function paperByName(name: string | null | undefined): Paper {
 }
 
 /** Reads a stored look, tolerating missing or old values (the old setting was just 'system' | 'light' | 'dark'). */
+/** Cassettes that were once the default, saved with looks nobody chose them in. */
+const OLD_DEFAULT_CASSETTES: readonly CassetteStyleId[] = ['clear', 'metal'];
+
 export function parseLook(raw: string | null | undefined): Look {
   if (!raw) return DEFAULT_LOOK;
   if (raw === 'dark' || raw === 'light') return { paper: DEFAULT_PAPER, tone: raw, cassette: DEFAULT_CASSETTE };
@@ -81,9 +84,9 @@ export function parseLook(raw: string | null | undefined): Look {
     return {
       paper: PAPERS.some((p) => p.name === name) ? (name as string) : DEFAULT_PAPER,
       tone: value.tone === 'dark' ? 'dark' : 'light',
-      // Clear was the default before 1.3.3 and was saved with every look, picked or not: unless the person picked a
-      // cassette themselves, they move to the new default (metal).
-      cassette: isCassetteStyleId(value.cassette) && (value.cassetteChosen === true || value.cassette !== 'clear') ? value.cassette : DEFAULT_CASSETTE,
+      // The default was saved with every look, picked or not (clear before 1.3.3, metal until 1.5.3): unless the person
+      // picked a cassette themselves, an old default moves to the new one (ivory).
+      cassette: isCassetteStyleId(value.cassette) && (value.cassetteChosen === true || !OLD_DEFAULT_CASSETTES.includes(value.cassette)) ? value.cassette : DEFAULT_CASSETTE,
       ...(value.cassetteChosen === true ? { cassetteChosen: true } : {}),
     };
   } catch {

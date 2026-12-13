@@ -8,6 +8,8 @@
 import { parseMentions, type Mention } from './mentions';
 import type { Capsule } from './capsule';
 import { isValidLocalDate, type LocalDate } from './dates';
+import { readBirthday } from './birthday';
+import { parsePortrait } from './portrait';
 import { parseWave } from './voice';
 
 export const BACKUP_VERSION = 1;
@@ -56,13 +58,24 @@ export interface BackupManifest {
   deleted: Tombstone[];
   capsules?: BackupCapsule[];
   deletedCapsules?: Tombstone[];
+  /** Your name and portrait, so a reinstall gets them back (added later; older backups lack it). */
+  profile?: BackupProfile;
+}
+
+/** Who the diary belongs to: the name on the cover and the portrait code (`lib/portrait.ts`). */
+export interface BackupProfile {
+  name: string;
+  portrait: string | null;
+  birthday?: string;
+  /** When it was last changed by hand (ISO); '' = never (filled in for you, or from before this was kept). */
+  updatedAt: string;
 }
 
 export function buildManifest(
   entries: readonly BackupEntry[],
   exportedAt: string,
   deleted: readonly Tombstone[] = [],
-  extras: { capsules: readonly BackupCapsule[]; deleted: readonly Tombstone[] } = { capsules: [], deleted: [] },
+  extras: { capsules: readonly BackupCapsule[]; deleted: readonly Tombstone[]; profile?: BackupProfile | null } = { capsules: [], deleted: [] },
 ): BackupManifest {
   return {
     version: BACKUP_VERSION,
@@ -71,6 +84,7 @@ export function buildManifest(
     deleted: [...deleted].sort((a, b) => a.id.localeCompare(b.id)),
     ...(extras.capsules.length ? { capsules: [...extras.capsules].sort((a, b) => a.id.localeCompare(b.id)) } : {}),
     ...(extras.deleted.length ? { deletedCapsules: [...extras.deleted].sort((a, b) => a.id.localeCompare(b.id)) } : {}),
+    ...(extras.profile ? { profile: extras.profile } : {}),
   };
 }
 
@@ -133,7 +147,48 @@ export function parseManifest(json: string): BackupManifest {
   return {
     version: data.version, exportedAt: str(data.exportedAt) ? data.exportedAt : '', entries,
     deleted: readTombstones(data.deleted), capsules, deletedCapsules: readTombstones(data.deletedCapsules),
+    ...(readProfile(data.profile) ? { profile: readProfile(data.profile) as BackupProfile } : {}),
   };
+}
+
+function readProfile(value: unknown): BackupProfile | null {
+  const p = value as Partial<BackupProfile> | null;
+  if (!p || typeof p !== 'object') return null;
+  const name = str(p.name) ? p.name.slice(0, 24) : '';
+  const portrait = parsePortrait(p.portrait) ? (p.portrait as string) : null;
+  const birthday = readBirthday(p.birthday);
+  if (!name && !portrait && !birthday) return null;
+  return { name, portrait, ...(birthday ? { birthday } : {}), updatedAt: str(p.updatedAt) ? p.updatedAt : '' };
+}
+
+/** True when there is nothing in it worth keeping (a fresh install before the first run's questions). */
+function isEmptyProfile(p: BackupProfile | null | undefined): boolean {
+  return !p || (!p.name && !p.portrait && !p.birthday);
+}
+
+export interface ProfilePlan {
+  /** What both sides hold once the sync is done (null: neither side has one). */
+  merged: BackupProfile | null;
+  /** The phone should take this one (a reinstall, or a newer change made on another phone). */
+  writeLocal: BackupProfile | null;
+  /** The manifest must be rewritten with `merged`. */
+  remoteChanged: boolean;
+}
+
+/**
+ * Your name and portrait: an empty side always takes the other's (a reinstall gets its portrait back), otherwise the
+ * one changed by hand most recently wins; a tie goes to the phone.
+ */
+export function mergeProfile(local: BackupProfile | null | undefined, remote: BackupProfile | null | undefined): ProfilePlan {
+  const same = (a: BackupProfile, b: BackupProfile) => a.name === b.name && a.portrait === b.portrait && a.birthday === b.birthday && a.updatedAt === b.updatedAt;
+  if (isEmptyProfile(local)) {
+    if (isEmptyProfile(remote) || !remote) return { merged: null, writeLocal: null, remoteChanged: false };
+    return { merged: remote, writeLocal: remote, remoteChanged: false };
+  }
+  const mine = local as BackupProfile;
+  if (isEmptyProfile(remote) || !remote) return { merged: mine, writeLocal: null, remoteChanged: true };
+  if (remote.updatedAt > mine.updatedAt) return { merged: remote, writeLocal: same(remote, mine) ? null : remote, remoteChanged: false };
+  return { merged: mine, writeLocal: null, remoteChanged: !same(remote, mine) };
 }
 
 function readTombstones(items: unknown): Tombstone[] {

@@ -23,7 +23,7 @@ export function GiftArrival() {
       <ConfirmSheet
         visible
         title={`${gift.name}'s phone has changed`}
-        message={`Someone is giving you a page as ${gift.name}, but not from the phone you added. If they got a new phone or reinstalled LookBack, scan their code again (Shared → Scan), then they can give it again.`}
+        message={`This page says it's from ${gift.name}, but from a different phone. If they changed phones, scan their code again.`}
         confirmLabel="OK"
         confirmIcon="shield-checkmark-outline"
         cancelLabel="Close"

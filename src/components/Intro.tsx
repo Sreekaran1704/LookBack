@@ -1,16 +1,16 @@
 import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { Image } from 'expo-image';
 import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions } from 'react-native';
-import Animated, { Easing, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming, type SharedValue } from 'react-native-reanimated';
-import { resolvePhotoUri, type Entry } from '../data';
-import { tapHaptic, thudHaptic } from '../lib/haptics';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Animated, { Easing, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated';
+import { settingsRepository, type Entry } from '../data';
+import { tapHaptic } from '../lib/haptics';
 import { useTheme, withAlpha } from '../theme';
+import { cassetteFace } from '../theme/cassetteFaces';
 import { Cassette } from './scrapbook/Cassette';
+import { EASE_OUT } from './transitions';
 
 interface Props {
-  /** The memories that fast-forward through the tape (newest first). */
   entries: Entry[];
   today: string;
   onDone: () => void;
@@ -18,168 +18,213 @@ interface Props {
 
 /** The splash's background (app.json → expo-splash-screen → backgroundColor), so nothing jumps when it hides. */
 const SPLASH_BG = '#0B0B0C';
-/** The cassette, as a share of the screen's width. */
-const CASSETTE_SHARE = 0.74;
+/** The cassette, as a share of the screen's width, and the tilt it settles at. */
+const CASSETTE_SHARE = 0.7;
+const SETTLE_TILT = -2;
 
-/** The beats: the tile becomes the cassette, the motor starts, memories fast-forward through it, it opens up. */
-const MORPH_MS = 260;
-const PLAY_AT_MS = 200;
-const BLOOM_AT_MS = 260;
-const BLOOM_MS = 1500;
-const BLOOM_STAGGER_MS = 140;
-const REEL_AT_MS = 420;
-const REEL_MS = 1500;
-const OPEN_AT_MS = REEL_AT_MS + REEL_MS + 60;
+/**
+ * The three beats (ms from the clock's start; the user found a first 800 ms cut too fast to follow):
+ * 0–450 the cassette settles in with a slight tilt while a narrow reflection runs across it;
+ * 450–1000 the take-up reel starts, pulls the tape taut and catches the other one (one soft click, `CATCH_AT`);
+ * 1000–2100 a strip of tape draws out of the head opening and lies down on the first rule of today's page, and the dark
+ * sheet parts along that line (top half up with the cassette, bottom half down), so the page comes into view around
+ * the tape. Only transforms move while it parts: nothing is blended over the whole screen.
+ */
+const SETTLE_MS = 450;
+const SHINE_MS = 700;
+const TAKEUP_AT = 450;
+const CATCH_AT = 760;
+const TAPE_AT = 1000;
+const DRAW_MS = 380;
+const LAY_AT = 1250;
+const LAY_MS = 420;
+const OPEN_AT = 1500;
 const OPEN_MS = 560;
-/** How many memories go through, and how fast the first and last pass (they speed up, like fast-forward). */
-const MAX_CHIPS = 14;
-const FIRST_PASS_MS = 620;
-const LAST_PASS_MS = 170;
-const CHIP_W = 64;
+const TAPE_FADE_MS = 160;
+/** How fast the reels run once both turn (degrees per ms), and the strip of tape's thickness. */
+const REEL_SPEED = 1.5;
+const TAPE_PX = 2.4;
+/** Where today's page's first rule sits, as a share of the screen's height (the strip lies down there). */
+const FIRST_RULE_SHARE = 0.41;
+/** How soft the parting edges of the dark sheet are (px). */
+const FEATHER = 90;
+/**
+ * The clock starts once frames arrive on time (`CALM_FRAMES` in a row, each under `CALM_GAP_MS` apart): the home page
+ * underneath is drawn for the first time right after mounting (~220 ms, then a few slow frames on the phone), still
+ * hidden under the dark sheet, so that doesn't eat the opening beat. `CALM_MAX_MS` caps the wait.
+ */
+const CALM_FRAMES = 4;
+const CALM_GAP_MS = 20;
+const CALM_MAX_MS = 1200;
 
-/** Sounds: the motor starting with the tape squealing over the head, and the squeal as it runs out. */
-const SCREECH_START = require('../../assets/sounds/tape-screech-start.wav');
-const SCREECH_END = require('../../assets/sounds/tape-screech-end.wav');
-const MOTOR_START = require('../../assets/sounds/tape-start.wav');
-const SOUND_VOLUME = 0.5;
+const CLICK = require('../../assets/sounds/tape-clunk.wav');
+const CLICK_VOLUME = 0.35;
 
-function play(player: AudioPlayer) {
-  player.seekTo(0).then(() => player.play()).catch(() => undefined);
-}
 function setVolume(player: AudioPlayer, volume: number) {
   player.volume = volume;
 }
-
-interface Chip {
-  key: string;
-  uri: string | null;
-  words: string;
-  start: number;
-  dur: number;
-  dy: number;
-  tilt: number;
+function remember(ref: { current: boolean }, value: boolean) {
+  ref.current = value;
 }
 
 /**
- * The startup moment, built around the diary's cassette. The native splash is only the dark background, so the app opens
- * straight into this: the cassette comes up out of the dark. Its motor starts with a squeal of tape, its reels turn, and
- * watercolour washes bloom out behind it in the paper's colours and the years' colours. Then your memories fast-forward
- * through it, photos and first lines going in one side and out the other, faster and faster, until it runs out with a
- * squeal and opens up, the colour spreading, onto the home page that has been rendering underneath. Tap to skip; with
- * "reduce motion" it is a short fade.
+ * The startup moment: the app's own cassette arriving, catching and threading itself onto today's page. The native
+ * splash is only the dark background, so the app opens straight into it. Tap to skip; with "reduce motion" it is a
+ * short fade. The click is opt-in (You → Launch sound). Nothing in React changes while it runs (a mid-motion
+ * re-render cost a 29 ms frame).
  */
-export function Intro({ entries, onDone }: Props) {
+export function Intro({ onDone }: Props) {
   const theme = useTheme();
-  const { colors, typography, spacing } = theme;
   const { width: W, height: H } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
   const [armed, setArmed] = useState(false);
-  const [spinning, setSpinning] = useState(false);
-  const exit = useSharedValue(0);
-  const morph = useSharedValue(0);
-  const reel = useSharedValue(0);
-  const open = useSharedValue(0);
-  const blooms = useSharedValue(0);
   const leaving = useRef(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const screechStart = useAudioPlayer(SCREECH_START);
-  const screechEnd = useAudioPlayer(SCREECH_END);
-  const motor = useAudioPlayer(MOTOR_START);
+  const withSound = useRef(false);
+  const click = useAudioPlayer(CLICK);
+
+  const settle = useSharedValue(0);
+  const shine = useSharedValue(0);
+  const left = useSharedValue(0);
+  const right = useSharedValue(0);
+  const draw = useSharedValue(0);
+  const lay = useSharedValue(0);
+  const open = useSharedValue(0);
+  const fade = useSharedValue(0);
+  const reels = useMemo(() => [left, right] as const, [left, right]);
+
   useEffect(() => {
-    [screechStart, screechEnd, motor].forEach((p) => setVolume(p, SOUND_VOLUME));
-  }, [screechStart, screechEnd, motor]);
+    setVolume(click, CLICK_VOLUME);
+    settingsRepository.getLaunchSound().then((on) => remember(withSound, on), () => undefined);
+  }, [click]);
 
   const cassW = W * CASSETTE_SHARE;
   const cassH = cassW * 0.63;
-  const cx = W / 2;
-  const cy = H / 2;
-  // The tape's line through the cassette: the middle of its window.
-  const tapeY = cy - cassH / 2 + cassH * 0.49;
-
-  // The memories, newest first; photos as little prints, words as slips. With none yet, blank slips go through.
-  const chips: Chip[] = useMemo(() => {
-    const source = entries.slice(0, MAX_CHIPS);
-    const n = Math.max(source.length, 8);
-    const list: Chip[] = [];
-    for (let i = 0; i < n; i++) {
-      const e = source[i];
-      const k = n > 1 ? i / (n - 1) : 0;
-      const dur = FIRST_PASS_MS + (LAST_PASS_MS - FIRST_PASS_MS) * k;
-      const prev = list[i - 1];
-      const start = prev ? prev.start + prev.dur * 0.42 : 0;
-      list.push({ key: e?.id ?? `blank-${i}`, uri: e?.photoPath ? resolvePhotoUri(e.photoPath) : null, words: e?.text.trim().split('\n')[0]?.slice(0, 28) ?? '', start, dur, dy: ((i * 37) % 11) - 5, tilt: ((i * 53) % 13) - 6 });
-    }
-    return list;
-  }, [entries]);
-
-  // Watercolour: soft blooms in the paper's two accents and this and recent years' colours.
-  const bloomColors = useMemo(() => {
-    const y = new Date().getFullYear();
-    return [theme.paper.dots, theme.year(y).primary, theme.paper.accent2, theme.year(y - 1).primary, theme.year(y - 2).primary, theme.paper.dots];
-  }, [theme]);
+  const cassX = (W - cassW) / 2;
+  const cassY = H * 0.42 - cassH / 2;
+  const corner = cassetteFace(theme.cassette.id).corner * (cassW / 100);
+  // The head opening at the foot of the cassette, where the tape shows; and the rule it lies down on.
+  const headY = cassY + cassH * (61.9 / 63);
+  const ruleY = H * FIRST_RULE_SHARE;
+  const tapeW = W - theme.spacing.gutter * 2;
+  // The two halves of the dark sheet, overlapping by a feather each side of the rule so the seam is closed at rest.
+  const topH = ruleY + FEATHER;
+  const bottomTop = ruleY - FEATHER;
+  const clear = withAlpha(SPLASH_BG, 0);
 
   const finish = useCallback(() => onDone(), [onDone]);
-  const leave = useCallback(
-    (fast = false) => {
-      if (leaving.current) return;
-      leaving.current = true;
-      timers.current.forEach(clearTimeout);
-      exit.set(
-        withTiming(1, { duration: fast ? 220 : OPEN_MS, easing: Easing.out(Easing.cubic) }, (done) => {
-          if (done) runOnJS(finish)();
-        }),
-      );
-    },
-    [exit, finish],
-  );
+  const leave = useCallback((fast: boolean) => {
+    if (leaving.current) return;
+    leaving.current = true;
+    timers.current.forEach(clearTimeout);
+    const ms = fast ? 260 : OPEN_MS;
+    if (fast) lay.set(withTiming(1, { duration: 200 }));
+    open.set(withTiming(1, { duration: ms, easing: Easing.inOut(Easing.cubic) }));
+    fade.set(withDelay(Math.max(0, ms - TAPE_FADE_MS), withTiming(1, { duration: TAPE_FADE_MS }, (done) => {
+      if (done) runOnJS(finish)();
+    })));
+  }, [lay, open, fade, finish]);
 
-  // The native splash is only the dark background, the same as this one: hide it as soon as this is on screen and start.
-  const onShown = useCallback(() => {
-    SplashScreen.hideAsync().catch(() => undefined);
-    setArmed(true);
-  }, []);
+  // The native splash is the same dark sheet: hide it as soon as this is on screen. Start the clock a few frames
+  // later, once the page underneath has had its (slow) first draw.
   useEffect(() => {
-    const frame = requestAnimationFrame(onShown);
-    return () => cancelAnimationFrame(frame);
-  }, [onShown]);
+    let first = 0;
+    let last = 0;
+    let calm = 0;
+    let id = 0;
+    const tick = (now: number) => {
+      if (!first) {
+        first = now;
+        SplashScreen.hideAsync().catch(() => undefined);
+      } else {
+        calm = now - last < CALM_GAP_MS ? calm + 1 : 0;
+      }
+      last = now;
+      if (calm >= CALM_FRAMES || now - first > CALM_MAX_MS) setArmed(true);
+      else id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   useEffect(() => {
     if (!armed) return;
     const at = (ms: number, fn: () => void) => timers.current.push(setTimeout(fn, ms));
     if (reduceMotion) {
-      morph.set(withTiming(1, { duration: theme.motion.imageFadeMs }));
-      at(theme.motion.introReducedHoldMs, () => leave());
+      settle.set(withTiming(1, { duration: theme.motion.imageFadeMs }));
+      at(theme.motion.introReducedHoldMs, () => leave(true));
     } else {
-      morph.set(withTiming(1, { duration: MORPH_MS, easing: Easing.out(Easing.cubic) }));
-      at(PLAY_AT_MS, () => {
-        thudHaptic();
-        play(motor);
-        play(screechStart);
-        setSpinning(true);
+      // Beat 1: in from a touch above and bigger, turning to rest at a slight tilt; the light runs across it.
+      settle.set(withTiming(1, { duration: SETTLE_MS, easing: EASE_OUT }));
+      shine.set(withTiming(1, { duration: SHINE_MS, easing: Easing.inOut(Easing.quad) }));
+      // Beat 2: the take-up reel winds up to speed, the other is pulled along once the tape is taut.
+      const runFor = OPEN_AT + OPEN_MS - TAPE_AT + 200;
+      const spinUp = (from: number) => {
+        const ms = TAPE_AT - from;
+        const angle = (REEL_SPEED * ms) / 2;
+        return withDelay(from, withSequence(
+          withTiming(angle, { duration: ms, easing: Easing.in(Easing.quad) }),
+          withTiming(angle + REEL_SPEED * runFor, { duration: runFor, easing: Easing.linear }),
+        ));
+      };
+      right.set(spinUp(TAKEUP_AT));
+      left.set(spinUp(CATCH_AT));
+      at(CATCH_AT, () => {
+        tapHaptic();
+        if (withSound.current) click.seekTo(0).then(() => click.play()).catch(() => undefined);
       });
-      blooms.set(withDelay(BLOOM_AT_MS, withTiming(1, { duration: BLOOM_MS, easing: Easing.out(Easing.quad) })));
-      reel.set(withDelay(REEL_AT_MS, withTiming(1, { duration: REEL_MS, easing: Easing.linear })));
-      at(OPEN_AT_MS, () => {
-        play(screechEnd);
-        setSpinning(false);
-      });
-      open.set(withDelay(OPEN_AT_MS, withTiming(1, { duration: OPEN_MS, easing: Easing.in(Easing.cubic) })));
-      at(OPEN_AT_MS + OPEN_MS * 0.55, () => leave());
+      // Beat 3: the tape draws out of the head and lies down on today's first rule; then the page opens around it.
+      draw.set(withDelay(TAPE_AT, withTiming(1, { duration: DRAW_MS, easing: EASE_OUT })));
+      lay.set(withDelay(LAY_AT, withTiming(1, { duration: LAY_MS, easing: Easing.inOut(Easing.cubic) })));
+      at(OPEN_AT, () => leave(false));
     }
     const pending = timers.current;
     return () => pending.forEach(clearTimeout);
-  }, [armed, reduceMotion, leave, morph, blooms, reel, open, motor, screechStart, screechEnd, theme.motion.imageFadeMs, theme.motion.introReducedHoldMs]);
+  }, [armed, reduceMotion, leave, settle, shine, left, right, draw, lay, click, theme.motion.imageFadeMs, theme.motion.introReducedHoldMs]);
 
-  const sheetStyle = useAnimatedStyle(() => ({ opacity: 1 - exit.get() }));
-  const cassStyle = useAnimatedStyle(() => ({
-    opacity: morph.get() * (1 - open.get()),
-    transform: [{ scale: 0.86 + morph.get() * 0.14 + open.get() * 0.9 }],
+  const topStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -open.get() * topH }] }));
+  const bottomStyle = useAnimatedStyle(() => ({ transform: [{ translateY: open.get() * (H - bottomTop) }] }));
+  const cassStyle = useAnimatedStyle(() => {
+    const s = settle.get();
+    const l = lay.get();
+    return {
+      opacity: Math.min(1, s * 1.6) * (1 - l * 0.85),
+      transform: [
+        // Lifts as the tape leaves it, then goes up with the top half of the sheet.
+        { translateY: (1 - s) * -14 - l * cassH * 0.25 - open.get() * topH },
+        { scale: 1.05 - s * 0.05 - l * 0.06 },
+        { rotate: `${SETTLE_TILT - (1 - s) * 4}deg` },
+      ],
+    };
+  });
+  // A narrow band of light crossing the shell from the left, the way a reflection slides over plastic as it turns.
+  const shineStyle = useAnimatedStyle(() => ({
+    opacity: Math.sin(Math.PI * shine.get()),
+    transform: [{ translateX: -cassW * 0.3 + shine.get() * cassW * 1.4 }, { rotate: '18deg' }],
   }));
-  const titleStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, blooms.get() * 2) * (1 - open.get()), transform: [{ translateY: (1 - Math.min(1, blooms.get() * 2)) * spacing.md }] }));
-  const reelTotal = chips.length > 0 ? (chips[chips.length - 1]?.start ?? 0) + (chips[chips.length - 1]?.dur ?? 0) : 1;
+  const tapeStyle = useAnimatedStyle(() => {
+    const d = draw.get();
+    const l = lay.get();
+    return {
+      opacity: d > 0 ? 1 - fade.get() : 0,
+      transform: [
+        { translateY: headY + (ruleY - headY) * l },
+        // Out of the head both ways: a short strip first, then the whole width of the page's rule.
+        { scaleX: (0.18 + d * 0.32) * (1 - l) + l },
+      ],
+    };
+  });
 
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: SPLASH_BG }, sheetStyle]}>
+    <View style={StyleSheet.absoluteFill}>
+      <Animated.View pointerEvents="none" style={[{
+        position: 'absolute', left: 0, right: 0, top: 0, height: topH,
+        backgroundImage: `linear-gradient(180deg, ${SPLASH_BG} 0%, ${SPLASH_BG} ${((ruleY / topH) * 100).toFixed(1)}%, ${clear} 100%)`,
+      }, topStyle]} />
+      <Animated.View pointerEvents="none" style={[{
+        position: 'absolute', left: 0, right: 0, top: bottomTop, height: H - bottomTop + FEATHER,
+        backgroundImage: `linear-gradient(180deg, ${clear} 0%, ${SPLASH_BG} ${((FEATHER / (H - bottomTop + FEATHER)) * 100).toFixed(1)}%, ${SPLASH_BG} 100%)`,
+      }, bottomStyle]} />
       <Pressable
         style={StyleSheet.absoluteFill}
         onPress={() => {
@@ -189,89 +234,21 @@ export function Intro({ entries, onDone }: Props) {
         accessibilityRole="button"
         accessibilityLabel="Skip the intro"
       >
-        {/* Watercolour blooming out behind the cassette, and spreading over everything as it opens. */}
-        {bloomColors.map((c, i) => (
-          <Bloom key={i} color={c} index={i} progress={blooms} open={open} cx={cx + ((i % 3) - 1) * W * 0.22} cy={cy + (i % 2 ? -1 : 1) * H * 0.08 + (i - 2.5) * 14} size={W * (0.7 + (i % 3) * 0.18)} />
-        ))}
-
-        {/* The memories, fast-forwarding through it: in at the right, out at the left, behind the shell. */}
-        {chips.map((chip) => (
-          <MemoryChip key={chip.key} chip={chip} reel={reel} total={reelTotal} fromX={W + CHIP_W} toX={-CHIP_W * 2} y={tapeY} paper={colors.panel} ink={colors.ink} />
-        ))}
-
-        <Animated.View style={[{ position: 'absolute', left: cx - cassW / 2, top: cy - cassH / 2 }, cassStyle]}>
-          <Cassette width={cassW} title="LookBack" detail="C·365" spinning={spinning} played={0.2} />
+        <Animated.View style={[{ position: 'absolute', left: cassX, top: cassY, width: cassW, height: cassH }, cassStyle]}>
+          <Cassette width={cassW} title="LookBack" detail="C·365" played={0.2} reels={reels} />
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: corner, overflow: 'hidden' }]}>
+            <Animated.View style={[{
+              position: 'absolute', top: -cassH * 0.3, width: cassW * 0.1, height: cassH * 1.6,
+              backgroundImage: `linear-gradient(90deg, ${withAlpha(theme.paper.light, 0)} 0%, ${withAlpha(theme.paper.light, 0.42)} 50%, ${withAlpha(theme.paper.light, 0)} 100%)`,
+            }, shineStyle]} />
+          </View>
         </Animated.View>
-
-        <Animated.View style={[styles.title, { top: cy + cassH / 2 + spacing.xl }, titleStyle]}>
-          <Text numberOfLines={1} style={[typography.title, { color: theme.paper.light, textAlign: 'center', alignSelf: 'stretch' }]}>
-            LookBack{' '}
-          </Text>
-          <Text style={[typography.caption, { color: withAlpha(theme.paper.light, 0.7), textAlign: 'center', alignSelf: 'stretch' }]}>memories stay, feelings change</Text>
-        </Animated.View>
+        <Animated.View pointerEvents="none" style={[{
+          position: 'absolute', left: (W - tapeW) / 2, top: 0, width: tapeW, height: TAPE_PX, borderRadius: TAPE_PX / 2,
+          backgroundColor: theme.cassette.tape,
+          backgroundImage: `linear-gradient(180deg, ${withAlpha(theme.paper.light, 0.35)} 0%, ${withAlpha(theme.paper.light, 0)} 60%)`,
+        }, tapeStyle]} />
       </Pressable>
-    </Animated.View>
+    </View>
   );
 }
-
-/** One watercolour bloom: a soft round of colour that spreads and pales like paint into wet paper, then floods out as it opens. */
-function Bloom({ color, index, progress, open, cx, cy, size }: { color: string; index: number; progress: SharedValue<number>; open: SharedValue<number>; cx: number; cy: number; size: number }) {
-  const start = (index * BLOOM_STAGGER_MS) / BLOOM_MS;
-  const style = useAnimatedStyle(() => {
-    const p = Math.max(0, Math.min(1, (progress.get() - start) / (1 - start)));
-    const o = open.get();
-    return {
-      opacity: p * (0.55 - p * 0.2) * (1 - o * 0.6),
-      transform: [{ scale: 0.25 + p * 0.95 + o * 2.2 }],
-    };
-  });
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={[
-        {
-          position: 'absolute',
-          left: cx - size / 2,
-          top: cy - size / 2,
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          // closest-side: the wash is fully faded by the circle's edge, so no rim shows (paint feathering into wet paper).
-          backgroundImage: `radial-gradient(circle closest-side at 50% 50%, ${withAlpha(color, 0.8)} 0%, ${withAlpha(color, 0.5)} 35%, ${withAlpha(color, 0.18)} 65%, ${withAlpha(color, 0)} 100%)`,
-        },
-        style,
-      ]}
-    />
-  );
-}
-
-/** A memory flying through the tape: a little print (or a slip with its first words), stretched by its speed. */
-function MemoryChip({ chip, reel, total, fromX, toX, y, paper, ink }: { chip: Chip; reel: SharedValue<number>; total: number; fromX: number; toX: number; y: number; paper: string; ink: string }) {
-  const { typography } = useTheme();
-  const a = chip.start / total;
-  const b = (chip.start + chip.dur) / total;
-  const style = useAnimatedStyle(() => {
-    const t = (reel.get() - a) / (b - a);
-    const k = Math.max(0, Math.min(1, t));
-    const speed = 1 + (1 - chip.dur / FIRST_PASS_MS) * 0.8;
-    return {
-      opacity: t <= 0 || t >= 1 ? 0 : 1,
-      transform: [{ translateX: fromX + (toX - fromX) * k }, { translateY: y - CHIP_W * 0.6 + chip.dy }, { rotate: `${chip.tilt}deg` }, { scaleX: speed }],
-    };
-  });
-  return (
-    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width: CHIP_W, height: CHIP_W * 1.2, padding: 4, paddingBottom: 12, backgroundColor: paper, borderRadius: 2, boxShadow: '0px 2px 4px rgba(0,0,0,0.4)' }, style]}>
-      {chip.uri ? (
-        <Image source={{ uri: chip.uri }} style={{ flex: 1 }} contentFit="cover" cachePolicy="memory-disk" />
-      ) : (
-        <Text numberOfLines={4} style={[typography.hand, { fontSize: 11, lineHeight: 12, color: ink, paddingRight: 0 }]}>
-          {chip.words}
-        </Text>
-      )}
-    </Animated.View>
-  );
-}
-
-const styles = StyleSheet.create({
-  title: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
-});

@@ -21,6 +21,9 @@ export interface MonthGroup<T> {
 }
 
 /** Entries grouped by calendar month, January first; oldest first within a month. Empty months are left out. */
+/** Lines of words a note shows in a year's pile (the memory page's flight starts from the same card). */
+export const PILE_NOTE_LINES = 5;
+
 export function groupByMonth<T extends Dated>(entries: readonly T[]): MonthGroup<T>[] {
   const sorted = [...entries].sort((a, b) => a.localDate.localeCompare(b.localDate));
   const groups: MonthGroup<T>[] = [];

@@ -1,9 +1,13 @@
 import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useReducedMotion } from 'react-native-reanimated';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import type { VoicePlayer } from '../components/scrapbook/Waveform';
-import { tapHaptic } from '../lib/haptics';
+import { pressHaptic, releaseHaptic } from '../lib/haptics';
+
+/** A latched key springs back up a moment after the key that released it went down. */
+const LATCH_RELEASE_MS = 70;
 
 const CLUNK = require('../../assets/sounds/tape-clunk.wav');
 const MOTOR_START = require('../../assets/sounds/tape-start.wav');
@@ -40,6 +44,7 @@ export interface TapeDeck {
   rewind: () => void;
   /** The tape is moving (spinning up, or playing). */
   running: boolean;
+  rewindPosition: number | null;
 }
 
 /**
@@ -47,6 +52,7 @@ export interface TapeDeck {
  * recorder's keys and the page's own bar both use it, so pressing Listen in the bar is the same as pressing PLAY.
  */
 export function useTapeDeck(player: VoicePlayer | undefined): TapeDeck {
+  const reduceMotion = useReducedMotion();
   const clunk = useAudioPlayer(CLUNK);
   const motorStart = useAudioPlayer(MOTOR_START);
   const motorStop = useAudioPlayer(MOTOR_STOP);
@@ -56,17 +62,21 @@ export function useTapeDeck(player: VoicePlayer | undefined): TapeDeck {
   const currentPlayer = useRef(player);
   useEffect(() => { currentPlayer.current = player; }, [player]);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const [rewindPosition, setRewindPosition] = useState<number | null>(null);
   const [rolling, setRolling] = useState(false);
   const playing = player?.playing ?? false;
   const running = rolling || playing;
 
   useEffect(() => {
+    for (const effect of [hiss, motorStart, motorStop, clunk, screechStart, screechEnd]) {
+      configure(effect, { volume: 1 });
+    }
     configure(hiss, { loop: true, volume: HISS_VOLUME });
     configure(motorStart, { volume: MOTOR_VOLUME });
     configure(motorStop, { volume: MOTOR_VOLUME });
     configure(screechStart, { volume: SCREECH_VOLUME });
     configure(screechEnd, { volume: SCREECH_VOLUME });
-  }, [hiss, motorStart, motorStop, screechStart, screechEnd]);
+  }, [hiss, motorStart, motorStop, clunk, screechStart, screechEnd]);
   useEffect(() => {
     const pending = timers.current;
     return () => pending.forEach(clearTimeout);
@@ -88,6 +98,7 @@ export function useTapeDeck(player: VoicePlayer | undefined): TapeDeck {
       screechEnd.pause();
       currentPlayer.current?.stop?.();
       setRolling(false);
+      setRewindPosition(null);
     };
     const subscription = AppState.addEventListener('change', (state) => { if (state !== 'active') silence(); });
     return () => { subscription.remove(); silence(); };
@@ -96,6 +107,8 @@ export function useTapeDeck(player: VoicePlayer | undefined): TapeDeck {
   // When the tape runs out by itself, the hiss stops and the motor winds down.
   useEffect(() => {
     if (wasPlaying.current && !playing && !rolling) {
+      // The tape ran out: the PLAY key lets go and springs up.
+      releaseHaptic();
       hiss.pause();
       fromTop(screechEnd);
       fromTop(motorStop);
@@ -106,6 +119,7 @@ export function useTapeDeck(player: VoicePlayer | undefined): TapeDeck {
   }, [playing]);
 
   const quiet = () => {
+    setRewindPosition(null);
     // A stop or pause by hand plays its own wind-down, so the run-out check above mustn't play another.
     wasPlaying.current = false;
     timers.current.forEach(clearTimeout);
@@ -115,14 +129,19 @@ export function useTapeDeck(player: VoicePlayer | undefined): TapeDeck {
     screechStart.pause();
   };
   const keyDown = () => {
-    tapHaptic();
+    pressHaptic();
     fromTop(clunk);
+  };
+  /** The PLAY key, held down while the tape runs, springs back up. */
+  const unlatch = () => {
+    timers.current.push(setTimeout(releaseHaptic, LATCH_RELEASE_MS));
   };
   const toStart = () => {
     keyDown();
     quiet();
     setRolling(false);
     if (running) {
+      unlatch();
       fromTop(screechEnd);
       fromTop(motorStop);
     }
@@ -130,19 +149,21 @@ export function useTapeDeck(player: VoicePlayer | undefined): TapeDeck {
   };
 
   return {
-    running,
+    running, rewindPosition,
     play: () => {
       if (!player || player.ready === false) return;
       keyDown();
       if (running) {
         // PLAY again is pause: the key pops up.
         quiet();
+        unlatch();
         setRolling(false);
         if (player.playing) player.toggle();
         fromTop(screechEnd);
         fromTop(motorStop);
         return;
       }
+      quiet();
       setRolling(true);
       fromTop(hiss);
       timers.current.push(setTimeout(() => fromTop(motorStart), MOTOR_DELAY_MS));
@@ -161,6 +182,19 @@ export function useTapeDeck(player: VoicePlayer | undefined): TapeDeck {
       );
     },
     stop: toStart,
-    rewind: toStart,
+    rewind: () => {
+      const from = rewindPosition ?? (player?.durationMs ? (player.positionMs ?? 0) / player.durationMs : 0);
+      toStart();
+      if (reduceMotion || from <= 0) return;
+      setRewindPosition(from);
+      // The audio has already stopped. Wind the visible tape back in a
+      // bounded number of steps, cancelling immediately on Play or Stop.
+      const steps = Math.ceil(5 + 9 * Math.min(1, from));
+      for (let i = 1; i <= steps; i++) {
+        timers.current.push(setTimeout(() => {
+          setRewindPosition(i === steps ? null : from * (1 - i / steps));
+        }, i * 52));
+      }
+    },
   };
 }

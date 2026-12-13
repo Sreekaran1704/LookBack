@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo } from 'react';
 import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { resolvePhotoUri, type Entry } from '../../data';
-import { formatDiaryDate, formatDisplayDate, replyLabel, toLocalDate } from '../../lib/dates';
+import { formatDiaryDate, formatDiaryDateShort, formatDisplayDate, replyLabel, toLocalDate } from '../../lib/dates';
 import { tapHaptic } from '../../lib/haptics';
 import { lookForEntry, type EntryLook } from '../../lib/seeded';
 import { useTheme } from '../../theme';
@@ -123,6 +123,7 @@ export const ScrapObject = memo(function ScrapObject({
         text={text}
         uri={uri}
         date={formatDiaryDate(entry.localDate)}
+        shortDate={formatDiaryDateShort(entry.localDate)}
         voice={hasVoice ? { ms: entry.voiceMs, player: voicePlayer } : undefined}
         numberOfLines={numberOfLines}
         lift={lift}

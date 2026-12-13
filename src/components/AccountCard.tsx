@@ -106,8 +106,8 @@ export function AccountCard() {
           )}
           <Help>
             {account.driveAccount
-              ? `Your diary is backed up to a "${backup?.folder ?? 'LookBack'}" folder in your Drive once a day. Pages you give go straight from your phone to theirs, or wait sealed so only their phone can open them.`
-              : `Add Drive to keep a private copy of your diary in your own Google Drive. Pages you give go straight from your phone to theirs, or wait sealed so only their phone can open them.`}
+              ? `Backed up daily to “${backup?.folder ?? 'LookBack'}” in your Drive.`
+              : `Add Drive for a private backup of your diary.`}
           </Help>
           <View style={{ height: spacing.sm }} />
           <HardwareButton label="Delete sharing account" icon="trash-outline" tone="danger" onPress={() => setAskDelete(true)} disabled={busy} />
@@ -116,8 +116,8 @@ export function AccountCard() {
         <>
           <Help>
             {account.appleAvailable
-              ? `Google gives you both: a private copy of your diary in your own Drive (a "${backup?.folder ?? 'LookBack'}" folder only you can see), and letting the people you trust give you pages. Apple lets your friends give you pages; you can add Drive after.`
-              : `One connection for two things: a private copy of your diary in your own Drive (a "${backup?.folder ?? 'LookBack'}" folder only you can see), and letting the people you trust give you pages.`}
+              ? `Google backs up your diary to your Drive and lets friends send you pages. Apple is for friends only; add Drive later.`
+              : `Backs up your diary to your own Drive and lets friends send you pages.`}
           </Help>
           {account.googleAvailable ? <HardwareButton label={busy ? 'Connecting…' : 'Connect Google'} icon="logo-google" tone="primary" onPress={connect} disabled={busy} /> : null}
           {account.appleAvailable ? (
@@ -146,7 +146,7 @@ export function AccountCard() {
       <ConfirmSheet
         visible={askDelete}
         title="Delete your sharing account?"
-        message="LookBack's server forgets you: your sign-in, your name and where to reach your phone. Your diary, your Drive folder and the pages you were given all stay. People will need to add you again."
+        message="Your diary and backup stay. Friends will need to add you again."
         confirmLabel="Delete"
         confirmIcon="trash-outline"
         onCancel={() => setAskDelete(false)}

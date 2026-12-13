@@ -345,7 +345,7 @@ export const typography = {
   /** Buttons and short labels. */
   label: serif(18, 22, GILT, 0.4),
   /** Quiet printed notes on the leather or a page: subtitles, help text, dates. */
-  caption: serif(17, 23, PRINT_ITALIC),
+  caption: serif(17, 24, PRINT),
   /** Small tooled capitals ("RETURNED TO YOU TODAY", "MMXXVI"). */
   stamp: serif(13, 16, GILT, 2.4),
   stampLarge: serif(20, 24, GILT, 2.8),
@@ -360,7 +360,7 @@ export const typography = {
   body: hand(22, 28, MEDIUM),
   bodyStrong: hand(22, 28, BOLD),
   ticket: hand(23, 26),
-  small: serif(15, 20, PRINT),
+  small: serif(15, 21, PRINT),
 } as const;
 
 /** Paper-on-desk shadow: tight + offset, layered, tinted by the object's color (never flat gray). */
@@ -380,13 +380,13 @@ export const motion = {
   /** A friendly pop with one soft overshoot, not a wobble. */
   pop: { duration: 380, dampingRatio: 0.68 },
   dropStaggerMs: 75,
-  dropFromY: -70,
-  dropMaxAnimated: 12,
+  dropFromY: -32,
+  dropMaxAnimated: 7,
   pressedScale: 1.03,
   /** Buttons dip a little under the finger (quickly), then ease back without a bounce. */
-  buttonPressScale: 0.95,
-  buttonPressInMs: 90,
-  buttonRelease: { duration: 320, dampingRatio: 1 },
+  buttonPressScale: 0.968,
+  buttonPressInMs: 85,
+  buttonRelease: { duration: 220, dampingRatio: 1 },
   pressedLift: -3,
   tapeTug: -2,
   liftedScale: 1.3,
@@ -394,7 +394,7 @@ export const motion = {
   statusPillOffset: 24,
   imageFadeMs: 200,
   /** A polaroid turning over to its back: the turn, how high it lifts and how far it leans mid-air. */
-  flipMs: 760,
+  flipMs: 620,
   flipLiftPx: 22,
   flipScale: 0.1,
   flipLeanDeg: 5,
@@ -407,6 +407,8 @@ export const motion = {
   wiggleMs: 90,
   moteDriftMs: 16000,
   lampFadeMs: 700,
+  /** Day ↔ night or a new paper: the switch's knob finishes sliding before the page changes. */
+  lookKnobMs: 230,
   lampClickMs: 140,
   celebrationMs: 1250,
   tidy: { duration: 620, dampingRatio: 0.82 },
@@ -431,15 +433,15 @@ export const motion = {
     /** Turns, like a real box, from spine to cover. */
     turnMs: 540,
     /** The cover swings open on its spine and lies flat; the book slides to centre the spread. */
-    openMs: 820,
+    openMs: 710,
     /** Two pages flutter over after the cover, one after another. */
     pageMs: 460,
     pageGapMs: 140,
     burstMs: 700,
-    settleMs: 260,
+    settleMs: 155,
     readyFallbackMs: 1200,
     /** Zooms into the right-hand page until it is the year's page. */
-    diveMs: 560,
+    diveMs: 475,
   },
   /**
    * Opening a diary you've already opened since LookBack started: the same pull, flight and spine-to-cover turn, but

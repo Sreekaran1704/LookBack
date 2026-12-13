@@ -95,6 +95,8 @@ export function usePageContentStyle({ withNavBar = true, gap = true, thumbBar = 
     // With an action bar under the page, the bar (and the room for the nav bar) is below the scroll view.
     paddingBottom: thumbBar ? spacing.xl : withNavBar ? navSpace : insets.bottom + spacing.xxxl * 2,
     paddingHorizontal: spacing.gutter + spacing.xs,
+    // At least the screen's height, so a short page's footer can rest at its foot (`PageFooter`) instead of floating.
+    flexGrow: 1,
     ...(gap ? { gap: spacing.xxl } : null),
   };
 }
@@ -210,6 +212,7 @@ export function ActionRow({ actions, lead, style }: { actions: readonly BarActio
           return (
             <PressableScale
               key={a.key}
+              haptic={!['play', 'rewind', 'stop'].includes(a.key)}
               onPress={a.onPress}
               disabled={a.disabled}
               accessibilityRole="button"
@@ -217,7 +220,10 @@ export function ActionRow({ actions, lead, style }: { actions: readonly BarActio
               accessibilityState={{ disabled: a.disabled, selected: a.active }}
               style={{ flex: 1 }}
             >
-              <View style={{ height: slotH - control.stitchInset * 2, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ height: slotH - control.stitchInset * 2, ...(a.active && {
+                transform: [{ translateY: 1.5 }], borderRadius: control.radius,
+                boxShadow: 'inset 0px 2px 4px rgba(30,18,7,0.24)',
+              }), alignItems: 'center', justifyContent: 'center' }}>
                 {on ? <WashIn color={a.primary ?? colors.gilt} /> : null}
                 <Ionicons name={on ? (a.icon.replace('-outline', '') as IconName) : a.icon} size={sizes.icon - 2} color={fg} />
                 {/* Full width + centred, so Android never under-measures a shrink-wrapped label. */}
@@ -248,7 +254,8 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
 export function PageFooter({ label }: { label: string }) {
   const { colors, typography, spacing } = useTheme();
   return (
-    <View style={[styles.footer, { marginTop: spacing.xl, gap: spacing.md }]}>
+    // marginTop auto: on a short page it rests at the foot of the page, on a long one it follows the content.
+    <View style={[styles.footer, { marginTop: 'auto', paddingTop: spacing.xl, gap: spacing.md }]}>
       <View style={{ width: spacing.xl, height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.gilt, opacity: 0.6 }} />
       {/* flex: 1 + centred: Android drops the last words of a shrink-wrapped label ("the" instead of "the last page"). */}
       <Text numberOfLines={1} style={[typography.handSmall, { color: colors.onDeskFaint, textAlign: 'center', flex: 1 }]}>{label}</Text>
@@ -301,6 +308,8 @@ export function Panel({ children, paper, desk, bar, single, style }: PanelProps)
   );
 }
 
+export const DESK_RULE_INSET = 5;
+
 /**
  * A card bound in leather like the diaries and the cupboard: a partner colour for the chosen paper (`theme.card`:
  * cognac on navy, oxblood on ivory…), the leather grain, a gold line tooled just inside the edge, light catching its
@@ -321,7 +330,7 @@ export function DeskCard({ children, style, raster = true, radius = 18 }: { chil
         {/* Light falling from the top left across the leather. */}
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(160deg, ${withAlpha('#FFFFFF', 0.1)} 0%, ${withAlpha('#FFFFFF', 0)} 45%, ${withAlpha('#000000', 0.18)} 100%)` }]} />
         {/* The tooled gold line, like the border pressed into the diaries' covers. */}
-        <View pointerEvents="none" style={{ position: 'absolute', left: 5, right: 5, top: 5, bottom: 5, borderRadius: radius - 5, borderWidth: 1, borderColor: withAlpha(card.gilt, 0.55) }} />
+        <View pointerEvents="none" style={{ position: 'absolute', left: DESK_RULE_INSET, right: DESK_RULE_INSET, top: DESK_RULE_INSET, bottom: DESK_RULE_INSET, borderRadius: radius - DESK_RULE_INSET, borderWidth: 1, borderColor: withAlpha(card.gilt, 0.55) }} />
         {children}
       </View>
     </Raster>

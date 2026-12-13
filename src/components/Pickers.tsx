@@ -1,19 +1,20 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withSpring,
   withTiming,
+  withSpring
 } from 'react-native-reanimated';
 import { selectHaptic } from '../lib/haptics';
-import { CASSETTE_STYLES, PAPERS, useTheme, withAlpha, type CassetteStyleId, type Paper, type PaperTone } from '../theme';
+import { CASSETTE_STYLES, PAPERS, cassetteStyle, useTheme, withAlpha, type CassetteStyleId, type Paper, type PaperTone } from '../theme';
 import type { IconName } from './Buttons';
 import { usePageActive } from './PageActive';
 import { holdPager } from './pagerPosition';
 import { PressableScale } from './PressableScale';
+import { useAfterTransition } from '../hooks/useAfterTransition';
 import { Cassette } from './scrapbook/Cassette';
 
 export interface ToggleOption<T extends string> {
@@ -148,10 +149,16 @@ export function PaperPicker({
   value,
   tone,
   onChange,
+  nudge = true,
 }: {
   value: string;
   tone: PaperTone;
   onChange: (paper: string) => void;
+  /**
+   * Lean over and back the first time it's shown. Off inside a card that is a texture (`Panel`): every frame the strip
+   * moves repaints the whole card (~11 ms a frame on the Look page, right as it opens). The arrows show there's more.
+   */
+  nudge?: boolean;
 }) {
   const { spacing, sizes } = useTheme();
   const reduceMotion = useReducedMotion();
@@ -184,7 +191,7 @@ export function PaperPicker({
   // The first time the page is in front, lean towards the side with more papers and back.
   const nudged = useRef(false);
   useEffect(() => {
-    if (!active || home === null || nudged.current || reduceMotion || max <= 0) return undefined;
+    if (!nudge || !active || home === null || nudged.current || reduceMotion || max <= 0) return undefined;
     nudged.current = true;
     const from = home;
     const to = from + NUDGE_PX <= max ? from + NUDGE_PX : Math.max(0, from - NUDGE_PX);
@@ -197,7 +204,7 @@ export function PaperPicker({
       clearTimeout(t1);
       clearTimeout(t2);
     };
-  }, [active, home, max, reduceMotion]);
+  }, [nudge, active, home, max, reduceMotion]);
   const release = () => holdPager(false);
   // An arrow turns to the next set of whole papers.
   const go = (dir: 1 | -1) => {
@@ -379,42 +386,80 @@ const styles = StyleSheet.create({
 });
 
 
+/** The selected cassette at full size, with the six alternatives visible together. */
 /**
- * Six cassettes in two rows of three, each drawn exactly as it will look in the app: the chosen one sits on a soft wash
- * outlined in gilt, its name underlined. The Look card is a texture (Panel), so they cost nothing while scrolling.
+ * A cassette that waits its turn: an empty space of its size until `shown`, then the drawing. Seven at once cost the
+ * Look page ~1 s before its slide could start. No fade-in: the Look card is one texture, and anything animating inside
+ * it repaints the whole card every frame.
  */
+function StagedCassette({ shown, width, ...props }: { shown: boolean; width: number } & ComponentProps<typeof Cassette>) {
+  if (!shown) return <View style={{ width, height: width * 0.63 }} />;
+  return <Cassette width={width} {...props} />;
+}
+
 export function CassettePicker({ value, onChange }: { value: CassetteStyleId; onChange: (id: CassetteStyleId) => void }) {
-  const { colors, spacing, radii, typography } = useTheme();
-  // Each cassette is drawn live at an exact width (pictures came out sliced at the foot on Android).
+  const { colors, spacing, radii, typography, motion } = useTheme();
   const [rowW, setRowW] = useState(0);
-  const imgW = rowW > 0 ? Math.floor((rowW / 3 - spacing.xs * 2) * 0.86) : 0;
+  const selected = cassetteStyle(value);
+  const previewWidth = Math.min(250, rowW * 0.79);
+  const thumbWidth = Math.floor((rowW / 3 - spacing.xs * 2) * 0.86);
+  // The page slides in with only spaces where the cassettes go; once it has landed they're drawn one a frame, the big
+  // one first, so no single frame has to draw them all.
+  const landed = useAfterTransition(motion.screenFallbackMs);
+  const [drawn, setDrawn] = useState(0);
+  useEffect(() => {
+    if (!landed || rowW === 0 || drawn > CASSETTE_STYLES.length) return;
+    const frame = requestAnimationFrame(() => setDrawn((n) => n + 1));
+    return () => cancelAnimationFrame(frame);
+  }, [landed, rowW, drawn]);
+
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.sm }} onLayout={(e) => setRowW(e.nativeEvent.layout.width)}>
-      {CASSETTE_STYLES.map((s) => {
-        const on = s.id === value;
-        return (
-          <View key={s.id} style={{ width: '33.33%', paddingHorizontal: spacing.xs }}>
-            <PressableScale
-              onPress={() => {
-                selectHaptic();
-                onChange(s.id);
-              }}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: on }}
-              accessibilityLabel={`${s.name} cassette: ${s.note}`}
-            >
-              <View style={{ alignItems: 'center', paddingVertical: spacing.xs, borderRadius: radii.card, borderWidth: 1.5, borderColor: on ? colors.gilt : 'transparent', backgroundColor: on ? withAlpha(colors.gilt, 0.12) : 'transparent' }}>
-                {imgW > 0 ? (
-                  <View style={{ paddingVertical: spacing.xs }}>
-                    <Cassette width={imgW} title="LookBack" detail="C90" played={0.3} style={s} />
-                  </View>
-                ) : null}
-                <Text style={[typography.caption, { width: '100%', textAlign: 'center', color: on ? colors.ink : colors.inkMuted, textDecorationLine: on ? 'underline' : 'none' }]}>{s.name}</Text>
-              </View>
-            </PressableScale>
+    <View onLayout={(e) => setRowW(e.nativeEvent.layout.width)} style={{ gap: spacing.md }}>
+      {previewWidth > 0 ? (
+        <View style={{
+          alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radii.card,
+          backgroundColor: '#222528',
+          backgroundImage: 'radial-gradient(ellipse at 43% 16%, #4A4540 0%, #2C2D2E 55%, #1D2125 100%)',
+          borderWidth: 1, borderColor: withAlpha(colors.gilt, 0.6),
+          boxShadow: 'inset 0px 2px 9px rgba(0,0,0,0.42)',
+        }}>
+          <View style={{ alignItems: 'center', gap: spacing.sm }}>
+            <StagedCassette shown={drawn > 0} width={previewWidth} title="LookBack" detail="C·365" played={0.3} style={selected} />
+            <Text style={[typography.label, { color: '#F1E2C7', textAlign: 'center' }]}>{selected.name}</Text>
           </View>
-        );
-      })}
+        </View>
+      ) : null}
+      <View accessibilityRole="radiogroup" accessibilityLabel="Cassette style"
+        style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.sm }}>
+        {CASSETTE_STYLES.map((style, i) => {
+          const on = style.id === value;
+          return (
+            <View key={style.id} style={{ width: '33.33%', paddingHorizontal: spacing.xs }}>
+              <PressableScale
+                onPress={() => {
+                  if (on) return;
+                  onChange(style.id);
+                }}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={`${style.name}, ${style.note}`}
+              >
+                <View style={{
+                  alignItems: 'center', paddingVertical: spacing.sm, gap: spacing.xs, borderRadius: radii.card,
+                  borderWidth: 1.5, borderColor: on ? colors.gilt : 'transparent',
+                  backgroundColor: on ? withAlpha(colors.gilt, 0.14) : withAlpha(colors.ink, 0.06),
+                }}>
+                  {thumbWidth > 0 ? <StagedCassette shown={drawn > i + 1} width={thumbWidth} title="LookBack" played={0.3} style={style} /> : null}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 }}>
+                    {on ? <Ionicons accessibilityElementsHidden name="checkmark" size={12} color={colors.ink} /> : null}
+                    <Text style={[typography.caption, { color: on ? colors.ink : colors.inkMuted }]}>{style.name}</Text>
+                  </View>
+                </View>
+              </PressableScale>
+            </View>
+          );
+        })}
+      </View>
     </View>
   );
 }

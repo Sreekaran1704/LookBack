@@ -7,7 +7,7 @@ import { useCapsules } from '../hooks/useCapsules';
 import { capsuleDate, daysUntil, sealedLabel, type Capsule } from '../lib/capsule';
 import { useTheme } from '../theme';
 import { withAlpha } from '../theme/yearColors';
-import { ActionRow, CardTitle, Help } from './CardParts';
+import { ActionRow, CardTitle } from './CardParts';
 import { PressableScale } from './PressableScale';
 import { Raster } from './scrapbook/Raster';
 import { Texture } from './scrapbook/Texture';
@@ -64,8 +64,7 @@ export function FutureLettersCard() {
   return (
     <Panel seed="future-letters">
       <CardTitle icon="mail-outline" title="Letters to your future self" />
-      {capsules.length === 0 ? <Help>Save a few words for a day still to come.</Help> : null}
-      {capsules.map((capsule) => (
+            {capsules.map((capsule) => (
         <ActionRow key={capsule.id} divider
           label={`${capsuleDate(capsule.writtenOn)} · ${capsule.openedAt && capsule.opensOn <= today ? 'opened' : sealedLabel(capsule, today)}`}
           onPress={() => router.push(`/capsule/${capsule.id}`)}
@@ -99,7 +98,7 @@ export function FutureLettersHome({ accent }: { accent: string }) {
             <MiniEnvelope accent={accent} />
             <View style={{ flex: 1, gap: spacing.xs }}>
               <Text style={[typography.heading, { color: colors.ink }]}>{'Dear future me '}</Text>
-              <Text style={[typography.caption, { color: colors.inkMuted }]}>Write a letter, seal it, and pick the day it opens. Next year, or on your birthday.</Text>
+              <Text style={[typography.caption, { color: colors.inkMuted }]}>Seal a letter for a day to come.</Text>
             </View>
           </View>
         ) : (

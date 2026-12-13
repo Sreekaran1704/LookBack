@@ -25,6 +25,11 @@ function useShared<T>(read: () => Promise<T>, initial: T): T {
 }
 const EMPTY: never[] = [];
 export const usePeople = (): Person[] => useShared(() => sharingRepository.people(), EMPTY);
+
+/** The number on your own stamp: how many friends you have (people who added each other), two digits ("03"). */
+export function useFriendNumber(): string {
+  return String(usePeople().filter((p) => p.friends).length).padStart(2, '0');
+}
 export const useAllGivenPages = (): GivenPage[] => useShared(() => sharingRepository.given(), EMPTY);
 export const useReceivedLetters = (): ReceivedLetter[] => useShared(() => sharingRepository.letters(), EMPTY);
 export const useOutbox = (): OutboxItem[] => useShared(() => sharingRepository.outbox(), EMPTY);

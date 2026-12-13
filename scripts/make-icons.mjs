@@ -4,14 +4,37 @@
  * drawn with the same shapes, gradients and blurs as the in-app Buddy (src/components/scrapbook/Buddy.tsx).
  *
  *   node scripts/make-icons.mjs
+ *   WIDGET_PREVIEWS_ONLY=1 node scripts/make-icons.mjs
  *
  * Re-run after changing the buddy's look or the brand colors, then rebuild the app.
  */
-import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire, registerHooks } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CASSETTE_STYLES, iconNameFor } from '../src/theme/cassettes.ts';
+// The app's theme files import each other without the .ts ending (Metro's way); let Node find them the same way.
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier.startsWith('.') && !/\.\w+$/.test(specifier) && context.parentURL?.includes('/src/')) {
+      const url = new URL(specifier + '.ts', context.parentURL);
+      if (existsSync(fileURLToPath(url))) return next(url.href, context);
+    }
+    return next(specifier, context);
+  },
+});
+const { cassetteArtwork, cassetteSvgDocument } = await import('../src/theme/cassetteArtwork.ts');
+const { WAX_SEAL, widgetColors, widgetLayout } = await import('../src/widget/widgetDesign.ts');
+import { CASSETTE_STYLES, DEFAULT_CASSETTE, cassetteStyle, iconNameFor } from '../src/theme/cassettes.ts';
+const { PAPERS } = await import('../src/theme/papers.ts');
+import {
+  CASSETTE_HUB_RADIUS, CASSETTE_HUB_X, CASSETTE_HUB_Y,
+  cassetteFace as cassetteLayout, cassetteScrews, cassetteWindowPanels, reelRadii,
+} from '../src/theme/cassetteFaces.ts';
+import {
+  BRUSHED_GRAIN, CASSETTE_FINISHES, CASSETTE_FOOT, CASSETTE_PRESSURE_PAD, LABEL_GRAIN,
+} from '../src/theme/cassetteFinishes.ts';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -1206,50 +1229,26 @@ function iconBg(canvas, s, style = CASSETTE_STYLES[0]) {
   for (let gx = step / 2; gx < s; gx += step) for (let gy = step / 2; gy < s; gy += step) canvas.drawCircle(gx, gy, s / 512, paint({ hex: light ? '#000000' : '#FFFFFF', alpha: 0.05 }));
 }
 
-/** The paper sticker or label's handwriting: the "A" box, the ruled line, "LookBack" in pen, small print. */
-function labelWriting(c, X, Y, u, style, { top, small }) {
-  c.drawRect(CK.LTRBRect(X(10), Y(top + 2.2), X(15.5), Y(top + 7.7)), paint({ hex: style.side }));
-  const fA = new CK.Font(cormorant, 6.2 * u);
-  c.drawText('A', X(12.75) - textWidth(fA, 'A') / 2, Y(top + 6.9), paint({ hex: isLight(style.side) ? '#1A1A1A' : style.label }), fA);
-  c.drawLine(X(18), Y(top + 9.2), X(84), Y(top + 9.2), paint({ hex: isLight(style.label) ? '#8C7A5C' : '#6A6A6A', alpha: 0.7, stroke: 0.25 * u }));
-  c.drawText('LookBack', X(19.5), Y(top + 8.4), paint({ hex: style.ink }), new CK.Font(caveat, 9.8 * u));
-  c.drawText(small, X(80.5), Y(top + 3.4), paint({ hex: style.ink, alpha: 0.6 }), new CK.Font(cormorant, small.length > 4 ? 2.4 * u : 4.4 * u));
+/** Phillips heads and take-up hubs share the app face's placement and colors. */
+function screws(c, X, Y, u, style) {
+  for (const [sx, sy] of cassetteScrews(style)) screwHead(c, X(sx), Y(sy), 1.42 * u);
 }
 
-/** Silver Phillips screws in the corners and the centre. */
-function screws(c, X, Y, u, ring) {
-  [[4, 4], [96, 4], [4, 59], [96, 59], [50, 49.3]].forEach(([sx, sy]) => {
-    const cx = X(sx);
-    const cy = Y(sy);
-    const r = 1.55 * u;
-    if (ring) c.drawCircle(cx, cy, r * 1.6, paint({ hex: '#FFFFFF', alpha: 0.18, stroke: 0.25 * u }));
-    c.drawCircle(cx, cy + 0.2 * u, r, paint({ alpha: 0.5, blur: 0.3 * u }));
-    c.drawCircle(cx, cy, r, grad('rad', [cx - r * 0.4, cy - r * 0.4], r * 1.6, [['#F6F6F6', 1, 0], ['#A6A6A6', 1, 0.55], ['#555555', 1, 1]]));
-    c.drawLine(cx - r * 0.6, cy, cx + r * 0.6, cy, paint({ hex: '#2A2A2A', stroke: 0.28 * u }));
-    c.drawLine(cx, cy - r * 0.6, cx, cy + r * 0.6, paint({ hex: '#2A2A2A', stroke: 0.28 * u }));
-  });
-}
-
-/** White take-up hubs: six teeth round the spindle hole. */
-function hubsAt(c, X, Y, u, hubs, hubY, ring) {
-  hubs.forEach((hx) => {
+function hubsAt(c, X, Y, u, face) {
+  for (const hx of CASSETTE_HUB_X) {
     const cx = X(hx);
-    const cy = Y(hubY);
-    if (ring) {
-      c.drawCircle(cx, cy, 8.4 * u, paint({ hex: '#FFFFFF', alpha: 0.1 }));
-      c.drawCircle(cx, cy, 8.4 * u, paint({ hex: '#FFFFFF', alpha: 0.35, stroke: 0.3 * u }));
-    }
-    c.drawCircle(cx, cy + 0.4 * u, 6.3 * u, paint({ alpha: 0.45, blur: 0.5 * u }));
-    c.drawCircle(cx, cy, 6.3 * u, grad('rad', [cx - 2 * u, cy - 2 * u], 9 * u, [['#FFFFFF', 1, 0], ['#EDEDEA', 1, 0.5], ['#BEBDB7', 1, 1]]));
-    c.drawCircle(cx, cy, 6.3 * u, paint({ hex: '#8C8B86', stroke: 0.25 * u }));
-    c.drawCircle(cx, cy, 3.5 * u, paint({ hex: '#141414' }));
+    const cy = Y(CASSETTE_HUB_Y);
+    const r = CASSETTE_HUB_RADIUS * u;
+    c.drawCircle(cx, cy + 0.25 * u, r + 0.45 * u, paint({ hex: '#101214', alpha: 0.65 }));
+    c.drawCircle(cx, cy, r, paint({ hex: face.hub }));
+    c.drawCircle(cx, cy, r, paint({ hex: face.hubEdge, stroke: 0.37 * u }));
+    c.drawCircle(cx, cy, 3.5 * u, paint({ hex: '#151719' }));
     for (let i = 0; i < 6; i++) {
-      c.save();
-      c.rotate(i * 60, cx, cy);
-      c.drawRect(CK.XYWHRect(cx - 0.55 * u, cy - 3.6 * u, 1.1 * u, 1.45 * u), paint({ hex: '#E8E7E2' }));
-      c.restore();
+      rotated(c, i * 60 + 12, cx, cy, () => c.drawRect(
+        CK.XYWHRect(cx - 0.65 * u, cy - 3.6 * u, 1.3 * u, 1.7 * u), paint({ hex: face.hub }),
+      ));
     }
-  });
+  }
 }
 
 /** Tape packs wound in fine rings, with light catching the edge. */
@@ -1270,184 +1269,78 @@ function mixHex(a, b, t) {
   return '#' + [16, 8, 0].map((sh) => ch(sh).toString(16).padStart(2, '0')).join('');
 }
 
+/** How sharp the shared art is painted for the icons (px across the cassette). */
+const ART_PX = 2048;
+const artCache = new Map();
+
 /**
- * A see-through cassette (clear, or tinted), front-on, `w` px wide at (x, y), in millimetres of a real one (100 × 63),
- * after the clear Maxell / Sony HF / JVC shells: glossy tape packs, white toothed hubs in clear rings, a paper sticker
- * written on in pen, print straight on the plastic with a "C 90" box, corner rollers, a metal pressure-pad shield,
- * screws, under frosted plastic that is clearer over the window and bright along its edges.
+ * The very drawing the app and the widget show (src/theme/cassetteArtwork.ts), painted to a picture by macOS's own SVG
+ * renderer (Quick Look), so the icons can never drift from the app. Quick Look makes square thumbnails, so the art
+ * sits in a square page (viewBox 0 -18.5 100 100: the cassette's 63 units, centred).
  */
-function seeThroughCassette(c, x, y, w, style, { shadow = true } = {}) {
+function cassetteArt(style) {
+  if (artCache.has(style.id)) return artCache.get(style.id);
+  const dir = mkdtempSync(path.join(tmpdir(), 'lookback-cassette-'));
+  const art = cassetteSvgDocument(cassetteArtwork(style, 0.3))
+    .replace(/viewBox="[^"]*" width="400" height="252">/, `viewBox="0 -18.5 100 100" width="${ART_PX}" height="${ART_PX}">`);
+  // Quick Look paints on white. Painted once on white and once on black, the difference between the two is how
+  // see-through each pixel is (white − black = 1 − alpha), so the soft and clear parts keep their exact transparency.
+  const paintOn = (page) => {
+    const file = path.join(dir, `${style.id}-${page}.svg`);
+    writeFileSync(file, art.replace(/(viewBox="[^"]*" width="\d+" height="\d+">)/, `$1<rect x="-10" y="-30" width="120" height="130" fill="${page}"/>`));
+    execFileSync('qlmanage', ['-t', '-s', String(ART_PX), '-o', dir, file], { stdio: 'ignore' });
+    const img = CK.MakeImageFromEncoded(readFileSync(`${file}.png`));
+    if (!img) throw new Error(`Couldn't paint the ${style.id} cassette (needs macOS Quick Look).`);
+    const info = { width: img.width(), height: img.height(), colorType: CK.ColorType.RGBA_8888, alphaType: CK.AlphaType.Unpremul, colorSpace: CK.ColorSpace.SRGB };
+    const px = img.readPixels(0, 0, info);
+    img.delete();
+    return { px, info };
+  };
+  const onWhite = paintOn('#FFFFFF');
+  const onBlack = paintOn('#000000');
+  rmSync(dir, { recursive: true, force: true });
+  const { width, height } = onWhite.info;
+  const out = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height * 4; i += 4) {
+    const w = onWhite.px;
+    const k = onBlack.px;
+    const alpha = 255 - Math.max(0, Math.min(255, ((w[i] - k[i]) + (w[i + 1] - k[i + 1]) + (w[i + 2] - k[i + 2])) / 3));
+    out[i + 3] = alpha;
+    // On black, what shows is colour × alpha: divide it back out.
+    for (let ch = 0; ch < 3; ch++) out[i + ch] = alpha > 0 ? Math.min(255, Math.round((k[i + ch] * 255) / alpha)) : 0;
+  }
+  const img = CK.MakeImage({ ...onWhite.info, alphaType: CK.AlphaType.Unpremul }, out, width * 4);
+  artCache.set(style.id, img);
+  return img;
+}
+
+/** Light catch below, dark lip above, then the letters pressed in: the same engraving as the app's cassettes. */
+function engrave(c, text, x, y, font, ink, light, u) {
+  c.drawText(text, x, y + 0.34 * u, paint({ hex: '#FFFFFF', alpha: light ? 0.75 : 0.2 }), font);
+  c.drawText(text, x, y - 0.3 * u, paint({ hex: '#000000', alpha: 0.45, blur: 0.12 * u }), font);
+  c.drawText(text, x, y, paint({ hex: ink, alpha: light ? 0.86 : 0.92 }), font);
+}
+
+/** The shared cassette face in the launcher artwork, with its words engraved on the label. */
+function styledCassette(c, x, y, w, style, { shadow = true } = {}) {
   const u = w / 100;
   const X = (v) => x + v * u;
   const Y = (v) => y + v * u;
-  const R = (l, t, r, b) => CK.LTRBRect(X(l), Y(t), X(r), Y(b));
-  const RR = (l, t, r, b, rd) => CK.RRectXY(R(l, t, r, b), rd * u, rd * u);
-  const rnd = seeded(7);
-  const shell = RR(0, 0, 100, 63, 3.5);
-  const hubY = 31;
-  const hubs = [29, 71];
+  const face = cassetteLayout(style.id);
+  const label = face.label;
+  if (shadow) c.drawRRect(CK.RRectXY(CK.LTRBRect(X(0.5), Y(2.5), X(99.5), Y(65)), face.corner * u, face.corner * u), paint({ alpha: 0.55, blur: 3 * u }));
+  const art = cassetteArt(style);
+  c.drawImageRectOptions(art, CK.XYWHRect(0, 0, art.width(), art.height()), CK.LTRBRect(X(0), Y(-18.5), X(100), Y(81.5)), CK.FilterMode.Linear, CK.MipmapMode.Linear, paint());
 
-  if (shadow) c.drawRRect(RR(0.6, 2.2, 100.6, 65.5, 3.5), paint({ alpha: 0.7, blur: 3 * u }));
-
-  c.save();
-  c.clipRRect(shell, CK.ClipOp.Intersect, true);
-  c.drawRRect(shell, grad('lin', [X(0), Y(0)], [X(100), Y(63)], [[style.shell[0], 1, 0], [style.shell[1], 1, 0.6], [style.shell[2], 1, 1]]));
-  packsAt(c, X, Y, u, [[hubs[0], 19.5], [hubs[1], 11]], hubY, style.tape, rnd);
-  const tape = svg(`M ${X(hubs[0] - 15)} ${Y(hubY + 12.5)} L ${X(9)} ${Y(56)} Q ${X(10)} ${Y(59)} ${X(13)} ${Y(59)} L ${X(87)} ${Y(59)} Q ${X(90)} ${Y(59)} ${X(91)} ${Y(56)} L ${X(hubs[1] + 9.5)} ${Y(hubY + 6)}`);
-  c.drawPath(tape, paint({ hex: '#1A120C', stroke: 0.9 * u }));
-  hubsAt(c, X, Y, u, hubs, hubY, true);
-  [[10.5, 56], [89.5, 56]].forEach(([rx, ry]) => {
-    const cx = X(rx);
-    const cy = Y(ry);
-    c.drawCircle(cx, cy, 2.5 * u, grad('rad', [cx - 0.7 * u, cy - 0.7 * u], 3 * u, [[mixHex(style.accent, '#FFFFFF', 0.35), 1, 0], [style.accent, 1, 0.6], [mixHex(style.accent, '#000000', 0.35), 1, 1]]));
-    c.drawCircle(cx, cy, 0.8 * u, paint({ hex: isLight(style.accent) ? '#555555' : '#F2F2F2' }));
-  });
-  c.drawRect(R(43, 53.5, 57, 57.6), grad('lin', [X(43), Y(53.5)], [X(57), Y(57.6)], [['#E9E9EA', 1, 0], ['#9C9DA0', 1, 0.5], ['#D8D8DA', 1, 1]]));
-  c.drawRect(R(43, 53.5, 57, 57.6), paint({ hex: '#5E5F62', stroke: 0.2 * u }));
-  c.drawRect(R(47.5, 57.6, 52.5, 58.8), paint({ hex: '#CFC6B0' }));
-  c.restore();
-
-  c.save();
-  c.clipRRect(shell, CK.ClipOp.Intersect, true);
-  const win = RR(23, 23.5, 77, 39, 2);
-  c.save();
-  c.clipRRect(win, CK.ClipOp.Difference, true);
-  c.drawRect(R(0, 0, 100, 63), grad('lin', [X(0), Y(0)], [X(0), Y(63)], [['#FFFFFF', 0.14, 0], ['#FFFFFF', 0.07, 0.5], ['#FFFFFF', 0.1, 1]]));
-  c.restore();
-  c.drawRect(R(0, 0, 100, 63), paint({ hex: '#FFFFFF', alpha: 0.04 }));
-  const mould = (a) => paint({ hex: '#FFFFFF', alpha: a, stroke: 0.3 * u });
-  c.drawRRect(win, mould(0.45));
-  c.drawRRect(RR(22.3, 22.8, 77.7, 39.7, 2.4), paint({ alpha: 0.25, stroke: 0.3 * u }));
-  c.drawLine(X(3), Y(16.8), X(97), Y(16.8), mould(0.25));
-  c.drawLine(X(3), Y(47.8), X(97), Y(47.8), mould(0.2));
-  c.drawPath(svg(`M ${X(16)} ${Y(63)} L ${X(20)} ${Y(50.5)} L ${X(80)} ${Y(50.5)} L ${X(84)} ${Y(63)}`), mould(0.4));
-  [27, 73].forEach((hx) => c.drawRRect(RR(hx - 1.7, 58.6, hx + 1.7, 61.8, 0.5), paint({ alpha: 0.55 })));
-  [37.5, 62.5].forEach((hx) => {
-    c.drawCircle(X(hx), Y(60.2), 1.6 * u, paint({ alpha: 0.55 }));
-    c.drawCircle(X(hx), Y(60.2), 1.6 * u, mould(0.35));
-  });
-  for (let i = 0; i < 30; i++) {
-    const sx = X(rnd() * 100);
-    const sy = Y(rnd() * 63);
-    const len = (1 + rnd() * 5) * u;
-    c.drawLine(sx, sy, sx + len, sy + len * 0.1, paint({ hex: '#FFFFFF', alpha: 0.05, stroke: 0.15 * u }));
-  }
-  c.drawRect(R(0, 0, 100, 63), grad('lin', [X(0), Y(0)], [X(70), Y(63)], [['#FFFFFF', 0, 0.18], ['#FFFFFF', 0.16, 0.32], ['#FFFFFF', 0, 0.46], ['#FFFFFF', 0.06, 0.7], ['#FFFFFF', 0, 0.8]]));
-  c.restore();
-  const edge = grad('lin', [X(0), Y(0)], [X(100), Y(63)], [[style.edge, 0.9, 0], [style.edge, 0.3, 0.5], [style.edge, 0.6, 1]]);
-  edge.setStyle(CK.PaintStyle.Stroke);
-  edge.setStrokeWidth(0.7 * u);
-  c.drawRRect(shell, edge);
-  c.drawRRect(RR(1.5, 1.5, 98.5, 61.5, 2.4), paint({ hex: '#FFFFFF', alpha: 0.18, stroke: 0.3 * u }));
-
-  // The paper sticker, written on in pen.
-  c.drawRRect(RR(7.5, 4.3, 92.5, 15.8, 0.6), paint({ alpha: 0.4, blur: 0.4 * u }));
-  c.drawRRect(RR(7.5, 4, 92.5, 15.5, 0.6), grad('lin', [X(7.5), Y(4)], [X(92.5), Y(15.5)], [[style.label, 1, 0], [mixHex(style.label, '#C8BCA0', 0.25), 1, 1]]));
-  labelWriting(c, X, Y, u, style, { top: 4, small: 'NR  ON  OFF' });
-  // Print on the plastic: the name spaced out, the "C 90" box.
-  const fName = new CK.Font(cormorant, 4.2 * u);
-  fName.setEmbolden(true);
-  c.drawText('L O O K B A C K', X(10), Y(46), paint({ hex: '#F2F2F2', alpha: 0.9 }), fName);
-  const boxInk = isLight(style.accent) ? style.side : style.accent;
-  c.drawRect(R(72, 41.8, 80, 46.8), paint({ hex: '#FFFFFF', alpha: 0.9 }));
-  c.drawRect(R(80, 41.8, 90, 46.8), paint({ hex: boxInk }));
-  const f90 = new CK.Font(cormorant, 4.4 * u);
-  f90.setEmbolden(true);
-  c.drawText('C', X(76) - textWidth(f90, 'C') / 2, Y(45.9), paint({ hex: '#111111' }), f90);
-  c.drawText('90', X(85) - textWidth(f90, '90') / 2, Y(45.9), paint({ hex: '#FFFFFF' }), f90);
-  screws(c, X, Y, u, true);
-}
-
-/**
- * A solid-shell cassette (retro, black, ivory, metal), front-on, `w` px wide at (x, y), in a real one's millimetres: the
- * moulded shell with its rim and scuffs, a paper label with the "A" box, "LookBack" in pen and printed stripes, the
- * stadium window round the two hubs (42 apart) onto the tape packs, the foot with its guide holes, five screws.
- */
-function solidCassette(c, x, y, w, style, { shadow = true } = {}) {
-  const u = w / 100;
-  const X = (v) => x + v * u;
-  const Y = (v) => y + v * u;
-  const R = (l, t, r, b) => CK.LTRBRect(X(l), Y(t), X(r), Y(b));
-  const RR = (l, t, r, b, rd) => CK.RRectXY(R(l, t, r, b), rd * u, rd * u);
-  const rnd = seeded(21);
-  const lightShell = isLight(style.shell[1]);
-  const metal = style.id === 'metal';
-
-  if (shadow) {
-    c.drawRRect(RR(0.5, 2.5, 100.5, 66, 4), paint({ hex: '#000000', alpha: 0.45, blur: 3.5 * u }));
-    c.drawRRect(RR(0, 1, 100, 64, 4), paint({ hex: '#000000', alpha: 0.35, blur: 0.8 * u }));
-  }
-  const shell = RR(0, 0, 100, 63, 4);
-  c.drawRRect(shell, grad('lin', [0, Y(0)], [0, Y(63)], [[style.shell[0], 1, 0], [style.shell[1], 1, 0.45], [style.shell[2], 1, 1]]));
-  c.save();
-  c.clipRRect(shell, CK.ClipOp.Intersect, true);
-  if (metal) {
-    // Brushed: fine horizontal streaks.
-    for (let i = 0; i < 260; i++) {
-      const sy = Y(rnd() * 63);
-      c.drawLine(X(rnd() * 30), sy, X(40 + rnd() * 60), sy, paint({ hex: rnd() < 0.5 ? '#FFFFFF' : '#5A5D62', alpha: 0.12, stroke: 0.12 * u }));
-    }
-  } else {
-    for (let i = 0; i < 14; i++) {
-      const sx = X(rnd() * 100);
-      const sy = Y(rnd() * 63);
-      const len = (2 + rnd() * 8) * u;
-      const a = (rnd() - 0.5) * 0.8;
-      c.drawLine(sx, sy, sx + Math.cos(a) * len, sy + Math.sin(a) * len, paint({ hex: lightShell ? '#8A7A5A' : '#FFFFFF', alpha: 0.06, stroke: 0.18 * u }));
-    }
-  }
-  c.restore();
-  c.drawRRect(RR(1.6, 1.6, 98.4, 61.4, 2.8), paint({ hex: '#000000', alpha: lightShell ? 0.15 : 0.35, stroke: 0.5 * u }));
-  c.drawRRect(RR(2, 2, 98, 61, 2.6), paint({ hex: '#FFFFFF', alpha: lightShell ? 0.5 : 0.07, stroke: 0.35 * u }));
-  c.drawRRect(RR(0.3, 0.3, 99.7, 62.7, 3.8), paint({ hex: style.edge, alpha: 0.8, stroke: 0.5 * u }));
-
-  // Label: paper (or black foil on metal), the writing strip on top, stripes behind the window.
-  const label = RR(7, 4.5, 93, 46, 1.6);
-  c.drawRRect(label, paint({ hex: '#000000', alpha: 0.35, blur: 0.5 * u }));
-  c.save();
-  c.clipRRect(label, CK.ClipOp.Intersect, true);
-  c.drawRect(R(7, 4.5, 93, 46), grad('lin', [X(7), Y(4.5)], [X(93), Y(46)], [[mixHex(style.label, '#FFFFFF', 0.12), 1, 0], [style.label, 1, 0.6], [mixHex(style.label, '#6A5030', 0.12), 1, 1]]));
-  if (style.stripes.length > 1) {
-    const h = 18.8 / style.stripes.length;
-    style.stripes.forEach((hex, i) => c.drawRect(R(7, 21.5 + i * h, 93, 21.5 + (i + 1) * h), paint({ hex })));
-  } else if (style.stripes.length === 1) {
-    c.drawRect(R(7, 18.4, 93, 20.4), paint({ hex: style.stripes[0] }));
-    c.drawRect(R(7, 41.5, 93, 42.6), paint({ hex: style.stripes[0], alpha: 0.8 }));
-  }
-  if (!metal) for (let i = 0; i < 900; i++) c.drawCircle(X(7 + rnd() * 86), Y(4.5 + rnd() * 41.5), (0.08 + rnd() * 0.18) * u, paint({ hex: rnd() < 0.5 ? '#FFFFFF' : '#5A3A1A', alpha: 0.1 }));
-  labelWriting(c, X, Y, u, style, { top: 5.3, small: 'C90' });
-  c.restore();
-
-  // Window: a stadium round the two hubs, smoky clear plastic onto the tape.
-  const hubY = 31.5;
-  const hubs = [29, 71];
-  const win = RR(19.5, 23.5, 80.5, 39.5, 8);
-  c.drawRRect(win, paint({ hex: '#000000', alpha: 0.5, blur: 0.6 * u }));
-  c.save();
-  c.clipRRect(win, CK.ClipOp.Intersect, true);
-  c.drawRRect(win, paint({ hex: style.window }));
-  packsAt(c, X, Y, u, [[hubs[0], 17], [hubs[1], 9.5]], hubY, style.tape, rnd);
-  hubsAt(c, X, Y, u, hubs, hubY, false);
-  const glass = grad('lin', [X(19.5), Y(23.5)], [X(60), Y(39.5)], [['#FFFFFF', 0.16, 0], ['#000000', 0.16, 1]]);
-  c.drawRRect(win, glass);
-  c.restore();
-  c.drawRRect(win, paint({ hex: '#0E0B09', stroke: 0.6 * u }));
-
-  // Foot: the raised trapezoid with its guide holes and pressure-pad opening.
-  const foot = svg(`M ${X(17)} ${Y(63)} L ${X(20.5)} ${Y(51)} L ${X(79.5)} ${Y(51)} L ${X(83)} ${Y(63)} Z`);
-  c.drawPath(foot, grad('lin', [0, Y(51)], [0, Y(63)], [[mixHex(style.foot, '#FFFFFF', 0.08), 1, 0], [style.foot, 1, 1]]));
-  c.drawLine(X(20.5), Y(51), X(79.5), Y(51), paint({ hex: '#FFFFFF', alpha: lightShell ? 0.5 : 0.12, stroke: 0.4 * u }));
-  const hole = paint({ hex: '#070605' });
-  [26.5, 73.5].forEach((hx) => c.drawRRect(RR(hx - 1.6, 55.5, hx + 1.6, 58.7, 0.5), hole));
-  [38, 62].forEach((hx) => c.drawCircle(X(hx), Y(57.1), 1.7 * u, hole));
-  c.drawRRect(RR(46, 56, 54, 59.5, 0.4), hole);
-  screws(c, X, Y, u, false);
-}
-
-/** Any style's cassette. */
-function styledCassette(c, x, y, w, style, opts) {
-  if (style.clear) seeThroughCassette(c, x, y, w, style, opts);
-  else solidCassette(c, x, y, w, style, opts);
+  const titleFont = new CK.Font(face.handwriting ? caveat : cormorant, (face.handwriting ? 10.2 : 7.3) * u);
+  const detailFont = new CK.Font(cormorant, 4.4 * u);
+  const title = face.handwriting ? 'LookBack' : 'LOOKBACK';
+  const detail = 'C·365';
+  const light = isLight(style.id === 'blue' ? style.shell[1] : style.label);
+  engrave(c, title, X(label.x + 3.2), Y(label.y + 10), titleFont, style.ink, light, u);
+  engrave(c, detail, X(label.x + label.width - 3) - textWidth(detailFont, detail), Y(label.y + 9), detailFont, style.ink, light, u);
+  titleFont.delete();
+  detailFont.delete();
 }
 
 /** Where the cassette sits in a visible box: front-on, 82% of it wide, centred (inside a circle mask). */
@@ -1729,7 +1622,7 @@ function cassetteIcon(canvas, s, state, { box = FULL_BOX(s), bg = true, style = 
   const u = w / 100;
   const lw = w / 280;
   if (bg) iconBg(canvas, s, style);
-  const shellClip = () => canvas.clipRRect(CK.RRectXY(CK.XYWHRect(x, y, w, 63 * u), 3.5 * u, 3.5 * u), CK.ClipOp.Intersect, true);
+  const shellClip = () => canvas.clipRRect(CK.RRectXY(CK.XYWHRect(x, y, w, 63 * u), cassetteLayout(style.id).corner * u, cassetteLayout(style.id).corner * u), CK.ClipOp.Intersect, true);
   const whole = state === 'default' || state === 'waiting' || (state === 'missed' && style.material === 'glass');
   if (whole) styledCassette(canvas, x, y, w, style);
   if (state === 'default') return;
@@ -1745,22 +1638,48 @@ function cassetteIcon(canvas, s, state, { box = FULL_BOX(s), bg = true, style = 
  * the cassette alone inside the safe zone so circle and squircle masks never cut it). The clear one, whole, is the
  * main icon; the rest are the alternate icons in app.json, named by iconNameFor() and kept in assets/icons/.
  */
+// CASSETTE_PREVIEW=/path/sheet.png renders a contact sheet without writing production assets.
+if (process.env.CASSETTE_PREVIEW) {
+  const cell = 360;
+  const surface = CK.MakeSurface(cell * 3, 580);
+  const c = surface.getCanvas();
+  c.clear(color('#171B1D'));
+  const caption = new CK.Font(cormorant, 29);
+  for (const [i, style] of CASSETTE_STYLES.entries()) {
+    const x = i % 3 * cell;
+    const y = Math.floor(i / 3) * 275 + 32;
+    const board = CK.RRectXY(CK.XYWHRect(x + 16, y - 10, 328, 240), 16, 16);
+    c.drawRRect(board, grad('lin', [x, y - 10], [x + 220, y + 230], [['#343A3B', 1, 0], ['#202528', 1, 1]]));
+    c.drawRRect(board, paint({ hex: '#CDB88C', alpha: 0.18, stroke: 1 }));
+    styledCassette(c, x + 47, y + 15, 266, style);
+    c.drawText(style.name, x + cell / 2 - textWidth(caption, style.name) / 2, y + 217, paint({ hex: '#F2E8D5' }), caption);
+  }
+  surface.flush();
+  writeFileSync(process.env.CASSETTE_PREVIEW, surface.makeImageSnapshot().encodeToBytes());
+  process.exit(0);
+}
+
+if (process.env.WIDGET_PREVIEWS_ONLY) {
+  renderWidgetPreviews();
+  process.exit(0);
+}
+
 const ICON_STATES = ['Default', 'Waiting', 'Missed', 'Gone'];
 mkdirSync(path.join(root, 'assets', 'icons'), { recursive: true });
-let iconBytes;
 for (const style of CASSETTE_STYLES) {
   for (const state of ICON_STATES) {
     const name = iconNameFor(style.id, state);
     const st = state.toLowerCase();
-    const full = name ? `icons/${name}.png` : 'icon.png';
-    const fg = name ? `icons/${name}-foreground.png` : 'android-icon-foreground.png';
-    const bytes = render(S, (c) => cassetteIcon(c, S, st, { style }), full);
-    if (!name) iconBytes = bytes;
-    render(S, (c) => cassetteIcon(c, S, st, { box: ADAPTIVE_BOX(S), bg: false, style }), fg);
+    render(S, (c) => cassetteIcon(c, S, st, { style }), `icons/${name}.png`);
+    render(S, (c) => cassetteIcon(c, S, st, { box: ADAPTIVE_BOX(S), bg: false, style }), `icons/${name}-foreground.png`);
   }
 }
+// The app's main icon (what a fresh install shows, and the Play Store icon): the default cassette, whole.
+const MAIN_STYLE = cassetteStyle(DEFAULT_CASSETTE);
+const iconBytes = render(S, (c) => cassetteIcon(c, S, 'default', { style: MAIN_STYLE }), 'icon.png');
+render(S, (c) => cassetteIcon(c, S, 'default', { box: ADAPTIVE_BOX(S), bg: false, style: MAIN_STYLE }), 'android-icon-foreground.png');
 // Android adaptive icon background layer (the main icon's).
-render(S, (c) => iconBg(c, S), 'android-icon-background.png');
+render(S, (c) => iconBg(c, S, MAIN_STYLE), 'android-icon-background.png');
 // Themed icon: one-colour silhouette of the cassette (shell with the window, hubs, sticker line and foot holes cut out).
 render(
   S,
@@ -1771,14 +1690,14 @@ render(
     const ink = paint({ hex: '#FFFFFF' });
     const cut = paint();
     cut.setBlendMode(CK.BlendMode.Clear);
-    c.drawRRect(RR(0, 0, 100, 63, 3.5), ink);
-    c.drawRRect(RR(7.5, 4, 92.5, 15.5, 0.8), cut);
-    c.drawRRect(RR(10, 6.2, 15.5, 11.7, 0.3), ink);
-    c.drawRRect(RR(23, 23.5, 77, 39, 2), cut);
-    [29, 71].forEach((hx) => {
-      c.drawCircle(x + hx * u, y + 31 * u, 6.3 * u, ink);
-      c.drawCircle(x + hx * u, y + 31 * u, 3.5 * u, cut);
-    });
+    const { label, window, corner } = cassetteLayout('clear');
+    c.drawRRect(RR(0, 0, 100, 63, corner), ink);
+    c.drawRRect(RR(label.x, label.y, label.x + label.width, label.y + label.height, label.radius), cut);
+    c.drawRRect(RR(window.x, window.y, window.x + window.width, window.y + window.height, window.radius), cut);
+    for (const hx of CASSETTE_HUB_X) {
+      c.drawCircle(x + hx * u, y + CASSETTE_HUB_Y * u, CASSETTE_HUB_RADIUS * u, ink);
+      c.drawCircle(x + hx * u, y + CASSETTE_HUB_Y * u, 3.5 * u, cut);
+    }
     c.drawPath(svg(`M ${x + 16 * u} ${y + 63 * u} L ${x + 20 * u} ${y + 50.5 * u} L ${x + 80 * u} ${y + 50.5 * u} L ${x + 84 * u} ${y + 63 * u} Z`), cut);
     c.drawPath(svg(`M ${x + 17.5 * u} ${y + 63 * u} L ${x + 21 * u} ${y + 52 * u} L ${x + 79 * u} ${y + 52 * u} L ${x + 82.5 * u} ${y + 63 * u} Z`), ink);
     [27, 73].forEach((hx) => c.drawRRect(RR(hx - 1.7, 57.5, hx + 1.7, 60.7, 0.5), cut));
@@ -1815,6 +1734,17 @@ render(S, (c) => c.clear(color('#000000', 0)), 'splash-icon.png');
   console.log('wrote assets/favicon.png');
 }
 
+render(256, (c) => {
+  const clip = svg('M 128 0 A 128 128 0 1 1 127.9 0 Z');
+  c.save();
+  c.clipPath(clip, CK.ClipOp.Intersect, true);
+  c.scale(256 / S, 256 / S);
+  cassetteIcon(c, S, 'default');
+  c.restore();
+}, 'notification-large.png');
+
+if (process.env.CASSETTE_ICONS_ONLY) process.exit(0);
+
 // The bunny the app shows on screen: one picture per mood (pre-rendered, so screens show a plain
 // image instead of re-drawing dozens of blurred layers), plus the bow on its own to be tinted with
 // the year's color. Square 100-unit boxes, 6 px per unit; 'peek' is the top 68 units only.
@@ -1836,61 +1766,86 @@ render(BUDDY_PX, (c) => {
   drawBow(c, C.white);
 }, 'buddy/bow.png');
 
-// The widget picker's preview: the cassette widget (src/widget/TodayWidget.tsx) on a dark stage, lit from behind.
-render(
-  640,
-  (c) => {
-    const card = CK.RRectXY(CK.XYWHRect(8, 8, 624, 464), 44, 44);
-    c.drawRRect(card, paint({ hex: '#0B0B0C' }));
-    c.save();
-    c.clipRRect(card, CK.ClipOp.Intersect, true);
-    const glow = paint();
-    glow.setShader(CK.Shader.MakeRadialGradient([320, 200], 330, [color('#B8893E', 0.55), color('#B8893E', 0.12), color('#B8893E', 0)], [0, 0.55, 1], CK.TileMode.Clamp));
-    c.drawRect(CK.XYWHRect(0, 0, 640, 480), glow);
-    c.restore();
-    styledCassette(c, 70, 40, 500, CASSETTE_STYLES[0]);
-    const print = (size) => new CK.Font(fell, size);
-    c.drawRRect(CK.RRectXY(CK.XYWHRect(40, 404, 210, 46), 23, 23), paint({ hex: '#B8893E', stroke: 2 }));
-    c.drawCircle(66, 427, 7, paint({ hex: '#C8372B' }));
-    c.drawText('record today', 82, 436, paint({ hex: '#C8372B' }), print(26));
-    c.drawText('LookBack', 470, 436, paint({ hex: '#EDE3CC', alpha: 0.6 }), print(26));
-  },
-  'widget-preview.png',
-  480,
-);
+// The launcher's samples use the same paper, typography, and proportions as the live widgets.
+function renderWidgetPreviews() {
+  const headline = CK.Typeface.MakeTypefaceFromData(
+    readFileSync(path.join(root, 'node_modules/@expo-google-fonts/cormorant-garamond/600SemiBold_Italic/CormorantGaramond_600SemiBold_Italic.ttf')).buffer,
+  );
+  const handwriting = CK.Typeface.MakeTypefaceFromData(
+    readFileSync(path.join(root, 'node_modules/@expo-google-fonts/caveat/600SemiBold/Caveat_600SemiBold.ttf')).buffer,
+  );
+  const colors = widgetColors(PAPERS[0], false);
+  const w = 312;
+  const h = 232;
+  const { inset, contentWidth, contentHeight } = widgetLayout({ width: w, height: h });
+  const left = inset + 1;
+  const top = 47;
+  const right = w - left;
+  const round = (x, y, width, height, r) => CK.RRectXY(CK.XYWHRect(x, y, width, height), r, r);
 
-// The "From your person" widget's preview (src/widget/PersonWidget.tsx): blush paper, a wax seal, a note in pen.
-render(
-  640,
-  (c) => {
-    const card = CK.RRectXY(CK.XYWHRect(8, 8, 624, 464), 44, 44);
-    c.drawRRect(card, paint({ hex: '#F8E9E4' }));
-    const heart = (x, y, k, a) => c.drawPath(svg(`M ${x + 10 * k} ${y + 17 * k} C ${x + 4 * k} ${y + 12.5 * k} ${x + k} ${y + 9.5 * k} ${x + k} ${y + 6 * k} C ${x + k} ${y + 3 * k} ${x + 3.5 * k} ${y + k} ${x + 6 * k} ${y + k} C ${x + 7.8 * k} ${y + k} ${x + 9.2 * k} ${y + 2 * k} ${x + 10 * k} ${y + 3.6 * k} C ${x + 10.8 * k} ${y + 2 * k} ${x + 12.2 * k} ${y + k} ${x + 14 * k} ${y + k} C ${x + 16.5 * k} ${y + k} ${x + 19 * k} ${y + 3 * k} ${x + 19 * k} ${y + 6 * k} C ${x + 19 * k} ${y + 9.5 * k} ${x + 16 * k} ${y + 12.5 * k} ${x + 10 * k} ${y + 17 * k} Z`), paint({ hex: '#B7707B', alpha: a }));
-    heart(540, 30, 2.6, 0.35);
-    heart(580, 100, 1.6, 0.25);
-    heart(510, 120, 1.2, 0.2);
-    c.drawCircle(78, 78, 34, radial(70, 68, 40, ['#E0565E', '#A8222E', '#6E1018'], [0, 0.6, 1]));
-    heart(58, 60, 2, 0.8);
-    c.drawText('from Priya', 128, 92, paint({ hex: '#9E3B4A' }), new CK.Font(caveat, 46));
-    c.drawText('a new page for you · 2h ago', 130, 124, paint({ hex: '#B7707B' }), new CK.Font(fell, 22));
-    c.drawRRect(CK.RRectXY(CK.XYWHRect(40, 156, 560, 290), 14, 14), paint({ hex: '#FFFBF5' }));
-    c.drawRRect(CK.RRectXY(CK.XYWHRect(40, 156, 560, 290), 14, 14), paint({ hex: '#EED4CC', stroke: 2 }));
-    const pen = paint({ hex: '#3A2A55' });
-    const hand = new CK.Font(caveat, 40);
-    ['the chai place by the station', 'closed today. we have to find', 'a new one when you are back.'].forEach((line, i) => c.drawText(line, 66, 222 + i * 62, pen, hand));
-  },
-  'widget-person-preview.png',
-  480,
-);
+  function text(c, value, x, baseline, typeface, size, hex, align = 'left') {
+    const font = new CK.Font(typeface, size);
+    const width = font.getGlyphWidths(font.getGlyphIDs(value)).reduce((a, b) => a + b, 0);
+    c.drawText(value, align === 'right' ? x - width : x, baseline, paint({ hex }), font);
+    font.delete();
+    return width;
+  }
+
+  function frame(c, title, meta, action, status, person = false) {
+    c.scale(2, 2);
+    c.translate(4, 4);
+    const cover = round(0.5, 0.5, w - 1, h - 1, 22);
+    c.drawRRect(cover, grad('lin', [0, 0], [w, h], [[colors.highlight, 1, 0], [colors.edge, 1, 1]]));
+    c.drawRRect(cover, paint({ hex: colors.tooling, stroke: 1 }));
+    if (person) {
+      c.save();
+      c.translate(left, 15);
+      c.scale(0.7, 0.7);
+      c.translate(0, 1);
+      c.drawPath(svg(WAX_SEAL.edge), paint({ hex: WAX_SEAL.shadow }));
+      c.translate(0, -1);
+      c.drawCircle(20, 19, 16, paint({ hex: WAX_SEAL.fresh }));
+      c.drawCircle(20, 19, 12.5, paint({ hex: WAX_SEAL.rim, alpha: 0.42, stroke: 1 }));
+      c.drawPath(svg(WAX_SEAL.envelope), paint({ hex: WAX_SEAL.mark, stroke: 1.2 }));
+      c.restore();
+    }
+    text(c, title, left + (person ? 35 : 0), 37, headline, 26, colors.ink);
+    text(c, meta, right, 33, fell, 12, colors.inkMuted, 'right');
+    const rule = h - 39;
+    c.drawLine(left, rule, right, rule, paint({ hex: colors.tooling, stroke: 1 }));
+    const actionWidth = text(c, action, left, rule + 18, cormorant, 14, colors.ink);
+    const arrow = left + actionWidth + 5;
+    c.drawPath(svg(`M${arrow} ${rule + 14}h7m-3 -3l3 3-3 3`), paint({ hex: colors.gilt, stroke: 1 }));
+    if (status) text(c, status, right, rule + 18, fell, 12, colors.inkMuted, 'right');
+  }
+
+  render(640, (c) => {
+    frame(c, 'Today', 'Mon, Nov 17', 'Write today');
+    const tray = round(left, top, contentWidth, contentHeight + 5, 6);
+    c.drawRRect(tray, paint({ hex: colors.edge }));
+    c.drawRRect(tray, paint({ hex: colors.tooling, stroke: 1 }));
+    const mid = top + (contentHeight + 5) / 2;
+    const tapeWidth = Math.floor(Math.min(210, contentWidth * 0.55, (contentHeight - 4) / 0.63));
+    text(c, 'Blank tape', left + 9, mid - 2, headline, 21, colors.ink);
+    text(c, 'Today’s page is', left + 9, mid + 15, fell, 12, colors.inkMuted);
+    text(c, 'unwritten', left + 9, mid + 29, fell, 12, colors.inkMuted);
+    styledCassette(c, right - tapeWidth - 9, mid - tapeWidth * 0.315, tapeWidth, cassetteStyle());
+  }, 'widget-preview.png', 480);
+
+  render(640, (c) => {
+    frame(c, 'From Priya', 'Nov 14', 'Open page', 'New · 2h ago', true);
+    const page = round(left, top, contentWidth, contentHeight + 5, 6);
+    c.drawRRect(page, paint({ hex: colors.page }));
+    c.drawRRect(page, paint({ hex: colors.rule, stroke: 1 }));
+    c.drawLine(left + 2, top + 5, left + 2, top + contentHeight, paint({ hex: colors.filmEdge, stroke: 3 }));
+    const lines = ['I saved you the window seat.', 'The rain finally stopped on', 'the way home.'];
+    const first = top + (contentHeight - 2 * 25) / 2 + 11;
+    lines.forEach((line, i) => text(c, line, left + 12, first + i * 25, handwriting, 21, colors.pageInk));
+  }, 'widget-person-preview.png', 480);
+}
+
+renderWidgetPreviews();
 
 // Notifications. Status-bar icon: Android wants a 96x96 all-white silhouette (it tints it): the cassette.
 render(96, (c) => cassette(c, 96 * 0.08, (96 - 96 * 0.84 * 0.63) / 2, (96 * 0.84) / 100, { mono: true }), 'notification-icon.png');
 // Large picture next to the text: the app icon, in a circle.
-render(256, (c) => {
-  const clip = svg('M 128 0 A 128 128 0 1 1 127.9 0 Z');
-  c.save();
-  c.clipPath(clip, CK.ClipOp.Intersect, true);
-  c.scale(256 / S, 256 / S);
-  cassetteIcon(c, S, 'default');
-  c.restore();
-}, 'notification-large.png');

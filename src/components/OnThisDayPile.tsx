@@ -4,9 +4,9 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withSpring,
   withTiming,
   type SharedValue,
+  withSpring
 } from 'react-native-reanimated';
 import type { Entry } from '../data';
 import { tapHaptic } from '../lib/haptics';

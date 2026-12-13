@@ -1,0 +1,5 @@
+• Finer cassettes: wound tape, real hubs, tiny screws, and words engraved into the shell. The app icon matches.
+• A new opening: the tape winds on and draws out onto today's page.
+• A new style for reminder notifications, and turning notifications on works again.
+• Smoother scrolling: Home scrolls straight up and down without sliding sideways.
+• You → Look opens faster.

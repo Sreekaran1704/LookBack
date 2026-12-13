@@ -34,8 +34,6 @@ export interface CassetteStyle {
   ink: string;
   /** The little side box ("A") on the label. */
   side: string;
-  /** Printed stripes across the label, top to bottom, behind the window (empty: one thin line). */
-  stripes: string[];
   /** The window onto the tape (solid shells). */
   window: string;
   /** Tape wound on the hubs. */
@@ -53,14 +51,13 @@ export const CASSETTE_STYLES: readonly CassetteStyle[] = [
     id: 'clear',
     material: 'glass',
     name: 'Clear',
-    note: 'see-through, every part on show',
+    note: 'Smoked shell with red guides',
     clear: true,
-    shell: ['#6E7074', '#585A5E', '#4A4C50'],
+    shell: ['#929B9A', '#606B6B', '#343E43'],
     edge: '#F2F2F2',
     label: '#FBF8F0',
     ink: '#1E2B55',
     side: '#1A1A1A',
-    stripes: [],
     window: '#2B2D30',
     tape: '#0E0C0A',
     accent: '#D7261E',
@@ -71,14 +68,13 @@ export const CASSETTE_STYLES: readonly CassetteStyle[] = [
     id: 'retro',
     material: 'plastic',
     name: 'Retro',
-    note: '70s stripes on an old label',
+    note: 'Diagonal stripes on cream paper',
     clear: false,
-    shell: ['#3A342E', '#26221E', '#1A1714'],
+    shell: ['#574034', '#34241F', '#1B1513'],
     edge: '#5A524A',
-    label: '#EFE3C8',
+    label: '#F1E2BE',
     ink: '#1F2A4A',
     side: '#2C2622',
-    stripes: ['#E0A43A', '#D07A2E', '#B5482A', '#7B3A22'],
     window: '#1C1612',
     tape: '#5A3720',
     accent: '#B5482A',
@@ -89,16 +85,15 @@ export const CASSETTE_STYLES: readonly CassetteStyle[] = [
     id: 'black',
     material: 'plastic',
     name: 'Black',
-    note: 'the classic black tape',
+    note: 'Matte graphite with a studio window',
     clear: false,
-    shell: ['#2E2E31', '#1C1C1E', '#121213'],
-    edge: '#3A3A3D',
-    label: '#F4F1EA',
-    ink: '#23304A',
-    side: '#4A2A3A',
-    stripes: ['#C8372B'],
-    window: '#2A211C',
-    tape: '#4A2E1F',
+    shell: ['#525D66', '#262E35', '#14191E'],
+    edge: '#66737A',
+    label: '#252D34',
+    ink: '#F5F2E9',
+    side: '#CF443D',
+    window: '#202329',
+    tape: '#3C302B',
     accent: '#C8372B',
     foot: '#141416',
     iconBackground: '#1F3D2C',
@@ -107,14 +102,13 @@ export const CASSETTE_STYLES: readonly CassetteStyle[] = [
     id: 'ivory',
     material: 'plastic',
     name: 'Ivory',
-    note: 'cream plastic, mustard label',
+    note: 'Bone shell with an ochre label',
     clear: false,
     shell: ['#FBF6EA', '#EFE5CF', '#DCCDAA'],
     edge: '#C9B98F',
-    label: '#E2A63B',
+    label: '#D4A058',
     ink: '#3A2410',
     side: '#7A3A1E',
-    stripes: ['#C8452F'],
     window: '#2A1E16',
     tape: '#4A2E1F',
     accent: '#C8452F',
@@ -125,14 +119,13 @@ export const CASSETTE_STYLES: readonly CassetteStyle[] = [
     id: 'blue',
     material: 'glass',
     name: 'Blue',
-    note: 'tinted see-through, 90s',
+    note: 'Translucent cobalt with silver print',
     clear: true,
-    shell: ['#5A8CC4', '#3F6FA6', '#2D5384'],
+    shell: ['#5388CB', '#2B549D', '#172C64'],
     edge: '#D6E6F8',
-    label: '#FBF8F0',
-    ink: '#1E2B55',
-    side: '#1E3F6E',
-    stripes: [],
+    label: '#2B549D',
+    ink: '#F0F7FF',
+    side: '#172F64',
     window: '#24476F',
     tape: '#0C0B0A',
     accent: '#F2F2F2',
@@ -143,14 +136,13 @@ export const CASSETTE_STYLES: readonly CassetteStyle[] = [
     id: 'metal',
     material: 'metal',
     name: 'Metal',
-    note: 'brushed metal, gold lettering',
+    note: 'Brushed titanium with a brass plate',
     clear: false,
-    shell: ['#E4E5E7', '#B9BCC0', '#8E9196'],
+    shell: ['#DADFE5', '#939CA6', '#515D69'],
     edge: '#F6F6F7',
-    label: '#16161A',
-    ink: '#E2C178',
+    label: '#B98E55',
+    ink: '#20170F',
     side: '#B8893E',
-    stripes: ['#B8893E'],
     window: '#141418',
     tape: '#3A2A1E',
     accent: '#B8893E',
@@ -159,8 +151,8 @@ export const CASSETTE_STYLES: readonly CassetteStyle[] = [
   },
 ];
 
-/** The cassette everyone starts with (1.3.3: the metal one); anyone can pick another in You → Look. */
-export const DEFAULT_CASSETTE: CassetteStyleId = 'metal';
+/** The cassette everyone starts with (1.5.4: the ivory one; 1.3.3–1.5.3 metal); anyone can pick another in You → Look. */
+export const DEFAULT_CASSETTE: CassetteStyleId = 'ivory';
 
 export function cassetteStyle(id: string | null | undefined): CassetteStyle {
   return CASSETTE_STYLES.find((s) => s.id === id) ?? (CASSETTE_STYLES.find((s) => s.id === DEFAULT_CASSETTE) as CassetteStyle);
@@ -171,17 +163,19 @@ export function isCassetteStyleId(id: unknown): id is CassetteStyleId {
 }
 
 /**
- * The launcher alias for a style in a state (`expo-alternate-app-icons` names, see app.json). The clear cassette, whole,
- * is the app's main icon (null); its cracked states keep their first names (Waiting, Missed, Gone) so phones that already
- * switched to one keep working; every other style is its name then its state ("RetroDefault", "RetroMissed").
+ * The launcher alias for a style in a state (`expo-alternate-app-icons` names, see app.json). The app's main icon is the
+ * ivory cassette, whole (drawn by make-icons, what a fresh install shows), but no style maps to it: ivory has its own
+ * "IvoryDefault". The clear cassette's cracked states keep their first names (Waiting, Missed, Gone) and its whole one is
+ * "ClearDefault" (1.5.4; before that it was the main icon). Names are never removed: a phone on an alias that an update
+ * drops can lose its launcher icon. Every other style is its name then its state ("RetroDefault", "RetroMissed").
  */
-export function iconNameFor(style: CassetteStyleId, state: IconState): string | null {
-  if (style === 'clear') return state === 'Default' ? null : state;
+export function iconNameFor(style: CassetteStyleId, state: IconState): string {
+  if (style === 'clear') return state === 'Default' ? 'ClearDefault' : state;
   return `${style.charAt(0).toUpperCase()}${style.slice(1)}${state}`;
 }
 
 /** Every alternate icon name, in the order app.json lists them. */
 export function alternateIconNames(): string[] {
   const states: IconState[] = ['Default', 'Waiting', 'Missed', 'Gone'];
-  return CASSETTE_STYLES.flatMap((s) => states.map((st) => iconNameFor(s.id, st))).filter((n): n is string => n !== null);
+  return CASSETTE_STYLES.flatMap((s) => states.map((st) => iconNameFor(s.id, st)));
 }

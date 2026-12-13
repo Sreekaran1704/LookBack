@@ -36,6 +36,7 @@ import { wrappedSlides, type WrappedSlide } from '../../lib/yearReview';
 import { monthName } from '../../lib/yearSpread';
 import { useTheme } from '../../theme';
 import { withAlpha, type YearPalette } from '../../theme/yearColors';
+import { EASE_OUT } from '../../components/transitions';
 
 /** How long a slide stays before the story moves on by itself. */
 const SLIDE_MS = 5600;
@@ -355,7 +356,7 @@ function useType(w: number) {
  * Wrapped's motion: type arrives fast and lands dead still (a long exponential ease-out, the way story recaps move),
  * never a spring. Springs made every number wobble and read as cheap.
  */
-const KINETIC = Easing.bezier(0.16, 1, 0.3, 1);
+const KINETIC = EASE_OUT;
 const rise = (delay: number, ms = 620) => FadeInDown.delay(delay).duration(ms).easing(KINETIC);
 const slideIn = (delay: number) => SlideInRight.delay(delay).duration(620).easing(KINETIC);
 

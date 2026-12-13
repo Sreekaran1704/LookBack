@@ -1,5 +1,6 @@
-import { useRef, useState, type ComponentRef } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { Easing, interpolate, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { TapeDeck } from '../../hooks/useTapeDeck';
@@ -10,6 +11,7 @@ import { PillButton } from '../Buttons';
 import { ActionRow } from '../Screen';
 import { Cassette } from './Cassette';
 import type { VoicePlayer } from './Waveform';
+import { EASE_OUT } from '../transitions';
 
 /** The little cassette at the head of the deck row, and how much of the screen's width the lifted one takes. */
 const MINI_TAPE = 92;
@@ -36,21 +38,35 @@ export function useCassetteLift(deck: TapeDeck | undefined) {
   const fromY = useSharedValue(0);
   const fromW = useSharedValue(MINI_TAPE);
   const [held, setHeld] = useState(false);
+  const returning = useRef(false);
+  const stop = useRef(deck?.stop);
+  useLayoutEffect(() => { stop.current = deck?.stop; }, [deck?.stop]);
   const lift = (rect: { x: number; y: number; w: number }) => {
+    returning.current = false;
     fromX.set(rect.x);
     fromY.set(rect.y);
     fromW.set(rect.w);
     setHeld(true);
-    progress.set(withTiming(1, { duration: reduceMotion ? 0 : LIFT_MS, easing: Easing.out(Easing.cubic) }));
+    progress.set(withTiming(1, { duration: reduceMotion ? 0 : LIFT_MS, easing: EASE_OUT }));
   };
-  const putDown = () => {
-    deck?.stop();
+  const putDown = useCallback(() => {
+    if (returning.current) return;
+    returning.current = true;
+    stop.current?.();
     progress.set(
       withTiming(0, { duration: reduceMotion ? 0 : PUT_DOWN_MS, easing: Easing.inOut(Easing.cubic) }, (done) => {
         if (done) runOnJS(setHeld)(false);
       }),
     );
-  };
+  }, [progress, reduceMotion]);
+  useFocusEffect(useCallback(() => {
+    if (!held) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      putDown();
+      return true;
+    });
+    return () => back.remove();
+  }, [held, putDown]));
   return { progress, fromX, fromY, fromW, held, lift, putDown };
 }
 export type CassetteLift = ReturnType<typeof useCassetteLift>;
@@ -65,7 +81,7 @@ export function TapeRecorder({ width, player, label, deck, lift }: { width: numb
   const mini = useRef<ComponentRef<typeof View>>(null);
   const played = player.durationMs ? (player.positionMs ?? 0) / player.durationMs : 0;
   const pickUp = (then?: () => void) => {
-    tapHaptic();
+    if (!then) tapHaptic();
     const node = mini.current;
     if (!node) {
       then?.();
@@ -88,7 +104,7 @@ export function TapeRecorder({ width, player, label, deck, lift }: { width: numb
         </Pressable>
       }
       actions={[
-        { key: 'rewind', icon: 'play-back-outline', label: 'Rewind', onPress: () => pickUp(deck.rewind) },
+        { key: 'rewind', icon: 'play-back-outline', label: 'Rewind', active: deck.rewindPosition !== null, onPress: () => pickUp(deck.rewind) },
         { key: 'play', icon: deck.running ? 'pause' : 'play', label: deck.running ? 'Pause' : 'Play', active: deck.running, onPress: () => pickUp(deck.play) },
         { key: 'stop', icon: 'stop-outline', label: 'Stop', onPress: deck.stop },
       ]}
@@ -131,22 +147,22 @@ export function LiftedCassette({ lift, label, player, deck }: { lift: CassetteLi
   });
 
   return (
-    <View pointerEvents={held ? 'box-none' : 'none'} style={[StyleSheet.absoluteFill, { zIndex: 20 }]} accessibilityElementsHidden={!held} importantForAccessibility={held ? 'auto' : 'no-hide-descendants'}>
-      <Pressable accessibilityLabel="Put the cassette down" onPress={lift.putDown} style={StyleSheet.absoluteFill}>
+    <View collapsable={false} pointerEvents={held ? 'box-none' : 'none'} style={[StyleSheet.absoluteFill, { zIndex: 20 }]} accessibilityViewIsModal={held} accessibilityElementsHidden={!held} importantForAccessibility={held ? 'auto' : 'no-hide-descendants'}>
+      <Pressable accessible={false} importantForAccessibility="no" onPress={lift.putDown} style={StyleSheet.absoluteFill}>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: DIM }, dimStyle]} />
       </Pressable>
-      <Animated.View style={[{ position: 'absolute', left, top, width: bigW, height: bigH }, cassStyle]}>
+      <Animated.View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ position: 'absolute', left, top, width: bigW, height: bigH }, cassStyle]}>
         <Pressable onPress={deck.play} accessibilityRole="button" accessibilityLabel={deck.running ? 'Pause' : 'Play'}>
-          <Cassette width={bigW} title={label} detail={formatVoiceMs(player.durationMs)} spinning={deck.running} played={played} />
+          <Cassette width={bigW} title={label} detail={formatVoiceMs(player.durationMs)} spinning={deck.running} rewinding={deck.rewindPosition !== null} played={deck.rewindPosition ?? played} />
         </Pressable>
       </Animated.View>
       <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', left: spacing.gutter, right: spacing.gutter, top: top + bigH + spacing.lg, gap: spacing.md, paddingBottom: insets.bottom }, keysStyle]}>
         <Text style={[typography.caption, { color: colors.paperWhite, alignSelf: 'stretch', textAlign: 'center' }]}>
-          {deck.running ? 'your past self, speaking' : 'press play to listen'} · {formatVoiceMs(player.positionMs)} / {formatVoiceMs(player.durationMs)}{' '}
+          {deck.rewindPosition !== null ? 'rewinding' : deck.running ? 'your past self, speaking' : 'press play to listen'} · {formatVoiceMs(player.positionMs)} / {formatVoiceMs(player.durationMs)}{' '}
         </Text>
         <ActionRow
           actions={[
-            { key: 'rewind', icon: 'play-back-outline', label: 'Rewind', onPress: deck.rewind },
+            { key: 'rewind', icon: 'play-back-outline', label: 'Rewind', active: deck.rewindPosition !== null, onPress: deck.rewind },
             { key: 'play', icon: deck.running ? 'pause' : 'play', label: deck.running ? 'Pause' : 'Play', active: deck.running, onPress: deck.play },
             { key: 'stop', icon: 'stop-outline', label: 'Stop', onPress: deck.stop },
           ]}

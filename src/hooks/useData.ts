@@ -7,8 +7,10 @@ import { toLocalDate } from '../lib/dates';
 function useLiveQuery<T>(
   load: () => Promise<T>,
   subscribe: (listener: () => void) => () => void,
+  /** What was loaded last time, so a screen opening again draws in its first frame. */
+  initial?: T,
 ): { data: T | undefined; error: unknown; reload: () => void } {
-  const [data, setData] = useState<T>();
+  const [data, setData] = useState<T | undefined>(initial);
   const [error, setError] = useState<unknown>();
 
   const reload = useCallback(() => {
@@ -110,9 +112,51 @@ export function useReminderSettings() {
   return useLiveQuery<ReminderSettings>(settingsRepository.getReminder, settingsRepository.subscribe);
 }
 
+export function useWritingReminderSettings() {
+  return useLiveQuery(settingsRepository.getWritingReminder, settingsRepository.subscribeWritingReminder);
+}
+
+/**
+ * Whether finished keepsakes are on display (the shelves, the diaries' spines, your portrait). Kept in memory and read
+ * during the splash (`preloadShowKeepsakes`), so the shelves are right in the first frame.
+ */
+let showKeepsakes = true;
+let showKeepsakesWired = false;
+const showKeepsakesListeners = new Set<() => void>();
+
+export async function preloadShowKeepsakes(): Promise<boolean> {
+  if (!showKeepsakesWired) {
+    showKeepsakesWired = true;
+    settingsRepository.subscribe(() => void preloadShowKeepsakes().catch(() => undefined));
+  }
+  const next = await settingsRepository.getShowKeepsakes();
+  if (next !== showKeepsakes) {
+    showKeepsakes = next;
+    showKeepsakesListeners.forEach((listener) => listener());
+  }
+  return next;
+}
+
+function subscribeShowKeepsakes(listener: () => void) {
+  showKeepsakesListeners.add(listener);
+  return () => {
+    showKeepsakesListeners.delete(listener);
+  };
+}
+
+export function useShowKeepsakes(): boolean {
+  return useSyncExternalStore(subscribeShowKeepsakes, () => showKeepsakes);
+}
+
 /** What the bunny calls you. */
+/** Your profile as last read: pages that open on it (the portrait page) have it in their first frame. */
+let profileSnapshot: Profile | undefined;
+function loadProfile(): Promise<Profile> {
+  return settingsRepository.getProfile().then((profile) => (profileSnapshot = profile));
+}
+
 export function useProfile() {
-  return useLiveQuery<Profile>(settingsRepository.getProfile, settingsRepository.subscribe);
+  return useLiveQuery<Profile>(loadProfile, settingsRepository.subscribe, profileSnapshot);
 }
 
 /** Today's local date; updates when the app comes back to the foreground on a new day. */

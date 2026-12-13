@@ -26,6 +26,7 @@ import { addDays, atLocalTime, parseLocalDate, toLocalDate, type LocalDate } fro
 import { selectHaptic, successHaptic } from '../../lib/haptics';
 import { useTheme } from '../../theme';
 import { withAlpha } from '../../theme/yearColors';
+import { overOurApp } from '../../device/away';
 
 type Choice = 'year' | 'five' | 'birthday' | 'date';
 const CHOICES: readonly { key: Choice; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -129,12 +130,12 @@ export default function NewCapsuleScreen() {
 
   async function pickPhoto(camera: boolean) {
     try {
-      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+      if (camera && !(await overOurApp(() => ImagePicker.requestCameraPermissionsAsync())).granted) {
         Alert.alert('Camera is off', 'Allow camera access in Settings to take a photo.');
         return;
       }
       const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8 };
-      const result = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+      const result = await overOurApp(() => (camera ? ImagePicker.launchCameraAsync(options) : ImagePicker.launchImageLibraryAsync(options)));
       if (!result.canceled && result.assets[0]) {
         setPhoto(result.assets[0].uri);
         showPhotoActions(false);
@@ -153,7 +154,7 @@ export default function NewCapsuleScreen() {
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={content}>
           <PageHeader
             title={sealed ? 'Sealed' : 'Dear future me'}
-            subtitle={sealed && opensOn ? `It opens on ${capsuleDate(opensOn)}.` : opensOn ? `Opens ${capsuleDate(opensOn)}` : 'A letter only the future you can open'}
+            subtitle={sealed && opensOn ? `It opens on ${capsuleDate(opensOn)}.` : opensOn ? `Opens ${capsuleDate(opensOn)}` : undefined}
             accent={colors.gilt}
             buddy={false}
           />
@@ -168,7 +169,7 @@ export default function NewCapsuleScreen() {
                 {days === 1 ? 'See you tomorrow ' : `See you in ${days} days `}
               </Animated.Text>
               <Animated.Text entering={FadeInDown.delay(700).duration(400)} style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
-                {'Nobody can open it before then. Not even you.'}
+                {'Not even you can open it early.'}
               </Animated.Text>
             </Animated.View>
           ) : (
@@ -246,7 +247,7 @@ export default function NewCapsuleScreen() {
               <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: withAlpha(colors.ink, 0.18) }} />
               <View>
                 <Text style={[typography.heading, { color: colors.ink }]}>{`When should it open? `}</Text>
-                <Text style={[typography.small, { color: colors.inkMuted }]}>{'Once it’s sealed, it stays shut until then. No peeking, no changes.'}</Text>
+                <Text style={[typography.small, { color: colors.inkMuted }]}>{'Once sealed, it stays shut until then.'}</Text>
               </View>
               <View style={{ gap: spacing.md }}>
                 

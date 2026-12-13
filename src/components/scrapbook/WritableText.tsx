@@ -1,6 +1,10 @@
 import { useEffect, useRef, type ComponentRef } from 'react';
 import { Text, TextInput, type StyleProp, type TextStyle } from 'react-native';
 import { useTheme, withAlpha } from '../../theme';
+import { afterCalmFrames } from '../calmFrames';
+
+/** The longest a page waits for calm frames before focusing its text box anyway. */
+const FOCUS_CALM_MAX_MS = 300;
 
 /** What a scrapbook object needs to be written on directly (the writing page). */
 export interface NoteEditor {
@@ -8,6 +12,11 @@ export interface NoteEditor {
   onChangeText: (text: string) => void;
   placeholder: string;
   autoFocus?: boolean;
+  /**
+   * Focus once this turns true, as soon as frames come on time (a page that has just slid in): focusing during the slide
+   * opened the keyboard and resized the page mid-motion, a 200 ms frame.
+   */
+  focusWhen?: boolean;
   onFocus?: () => void;
   accessibilityLabel: string;
 }
@@ -35,6 +44,16 @@ export function WritableText({ text, style, numberOfLines, editor, focusOnMount 
     // Only when this side appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const focusWhen = !!editor?.focusWhen;
+  const focusedOnce = useRef(false);
+  useEffect(() => {
+    if (!focusWhen || focusedOnce.current) return;
+    return afterCalmFrames(() => {
+      focusedOnce.current = true;
+      input.current?.focus();
+    }, FOCUS_CALM_MAX_MS);
+  }, [focusWhen]);
 
   if (!editor) {
     return (

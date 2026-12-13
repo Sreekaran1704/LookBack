@@ -1,6 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { overOurApp } from '../device/away';
 
 const CACHE_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -15,5 +16,5 @@ export async function shareReviewPng(bytes: Uint8Array): Promise<void> {
   const file = new File(folder, `LookBack-${Crypto.randomUUID()}.png`);
   file.create();
   file.write(bytes);
-  await Sharing.shareAsync(file.uri, { mimeType: 'image/png', UTI: 'public.png' });
+  await overOurApp(() => Sharing.shareAsync(file.uri, { mimeType: 'image/png', UTI: 'public.png' }));
 }

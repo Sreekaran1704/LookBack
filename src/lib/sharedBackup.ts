@@ -8,6 +8,8 @@
  * by a newer version of the same day from the same person). Nothing here ever touches LookBack's own server.
  */
 
+import { isSampleId } from './sampleIds';
+
 export const SHARED_MANIFEST_NAME = 'shared.json';
 export const SHARED_VERSION = 1;
 
@@ -71,6 +73,29 @@ export interface SharedManifest {
   reactions: SharedReaction[];
   /** Ids of letters thrown away on some phone: never brought back. */
   removed: string[];
+}
+
+/**
+ * The phone's side of the backup without the Developer panel's sample friend (`seed-` ids): its person row, letters,
+ * gives, messages and the reactions on any of them never go to Drive.
+ */
+export function withoutSamples<T extends { letters: readonly SharedLetter[]; given: readonly SharedGiven[]; people: readonly SharedPerson[]; messages?: readonly SharedMessage[]; reactions?: readonly SharedReaction[] }>(local: T): T {
+  const letters = local.letters.filter((l) => !isSampleId(l.senderId));
+  const given = local.given.filter((g) => !isSampleId(g.personId));
+  const messages = (local.messages ?? []).filter((m) => !isSampleId(m.personId));
+  const sampleThings = new Set([
+    ...local.letters.filter((l) => isSampleId(l.senderId)).map((l) => l.id),
+    ...local.given.filter((g) => isSampleId(g.personId)).map((g) => g.id),
+    ...(local.messages ?? []).filter((m) => isSampleId(m.personId)).map((m) => m.id),
+  ]);
+  return {
+    ...local,
+    letters,
+    given,
+    people: local.people.filter((p) => !isSampleId(p.id)),
+    ...(local.messages ? { messages } : {}),
+    ...(local.reactions ? { reactions: local.reactions.filter((r) => !isSampleId(r.from) && !sampleThings.has(r.target)) } : {}),
+  };
 }
 
 const str = (v: unknown): v is string => typeof v === 'string';

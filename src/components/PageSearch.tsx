@@ -1,11 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { BackHandler, Keyboard, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { scheduleOnRN } from 'react-native-worklets';
 import Animated, {
-  Easing,
   FadeIn,
   FadeInDown,
   FadeOut,
@@ -30,7 +29,7 @@ import { PressableScale } from './PressableScale';
 import { holdPager } from './pagerPosition';
 import { Raster } from './scrapbook/Raster';
 import { Texture } from './scrapbook/Texture';
-import { EASE_IN, EASE_OUT } from './transitions';
+import { EASE_IN, EASE_IN_OUT, EASE_OUT } from './transitions';
 import { BarButton, useInkCard } from './Screen';
 
 /** The highlighter wash behind a matching word (a thin underline was too faint to find on the cream page). */
@@ -74,7 +73,28 @@ export function useSearchPillSpace(): number {
  * Inside a diary (`year`) only that year's pages are searched.
  */
 export function PageSearch({ bottom, year }: { bottom: number; year?: number }) {
+  return (
+    <SearchCapsule bottom={bottom} label={year ? `Search ${year}` : 'Search your pages'}
+      panel={(from, right, onClosed) => <SearchPanel year={year} from={from} right={right} onClosed={onClosed} />} />
+  );
+}
+
+/**
+ * The round search button and the search it opens into, for any page: `panel` draws the open search (a `SearchShell`).
+ * `right` moves the button in from the page's right edge (Chat keeps Add friend in the corner).
+ */
+export function SearchCapsule({ bottom, right, label, panel, onOpenChange }: {
+  bottom: number;
+  right?: number;
+  label: string;
+  /** Told when the search opens and once it has fully shrunk back (a page can put its other floating buttons away). */
+  onOpenChange?: (open: boolean) => void;
+  panel: (from: number, right: number, onClosed: () => void) => ReactNode;
+}) {
+  const { spacing } = useTheme();
   const [open, setOpen] = useState(false);
+  const at = right ?? spacing.gutter;
+  useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
 
   // While searching, the bar and the page slider step aside, and back closes the search, not the page.
   useEffect(() => {
@@ -90,11 +110,7 @@ export function PageSearch({ bottom, year }: { bottom: number; year?: number }) 
   return (
     // Above the page's own dock (a diary's Back · Days · Tidy up), so the capsule stays on top with the keyboard down.
     <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 20 }]}>
-      {open ? (
-        <SearchPanel year={year} from={bottom} onClosed={() => setOpen(false)} />
-      ) : (
-        <SearchButton year={year} bottom={bottom} onPress={() => setOpen(true)} />
-      )}
+      {open ? panel(bottom, at, () => setOpen(false)) : <SearchButton label={label} bottom={bottom} right={at} onPress={() => setOpen(true)} />}
     </View>
   );
 }
@@ -121,14 +137,14 @@ function CapsulePaper() {
 }
 
 /** Closed: a round stitched button with a magnifier, bottom right where the thumb rests. */
-function SearchButton({ year, bottom, onPress }: { year?: number; bottom: number; onPress: () => void }) {
+function SearchButton({ label, bottom, right, onPress }: { label: string; bottom: number; right: number; onPress: () => void }) {
   const theme = useTheme();
-  const { spacing, sizes } = theme;
+  const { sizes } = theme;
   const size = useButtonSize();
   const ink = useInkCard().ink;
   return (
-    <View style={{ position: 'absolute', right: spacing.gutter, bottom }}>
-      <PressableScale accessibilityRole="search" accessibilityLabel={year ? `Search ${year}` : 'Search your pages'} onPress={onPress}>
+    <View style={{ position: 'absolute', right, bottom }}>
+      <PressableScale accessibilityRole="search" accessibilityLabel={label} onPress={onPress}>
         {/* Still, so a texture: the bunny bobs above it and would re-blur its shadow every frame. */}
         <Raster>
           {/* Made like the bar's round Write button (and Chat's Add friend). */}
@@ -141,14 +157,10 @@ function SearchButton({ year, bottom, onPress }: { year?: number; bottom: number
   );
 }
 
-function SearchPanel({ year, from, onClosed }: { year?: number; from: number; onClosed: () => void }) {
+function SearchPanel({ year, from, right, onClosed }: { year?: number; from: number; right: number; onClosed: () => void }) {
   const theme = useTheme();
-  const { colors, typography, spacing, sizes, control } = theme;
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { colors, typography, spacing } = theme;
   const reduce = useReducedMotion();
-  const size = useCapsuleSize();
-  const btn = useButtonSize();
   const { data: allEntries } = useAllEntries();
   const allLetters = useReceivedLetters();
   const people = usePeople();
@@ -157,55 +169,8 @@ function SearchPanel({ year, from, onClosed }: { year?: number; from: number; on
   const entries = useMemo(() => (allEntries ?? []).filter((e) => e.localDate.startsWith(prefix)), [allEntries, prefix]);
   const letters = useMemo(() => allLetters.filter((l) => l.memoryDate.startsWith(prefix)), [allLetters, prefix]);
   const [input, setInput] = useState('');
-  const [query, setQuery] = useState('');
+  const query = useDebounced(input.trim());
   const [filter, setFilter] = useState<Filter>('all');
-  const field = useRef<ComponentRef<typeof TextInput>>(null);
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(input.trim()), DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [input]);
-
-  // One piece of paper: the round button grows sideways into the bar (to the left, from where it sat) while gliding down
-  // to the foot; the keyboard then lifts it. Closing runs the same backwards and only then lets go of the panel, so the
-  // round button is back exactly where the bar shrank to.
-  const footPad = Math.max(insets.bottom, spacing.sm) + spacing.sm;
-  const lift = Math.max(0, from - footPad);
-  const fullW = width - spacing.gutter * 2;
-  const grow = useSharedValue(reduce ? 1 : 0);
-  const closing = useRef(false);
-  useEffect(() => {
-    grow.set(withTiming(1, { duration: MORPH_MS, easing: Easing.out(Easing.cubic) }));
-  }, [grow]);
-  const close = useCallback(() => {
-    if (closing.current) return;
-    closing.current = true;
-    Keyboard.dismiss();
-    if (reduce) {
-      onClosed();
-      return;
-    }
-    grow.set(withTiming(0, { duration: MORPH_OUT_MS, easing: Easing.inOut(Easing.cubic) }, (finished) => {
-      if (finished) scheduleOnRN(onClosed);
-    }));
-  }, [grow, onClosed, reduce]);
-  useEffect(() => {
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      close();
-      return true;
-    });
-    return () => back.remove();
-  }, [close]);
-  const capsuleStyle = useAnimatedStyle(() => {
-    const g = grow.get();
-    const h = btn + (size - btn) * g;
-    return { width: btn + (fullW - btn) * g, height: h, borderRadius: h / 2, transform: [{ translateY: -lift * (1 - g) }] };
-  });
-  // The field and the back chevron come in once there's room for them; the magnifier is what the button was.
-  const fieldStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, (grow.get() - 0.45) / 0.45)) }));
-  const veilStyle = useAnimatedStyle(() => ({ opacity: grow.get() }));
-  const restStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, (grow.get() - 0.3) / 0.7)) }));
 
   const all = useMemo(() => searchPages(query, { entries, letters, people, given }), [query, entries, letters, people, given]);
   const results = useMemo(() => all.filter((r) => keep(filter, r)), [all, filter]);
@@ -222,15 +187,6 @@ function SearchPanel({ year, from, onClosed }: { year?: number; from: number; on
       ...names.map((label) => ({ label, query: label, icon: 'person-outline' as const }))];
   }, [entries, letters, year]);
 
-  // Keep the newest result in view as the list changes.
-  useEffect(() => {
-    const t = setTimeout(() => scroll.current?.scrollToEnd({ animated: !reduce }), 30);
-    return () => clearTimeout(t);
-  }, [query, filter, reduce]);
-
-  const rise = (i: number) => (reduce ? FadeIn.duration(160) : FadeInDown.duration(RISE_MS).delay(Math.min(i, STAGGER_MAX) * STAGGER_MS).easing(EASE_OUT));
-  const leave = reduce ? FadeOut.duration(120) : FadeOut.duration(140).easing(EASE_IN);
-  const move = reduce ? undefined : LinearTransition.duration(260).easing(EASE_OUT);
   const total = entries.length;
   const headline = !query ? (year ? `Search ${year}` : 'Search') : results.length === 0 ? 'Nothing yet' : `${results.length} ${results.length === 1 ? 'page' : 'pages'}`;
   const subline = !query
@@ -238,10 +194,156 @@ function SearchPanel({ year, from, onClosed }: { year?: number; from: number; on
     : results.length === 0 ? 'No page has that, yet.' : `for “${query}”`;
 
   return (
-    <View style={StyleSheet.absoluteFill}>
-      {/* The page stays where it was, just quieter behind the search. Tapping it puts the search away. */}
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.desk, VEIL) }, veilStyle]} />
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+    <SearchShell from={from} right={right} onClosed={onClosed} input={input} onInput={setInput} scrollKey={`${query}|${filter}`}
+      label={year ? `Search ${year}` : 'Search your pages'} placeholder="A word, a name, a month" headline={headline} subline={subline}
+      foot={
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ gap: spacing.sm, paddingHorizontal: spacing.gutter, paddingVertical: spacing.sm }}>
+          {FILTERS.map((f) => (
+            <Chip key={f.key} label={f.label} icon={f.icon} on={filter === f.key} onPress={() => setFilter(f.key)} />
+          ))}
+        </ScrollView>
+      }>
+      <>
+        {!query && suggestions.length > 0 ? (
+          <Animated.View entering={riseIn(reduce, 1)} exiting={riseOut(reduce)} style={{ gap: spacing.sm }}>
+            <Text style={[typography.handSmall, { color: colors.onDeskMuted }]}>Try</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+              {suggestions.map((s) => <Chip key={s.query} label={s.label} icon={s.icon} onPress={() => setInput(s.query)} />)}
+            </View>
+          </Animated.View>
+        ) : null}
+        {results.length > MAX_RESULTS ? (
+          <Text style={[typography.handSmall, { color: colors.onDeskMuted, textAlign: 'center' }]}>
+            {`the newest ${MAX_RESULTS}; add a word to narrow it down`}
+          </Text>
+        ) : null}
+        {bottomUp.map((item, i) => (
+          <Animated.View key={`${item.kind}-${item.id}`} entering={riseIn(reduce, bottomUp.length - 1 - i)} exiting={riseOut(reduce)} layout={riseMove(reduce)}>
+            <ResultCard item={item} />
+          </Animated.View>
+        ))}
+      </>
+    </SearchShell>
+  );
+}
+
+const CloseSearch = createContext<() => void>(() => undefined);
+
+/** Inside a `SearchShell`: puts the search away (the bar shrinks back into its round button). */
+export function useCloseSearch(): () => void {
+  return useContext(CloseSearch);
+}
+
+/** The typed text, once typing has paused (`DEBOUNCE_MS`), so the results don't jump with every letter. */
+export function useDebounced(value: string): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return settled;
+}
+
+/** Each result rises a moment after the one below it; results leave quickly; the rest slide to their new places. */
+export function riseIn(reduce: boolean, i: number) {
+  return reduce ? FadeIn.duration(160) : FadeInDown.duration(RISE_MS).delay(Math.min(i, STAGGER_MAX) * STAGGER_MS).easing(EASE_OUT);
+}
+export function riseOut(reduce: boolean) {
+  return reduce ? FadeOut.duration(120) : FadeOut.duration(140).easing(EASE_IN);
+}
+export function riseMove(reduce: boolean) {
+  return reduce ? undefined : LinearTransition.duration(260).easing(EASE_IN_OUT);
+}
+
+/**
+ * An open search, the same on every page: the round button stretches into the bar at the foot (riding up with the
+ * keyboard), the page fades back under a veil, a big title on top, results rising from the bottom up over `foot`
+ * (filters). Back (the chevron, or the phone's back) runs it all backwards and only then calls `onClosed`, so the
+ * round button is back exactly where the bar shrank to. A result that ends the search calls `useCloseSearch()`.
+ */
+export function SearchShell({ from, right, onClosed, input, onInput, scrollKey, label, placeholder, headline, subline, foot, children, inline = false }: {
+  from: number;
+  right: number;
+  onClosed: () => void;
+  input: string;
+  onInput: (text: string) => void;
+  /** When this changes, the list scrolls to its newest (bottom) result. */
+  scrollKey: string;
+  label: string;
+  placeholder: string;
+  headline: string;
+  subline: string;
+  foot?: ReactNode;
+  children?: ReactNode;
+  /** Only the bar: no veil and no results page, the page behind stays live and does its own filtering (Chat). */
+  inline?: boolean;
+}) {
+  const theme = useTheme();
+  const { colors, typography, spacing, sizes, control } = theme;
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const reduce = useReducedMotion();
+  const size = useCapsuleSize();
+  const btn = useButtonSize();
+  const field = useRef<ComponentRef<typeof TextInput>>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  // One piece of paper: the round button grows sideways into the bar (to the left, from where it sat) while gliding down
+  // to the foot; the keyboard then lifts it.
+  const footPad = Math.max(insets.bottom, spacing.sm) + spacing.sm;
+  const lift = Math.max(0, from - footPad);
+  const inset = Math.max(0, right - spacing.gutter);
+  const fullW = width - spacing.gutter * 2;
+  const grow = useSharedValue(reduce ? 1 : 0);
+  const closing = useRef(false);
+  // While it shrinks back it is the round search button again: the magnifier, not the clear ×.
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    grow.set(withTiming(1, { duration: MORPH_MS, easing: EASE_OUT }));
+  }, [grow]);
+  const close = useCallback(() => {
+    if (closing.current) return;
+    closing.current = true;
+    setLeaving(true);
+    Keyboard.dismiss();
+    if (reduce) {
+      onClosed();
+      return;
+    }
+    grow.set(withTiming(0, { duration: MORPH_OUT_MS, easing: EASE_IN_OUT }, (finished) => {
+      if (finished) scheduleOnRN(onClosed);
+    }));
+  }, [grow, onClosed, reduce]);
+  useEffect(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      close();
+      return true;
+    });
+    return () => back.remove();
+  }, [close]);
+  const capsuleStyle = useAnimatedStyle(() => {
+    const g = grow.get();
+    const h = btn + (size - btn) * g;
+    return { width: btn + (fullW - btn) * g, height: h, borderRadius: h / 2, transform: [{ translateX: -inset * (1 - g) }, { translateY: -lift * (1 - g) }] };
+  });
+  // The field and the back chevron come in once there's room for them; the magnifier is what the button was.
+  const fieldStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, (grow.get() - 0.45) / 0.45)) }));
+  const veilStyle = useAnimatedStyle(() => ({ opacity: grow.get() }));
+  const restStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, (grow.get() - 0.3) / 0.7)) }));
+
+  // Keep the newest result in view as the list changes.
+  useEffect(() => {
+    const t = setTimeout(() => scroll.current?.scrollToEnd({ animated: !reduce }), 30);
+    return () => clearTimeout(t);
+  }, [scrollKey, reduce]);
+
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents={inline ? 'box-none' : 'auto'}>
+      {/* The page stays where it was, just quieter behind the search. */}
+      {inline ? null : <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.desk, VEIL) }, veilStyle]} />}
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }} pointerEvents={inline ? 'box-none' : 'auto'}>
+        {inline ? <View style={{ flex: 1 }} pointerEvents="none" /> : (
         <Animated.View style={[{ flex: 1 }, restStyle]}>
         {/* The big title (One UI's top half): easy to read, nothing to reach for. */}
         <Animated.View entering={reduce ? undefined : FadeInDown.duration(300).delay(60).easing(EASE_OUT)} exiting={FadeOut.duration(140)}
@@ -258,37 +360,17 @@ function SearchPanel({ year, from, onClosed }: { year?: number; from: number; on
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
-          {!query && suggestions.length > 0 ? (
-            <Animated.View entering={rise(1)} exiting={leave} style={{ gap: spacing.sm }}>
-              <Text style={[typography.handSmall, { color: colors.onDeskMuted }]}>Try</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-                {suggestions.map((s) => <Chip key={s.query} label={s.label} icon={s.icon} onPress={() => setInput(s.query)} />)}
-              </View>
-            </Animated.View>
-          ) : null}
-          {results.length > MAX_RESULTS ? (
-            <Text style={[typography.handSmall, { color: colors.onDeskMuted, textAlign: 'center' }]}>
-              {`the newest ${MAX_RESULTS}; add a word to narrow it down`}
-            </Text>
-          ) : null}
-          {bottomUp.map((item, i) => (
-            <Animated.View key={`${item.kind}-${item.id}`} entering={rise(bottomUp.length - 1 - i)} exiting={leave} layout={move}>
-              <ResultCard item={item} />
-            </Animated.View>
-          ))}
+          <CloseSearch.Provider value={close}>{children}</CloseSearch.Provider>
         </ScrollView>
 
-        {/* Filters, then the search capsule: both at the foot of the page, under the thumb. */}
-        <Animated.View entering={reduce ? undefined : FadeInDown.duration(260).delay(120).easing(EASE_OUT)} exiting={FadeOut.duration(120)}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ gap: spacing.sm, paddingHorizontal: spacing.gutter, paddingVertical: spacing.sm }}>
-            {FILTERS.map((f) => (
-              <Chip key={f.key} label={f.label} icon={f.icon} on={filter === f.key} onPress={() => setFilter(f.key)} />
-            ))}
-          </ScrollView>
+        {foot ? (
+          <Animated.View entering={reduce ? undefined : FadeInDown.duration(260).delay(120).easing(EASE_OUT)} exiting={FadeOut.duration(120)}>
+            {foot}
+          </Animated.View>
+        ) : null}
         </Animated.View>
-        </Animated.View>
-        <View style={{ paddingHorizontal: spacing.gutter, paddingBottom: footPad, alignItems: 'flex-end' }}>
+        )}
+        <View style={{ paddingHorizontal: spacing.gutter, paddingBottom: footPad, paddingTop: foot ? 0 : spacing.sm, alignItems: 'flex-end' }}>
           <Animated.View style={[{
             backgroundColor: colors.panel, overflow: 'hidden', boxShadow: theme.shadow(undefined, 2),
           }, capsuleStyle]}>
@@ -302,10 +384,10 @@ function SearchPanel({ year, from, onClosed }: { year?: number; from: number; on
             <TextInput
               ref={field}
               value={input}
-              onChangeText={setInput}
+              onChangeText={onInput}
               autoFocus
-              accessibilityLabel={year ? `Search ${year}` : 'Search your pages'}
-              placeholder="A word, a name, a month"
+              accessibilityLabel={label}
+              placeholder={placeholder}
               autoCorrect={false}
               autoCapitalize="none"
               returnKeyType="search"
@@ -316,10 +398,10 @@ function SearchPanel({ year, from, onClosed }: { year?: number; from: number; on
             </Animated.View>
             {/* The magnifier sits where it sat in the round button (centred in the button's width). */}
             <View style={{ width: btn - control.stitchInset * 2, alignItems: 'center', justifyContent: 'center' }}>
-            {input ? (
+            {input && !leaving ? (
               <Animated.View entering={FadeIn.duration(120)} exiting={FadeOut.duration(120)}>
                 <PressableScale accessibilityRole="button" accessibilityLabel="Clear the search" style={styles.roundSlot}
-                  onPress={() => { setInput(''); field.current?.focus(); }}>
+                  onPress={() => { onInput(''); field.current?.focus(); }}>
                   <Ionicons name="close-circle" size={sizes.icon} color={colors.inkMuted} />
                 </PressableScale>
               </Animated.View>

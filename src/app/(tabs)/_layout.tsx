@@ -1,10 +1,12 @@
-import { router, usePathname } from 'expo-router';
+import { router, useIsFocused, usePathname } from 'expo-router';
 import { TabList, TabTrigger, useTabsWithChildren } from 'expo-router/ui';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import PagerView, { type PagerViewProps } from 'react-native-pager-view';
 import Animated, { useEvent, useReducedMotion } from 'react-native-reanimated';
 import { PageActiveProvider } from '../../components/PageActive';
+import { ThemeHold } from '../../components/ThemeProvider';
+import { useHideWhenCovered } from '../../components/Covered';
 import { pagerPosition, registerPager } from '../../components/pagerPosition';
 import { selectHaptic } from '../../lib/haptics';
 import { useTheme } from '../../theme';
@@ -32,9 +34,8 @@ function indexOfPath(pathname: string): number {
 }
 
 /**
- * Home, Years, Shared and You side by side in Android's own page swiper (ViewPager2, as Instagram's tabs use): the drag,
- * the fling and the snap all run natively, so the page stays glued to your thumb whatever JavaScript is doing. (A
- * hand-built slider, driven through the gesture and animation libraries, never felt as attached on Home.)
+ * Home, Years, Chat and You sit side by side in the native pager. Drag, fling and snap
+ * run natively so the page follows the finger while JavaScript is busy.
  *
  * The bar's highlight follows the swipe frame by frame (`pagerPosition`, set on the UI thread). The route changes
  * once a swipe has settled; a bar tap (or back) changes the route first and the pager slides to it. Every page stays
@@ -42,8 +43,12 @@ function indexOfPath(pathname: string): number {
  */
 export default function TabsLayout() {
   const { colors } = useTheme();
+  // The pager is in front unless a page is open over it; only its front page changes look at once (ThemeHold).
+  const pagerFocused = useIsFocused();
   const pathname = usePathname();
   const reduced = useReducedMotion();
+  // Not painted under a page that has opened over it (see `useHideWhenCovered`).
+  const coveredStyle = useHideWhenCovered(true);
   // Only a bar page moves the pager. While a diary or a memory is open on top, the path is that page's,
   // and the pager stays where it was.
   const tabIndex = indexOfPath(pathname);
@@ -117,7 +122,7 @@ export default function TabsLayout() {
     <NavigationContent>
       <AnimatedPagerView
         ref={pager}
-        style={[styles.fill, { backgroundColor: colors.desk }]}
+        style={[styles.fill, { backgroundColor: colors.desk }, coveredStyle]}
         initialPage={index}
         // Keep every page built and laid out on both sides, so a swipe never waits for one.
         offscreenPageLimit={PAGES.length - 1}
@@ -136,9 +141,11 @@ export default function TabsLayout() {
         {PAGES.map((page, i) => {
           const route = state.routes.find((r) => r.name === page.name);
           const descriptor = route ? descriptors[route.key] : undefined;
+          const active = i === tabIndex;
           return (
-            <View key={page.name} collapsable={false} style={[styles.fill, { backgroundColor: colors.desk }]}>
-              {descriptor ? <PageActiveProvider active={i === tabIndex}>{descriptor.render()}</PageActiveProvider> : null}
+            <View key={page.name} collapsable={false} accessibilityElementsHidden={!active}
+              importantForAccessibility={active ? 'auto' : 'no-hide-descendants'} style={[styles.fill, { backgroundColor: colors.desk }]}>
+              {descriptor ? <PageActiveProvider active={active}><ThemeHold live={active && pagerFocused}>{descriptor.render()}</ThemeHold></PageActiveProvider> : null}
             </View>
           );
         })}

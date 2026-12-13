@@ -18,7 +18,7 @@ export default function Screen() {
     <View style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
       <Animated.ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={pageContent}>
-        <PageHeader title="Google" subtitle="your backup, and being reachable" accent={palette.secondary} />
+        <PageHeader title="Google" accent={palette.secondary} />
         <AccountCard />
         <PageFooter label="you · your account" />
       </Animated.ScrollView>

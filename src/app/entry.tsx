@@ -9,12 +9,13 @@ import { completeMention, finishedMentions, mentionLine, mentionSuggestions, tog
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import { useAfterTransition } from '../hooks/useAfterTransition';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { PillButton } from '../components/Buttons';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { ActionBar, PageHeader, usePageContentStyle, type BarAction } from '../components/Screen';
 import { useStatusPill } from '../components/StatusPill';
-import { Buddy } from '../components/scrapbook/Buddy';
+import { ReturnStamp } from '../components/ReturnStamp';
 import { PaperBackground } from '../components/scrapbook/PaperBackground';
 import { ScrapObject } from '../components/scrapbook/ScrapObject';
 import { ShredAway } from '../components/scrapbook/ShredAway';
@@ -27,14 +28,14 @@ import { useVoicePlayback } from '../hooks/useVoicePlayback';
 import { formatDisplayDate, resurfaceDate } from '../lib/dates';
 import { rejectHaptic, successHaptic } from '../lib/haptics';
 import { useTheme } from '../theme';
+import { overOurApp } from '../device/away';
 
-const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8 };
+// No compression here (quality 1, the default): the picker re-encoding a full-size photo held the page up before it
+// showed, and `photoStore.importPhoto` shrinks it to 1600 px once, when the page is kept.
+const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 1 };
 /** The page is what you write on, so it is drawn big. */
 const PAGE_RATIO = 0.92;
 /** The wax seal: its size, and how big it starts before it is pressed down. */
-const SEAL_SIZE = 92;
-const SEAL_FROM = 1.8;
-const SEAL_DELAY_MS = 260;
 /** Let the writing page slide away before the keepsake reveal comes up. */
 const REVEAL_DELAY_MS = 450;
 
@@ -59,7 +60,11 @@ export default function EntryScreen() {
   const statusPill = useStatusPill();
   const reduceMotion = useReducedMotion();
 
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  // Once the page has slid up: the text box is focused (keyboard up) only then.
+  const arrived = useAfterTransition(theme.motion.screenFallbackMs);
   const [isEdit, setIsEdit] = useState(false);
   const [text, setText] = useState('');
   const [photo, setPhoto] = useState<PhotoChange>({ kind: 'keep' });
@@ -84,6 +89,7 @@ export default function EntryScreen() {
   // Known before saving, so the page you see is exactly the one saved.
   const [entryId, setEntryId] = useState(newEntryId);
   const [existingEntry, setExistingEntry] = useState<Entry | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [sealing, setSealing] = useState(false);
   /** Taking the voice note off asks first (only the voice goes; the words and photo stay). */
@@ -117,9 +123,9 @@ export default function EntryScreen() {
         if (draft.voice.kind !== 'keep') setVoiceDraft(draft.voice.kind === 'set' ? { uri: draft.voice.sourceUri, wave: draft.voice.wave, ms: draft.voice.ms } : null);
       }
       setLoaded(true);
-    }).catch(() => { if (active) Alert.alert("Couldn't open today's page"); });
+    }).catch(() => { if (active) setLoadFailed(true); });
     return () => { active = false; };
-  }, [today]);
+  }, [today, attempt]);
 
   useEffect(() => {
     if (!loaded || captureStarted.current || !mode) return;
@@ -140,14 +146,14 @@ export default function EntryScreen() {
 
   async function pick(source: 'library' | 'camera') {
     if (source === 'camera') {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      const permission = await overOurApp(() => ImagePicker.requestCameraPermissionsAsync());
       if (!permission.granted) {
         Alert.alert('Camera is off', 'Allow camera access in Settings to take a photo.');
         return;
       }
     }
     const result =
-      source === 'camera' ? await ImagePicker.launchCameraAsync(PICKER_OPTIONS) : await ImagePicker.launchImageLibraryAsync(PICKER_OPTIONS);
+      await overOurApp(() => (source === 'camera' ? ImagePicker.launchCameraAsync(PICKER_OPTIONS) : ImagePicker.launchImageLibraryAsync(PICKER_OPTIONS)));
     const asset = result.canceled ? undefined : result.assets[0];
     if (!asset) return;
     setPhoto({ kind: 'set', sourceUri: asset.uri });
@@ -179,18 +185,23 @@ export default function EntryScreen() {
       wrotePage.current = true;
       void clearEntryDraft(today).catch(() => undefined);
       Keyboard.dismiss();
-      successHaptic();
+      if (reduceMotion) successHaptic();
       // A new page earns this month's keepsake a piece: show it arriving once the writing page has gone.
       const earned = existingEntry === null;
       const reveal = () => earned && setTimeout(() => revealKeepsake(today), REVEAL_DELAY_MS);
       // Friends you chose to send it to get it in your chat with them (straight to their phone, or sealed in the mailbox).
       const sendTo = mentions.filter((m) => notify.includes(m.id));
-      for (const m of sendTo) void giveMemory(saved.id, m.id).catch(() => undefined);
+      const queued = Promise.allSettled(sendTo.map((m) => giveMemory(saved.id, m.id)));
       // A diary page isn't locked (you can read and edit it straight away): it's saved, and comes back next year. Only
       // letters to future you are sealed.
-      const message = sendTo.length ? `Saved · sent to ${sendTo.map((m) => m.name).join(', ')}` : `Saved · back on ${comesBack}`;
+
       const finish = () => {
-        statusPill.show(message);
+        if (sendTo.length) {
+          void queued.then((results) => {
+            const failed = results.filter((r) => r.status === 'rejected').length;
+            statusPill.show(failed ? `Saved · couldn't share with ${failed} of ${results.length}` : 'Saved · queued for sharing');
+          });
+        } else if (reduceMotion && !earned) statusPill.show(`Saved · back on ${comesBack}`);
         setSaving(false);
         allowClose();
         router.back();
@@ -199,12 +210,12 @@ export default function EntryScreen() {
       if (reduceMotion) finish();
       else {
         setSealing(true);
-        dismissTimer.current = setTimeout(finish, 620);
+        dismissTimer.current = setTimeout(finish, 850);
       }
-    } catch (error) {
+    } catch {
       saveInProgress.current = false;
       setSaving(false);
-      Alert.alert("Couldn't save", error instanceof Error ? error.message : String(error));
+      setSaveFailed(true);
     }
   }
 
@@ -276,6 +287,19 @@ export default function EntryScreen() {
     { key: 'save', icon: 'checkmark', label: isEdit ? 'Update' : 'Seal', primary: colors.primary, disabled: !canSave || rec.recording, onPress: save },
   ];
 
+  if (!loaded) return (
+    <View style={{ flex: 1 }}>
+      <PaperBackground variant="dots" desk />
+      <View style={pageContent}>
+        <PageHeader title="Today's page" accent={colors.gilt} />
+        <Text accessibilityLiveRegion="polite" style={[typography.print, { color: colors.onDesk, marginVertical: spacing.xl }]}>
+          {loadFailed ? "Couldn't open today's page. Your saved page hasn't changed." : "Opening today's page…"}
+        </Text>
+        {loadFailed ? <PillButton label="Try again" onPress={() => { setLoadFailed(false); setAttempt((n) => n + 1); }} /> : null}
+      </View>
+    </View>
+  );
+
   return (
     <View style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
@@ -303,7 +327,7 @@ export default function EntryScreen() {
                       value: text,
                       onChangeText: onWords,
                       placeholder: 'What is weighing on you today?',
-                      autoFocus: !mode && !isEdit && !voiceDraft,
+                      focusWhen: arrived && !mode && !isEdit && !voiceDraft,
                       onFocus: () => {
                         setPhotoSheet(false);
                         setFriendSheet(false);
@@ -313,7 +337,6 @@ export default function EntryScreen() {
                   : undefined
               }
             />
-            {sealing ? <SealPress until={comesBack} /> : null}
             {mentions.length ? (
               <PressableScale onPress={() => setFriendSheet(true)} accessibilityRole="button" accessibilityLabel={`${mentionLine(mentions)}. Change`}>
                 <View style={[styles.row, { gap: spacing.xs, alignItems: 'center' }]}>
@@ -323,11 +346,13 @@ export default function EntryScreen() {
                 </View>
               </PressableScale>
             ) : null}
-            <Text style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
+            {sealing ? <ReturnStamp until={comesBack} /> : (
+              <Text style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
               {notify.length
-                ? `${mentions.filter((m) => notify.includes(m.id)).map((m) => m.name).join(', ')} will get it in your chat when you seal it.`
-                : canSave ? `Seal it, and it comes back to you on ${comesBack}.` : 'Write it as it is. No one reads this but you, a year from now.'}
+                ? `Goes to ${mentions.filter((m) => notify.includes(m.id)).map((m) => m.name).join(', ')} when sealed`
+                : canSave ? `Comes back on ${comesBack}` : 'Only you will read this, a year from now'}
             </Text>
+            )}
           </View>
         </ScrollView>
 
@@ -361,6 +386,11 @@ export default function EntryScreen() {
         <ActionBar withNavBar={false} actions={actions} />
       </KeyboardAvoidingView>
 
+      {saveFailed ? (
+        <ConfirmSheet visible title="Couldn’t save this page" message="Your draft is still open. Try saving again before you leave."
+          cancelLabel="Edit" confirmLabel="Try again" confirmIcon="refresh"
+          onCancel={() => setSaveFailed(false)} onConfirm={() => { setSaveFailed(false); void save(); }} />
+      ) : null}
       <ConfirmSheet
         visible={askRemoveVoice}
         title="Take the tape out?"
@@ -378,7 +408,7 @@ export default function EntryScreen() {
         <ConfirmSheet
           visible={askDelete}
           title="Tear out today's page?"
-          message={`Today's page${existingEntry.photoPath ? ', photo and all,' : existingEntry.voicePath ? ', voice and all,' : ''} leaves this phone now, and your Drive backup at the next backup. There's no getting it back.`}
+          message={`Today's page${existingEntry.photoPath ? ', photo and all,' : existingEntry.voicePath ? ', voice and all,' : ''} is gone for good, here and in your backup.`}
           confirmLabel="Tear it out"
           confirmIcon="trash-outline"
           onConfirm={() => {
@@ -404,28 +434,6 @@ export default function EntryScreen() {
           onCancel={() => setShredding(null)}
         />
       ) : null}
-    </View>
-  );
-}
-
-/** Press the stamp onto the original sheet, keeping the writing in place. */
-function SealPress({ until }: { until: string }) {
-  const theme = useTheme();
-  const { colors, typography } = theme;
-  const seal = useSharedValue(0);
-  useEffect(() => {
-    seal.set(withDelay(70, withTiming(1, { duration: SEAL_DELAY_MS })));
-  }, [seal]);
-  const style = useAnimatedStyle(() => ({
-    opacity: seal.get(),
-    transform: [{ scale: SEAL_FROM - (SEAL_FROM - 1) * seal.get() }, { rotate: '-12deg' }],
-  }));
-  return (
-    <View pointerEvents="none" style={{ position: 'absolute', right: 4, bottom: 0, alignItems: 'flex-end', gap: 8 }}>
-      <Animated.View style={[{ width: SEAL_SIZE, height: SEAL_SIZE, borderRadius: SEAL_SIZE / 2, backgroundColor: colors.wax, alignItems: 'center', justifyContent: 'center', boxShadow: theme.shadow(colors.wax) }, style]}>
-        <Buddy size={SEAL_SIZE * 0.78} entrance={false} />
-      </Animated.View>
-      <Text style={[typography.caption, { color: colors.onDesk }]}>Back on {until}</Text>
     </View>
   );
 }

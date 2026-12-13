@@ -11,6 +11,7 @@ import { planPolaroidWords } from '../../lib/polaroid';
 import { useTheme } from '../../theme';
 import { gestureEndHaptic } from '../../lib/haptics';
 import { Texture } from './Texture';
+import { EASE_OUT } from '../transitions';
 
 /** The photograph follows a horizontal finger movement, then settles on one of its two sides.
  * Vertical movement remains available for reading and scrolling; the paper's corners also turn it. */
@@ -31,7 +32,7 @@ export const MemoryCard = memo(function MemoryCard({ entry, width, back, onTurn,
   const settle = (target: number, changed: boolean) => {
     'worklet';
     turning.set(true);
-    y.set(withTiming(target, { duration: reduced ? 0 : 320, easing: Easing.out(Easing.cubic) }, (finished) => {
+    y.set(withTiming(target, { duration: reduced ? 0 : 320, easing: EASE_OUT }, (finished) => {
       turning.set(false);
       if (finished && changed) scheduleOnRN(land);
     }));

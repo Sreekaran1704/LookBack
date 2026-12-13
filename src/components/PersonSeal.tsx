@@ -14,11 +14,12 @@ const LIST_PORTRAIT = 52;
  * their name gives them until then) in its film frame. `hole` is what shows through the sprocket holes: the card it
  * sits on.
  */
-export function PersonSeal({ name, portrait, size = LIST_PORTRAIT, hole, charms }: { id?: string; name: string; portrait?: string | null; size?: number; hole?: string; charms?: readonly string[] }) {
+export function PersonSeal({ name, portrait, size = LIST_PORTRAIT, hole, charms, birthday, frame }: { id?: string; name: string; portrait?: string | null; size?: number; birthday?: string; hole?: string; charms?: readonly string[]; frame?: string }) {
   const { colors } = useTheme();
   return (
-    <View accessible={false}>
-      <FilmPortrait portrait={portraitFor(portrait, name)} size={size} hole={hole ?? colors.panel} charms={charms} />
+    // Only a picture: its SVG shapes would otherwise catch a tap on the face and keep it from the button around it.
+    <View accessible={false} pointerEvents="none">
+      <FilmPortrait name={name} birthday={birthday} portrait={portraitFor(portrait, name)} size={size} hole={hole ?? colors.panel} charms={charms} frame={frame} />
     </View>
   );
 }

@@ -20,6 +20,7 @@ import { sharingRepository, type ChatRow, type OutboxItem } from '../sharingRepo
 import { socialClient } from './client';
 import { alertPerson, registerForAlerts } from './alerts';
 import { myPublicKey, openForMe, sealForThem, signMine } from './keys';
+import { isSampleId } from '../../lib/sampleIds';
 import { envelopesFor, fetchEnvelope, leaveEnvelope, readAll, removeEnvelope } from './mailbox';
 import { myAccountId, rpc } from './repository';
 
@@ -185,6 +186,8 @@ function scheduleRetry(gift: string) {
  * server's `send_note`, which signs it with this account's real id: a note's "from" can't be faked.
  */
 async function post(to: string, note: Omit<Signal, 'from'> & Record<string, unknown>): Promise<void> {
+  // The Developer panel's sample friend lives only on this phone: nothing is ever sent for it.
+  if (isSampleId(to)) return;
   if (!socialClient || !me) throw new Error('Sign in to give memories.');
   try {
     // A fresh tag on every note, so a note that arrives twice is only acted on once.
@@ -307,6 +310,14 @@ export async function deliverWaiting(personId?: string, giftId?: string): Promis
 export async function giveMemory(entryId: string, personId: string): Promise<string> {
   const person = await sharingRepository.person(personId);
   if (!person?.friends) throw new Error(`${person?.name ?? 'They'} hasn't added you back yet. Once they do, you can give them pages.`);
+  if (isSampleId(person.id)) {
+    // The sample friend (Developer panel): the page shows as kept in your chat, and nothing leaves the phone.
+    const date = (await entriesRepository.getAll()).find((e) => e.id === entryId)?.localDate ?? null;
+    const gift = await sharingRepository.queue(entryId, person.id, date);
+    await sharingRepository.sent(gift);
+    await sharingRepository.setGiven(gift, 'kept');
+    return gift;
+  }
   // Giving the same page to the same person again: it's the one already waiting (offered again now), not another copy.
   const waiting = (await sharingRepository.outbox()).find((o) => o.entryId === entryId && o.personId === personId);
   const date = (await entriesRepository.getAll()).find((e) => e.id === entryId)?.localDate ?? null;
@@ -1270,6 +1281,11 @@ async function deliverChats(personId?: string): Promise<void> {
 
 const chatSending = new Set<string>();
 async function deliverChat(row: ChatRow): Promise<void> {
+  if (isSampleId(row.personId)) {
+    // The sample friend (Developer panel): delivered on the spot, nothing leaves the phone.
+    if (row.state === 'sending' || row.state === 'returned') await sharingRepository.setMessageState(row.id, 'delivered');
+    return;
+  }
   if (!me || chatSending.has(row.id)) return;
   const person = await sharingRepository.person(row.personId);
   if (!person?.friends || !person.publicKey) return;

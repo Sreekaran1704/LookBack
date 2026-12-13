@@ -72,7 +72,7 @@ export default function FriendScreen() {
     <Animated.View style={open.style} onLayout={open.onLayout} renderToHardwareTextureAndroid={open.layer} needsOffscreenAlphaCompositing={false}>
       <PaperBackground variant="dots" desk />
       <ScrollView contentContainerStyle={content}>
-        <PageHeader title={`${name}${best ? ' ❤️' : ''}`} subtitle={person?.friends ? 'friends · you added each other' : person ? "you added them · they haven't added you back" : 'not one of your people'} accent={colors.gilt} buddy={false} />
+        <PageHeader title={`${name}${best ? ' ❤️' : ''}`} subtitle={person?.friends ? undefined : person ? "you added them · they haven't added you back" : 'not one of your people'} accent={colors.gilt} buddy={false} />
         {group ? (
           <View style={{ alignItems: 'center' }}>
             {/* The film portrait is an SVG (painted on the CPU): a plain frame stands in until the page has opened. */}
@@ -117,7 +117,7 @@ export default function FriendScreen() {
                 ))}
               </View>
             ) : (
-              <Text style={[typography.caption, { color: bar.muted }]}>None yet. Give them a page and it shows here.</Text>
+              <Text style={[typography.caption, { color: bar.muted }]}>None yet.</Text>
             )}
           </Panel>
         ) : null}
@@ -138,7 +138,7 @@ export default function FriendScreen() {
       <ConfirmSheet
         visible={removing}
         title={`Remove ${name}?`}
-        message="You won't be friends any more: no pages or messages between you until you add each other again. What you've shared stays unless you both remove each other."
+        message="No pages or messages until you add each other again."
         confirmLabel="Remove"
         confirmIcon="close"
         onConfirm={() => {

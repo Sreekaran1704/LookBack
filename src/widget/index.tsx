@@ -11,8 +11,8 @@ import { loadPersonWidget, loadTodayWidget } from './widgetData';
  */
 export const widgetTaskHandler: WidgetTaskHandler = async ({ widgetInfo, widgetAction, renderWidget }) => {
   if (widgetAction === 'WIDGET_DELETED' || widgetAction === 'WIDGET_CLICK') return;
-  if (widgetInfo.widgetName === PERSON_WIDGET) renderWidget(<PersonWidget {...await loadPersonWidget()} />);
-  else renderWidget(<TodayWidget {...await loadTodayWidget()} />);
+  if (widgetInfo.widgetName === PERSON_WIDGET) renderWidget(<PersonWidget {...await loadPersonWidget()} size={widgetInfo} />);
+  else renderWidget(<TodayWidget {...await loadTodayWidget()} size={widgetInfo} />);
   if (widgetAction === 'WIDGET_UPDATE') await syncAppIcon();
 };
 
@@ -21,7 +21,7 @@ export function refreshWidget(): void {
   if (Platform.OS !== 'android') return;
   requestWidgetUpdate({
     widgetName: TODAY_WIDGET,
-    renderWidget: async () => <TodayWidget {...await loadTodayWidget()} />,
+    renderWidget: async (widgetInfo) => <TodayWidget {...await loadTodayWidget()} size={widgetInfo} />,
   }).catch((error: unknown) => console.warn('[widget] update failed', error));
   refreshPersonWidget();
 }
@@ -31,6 +31,6 @@ export function refreshPersonWidget(): void {
   if (Platform.OS !== 'android') return;
   requestWidgetUpdate({
     widgetName: PERSON_WIDGET,
-    renderWidget: async () => <PersonWidget {...await loadPersonWidget()} />,
+    renderWidget: async (widgetInfo) => <PersonWidget {...await loadPersonWidget()} size={widgetInfo} />,
   }).catch((error: unknown) => console.warn('[widget] person update failed', error));
 }

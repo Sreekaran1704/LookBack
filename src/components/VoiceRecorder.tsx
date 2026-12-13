@@ -1,8 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, type RecordingOptions } from 'expo-audio';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, Keyboard, Text, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { toggleHaptic } from '../lib/haptics';
 import { formatVoiceMs, levelFromDb, shapeWaveform, VOICE_MAX_MS, WAVE_BARS } from '../lib/voice';
 import { useTheme } from '../theme';
@@ -10,6 +10,7 @@ import { ActionRow, type BarAction } from './Screen';
 import { sheetIn, sheetOut } from './transitions';
 import { RecordingDeck } from './scrapbook/RecordingDeck';
 import { Waveform, type VoicePlayer } from './scrapbook/Waveform';
+import { overOurApp } from '../device/away';
 
 /** A recording made on the writing page, not saved yet (or the saved one, while editing). */
 export interface VoiceDraft {
@@ -28,13 +29,42 @@ const OPTIONS: RecordingOptions = {
 /** How often the level meter is read while recording (ms). */
 const METER_MS = 80;
 
+/**
+ * The live reading while recording: how long, and the levels (0–1) read so far, one per METER_MS. Kept outside React
+ * state so a reading redraws only what shows it (`useVoiceMeter`), never the whole page that records (the writing
+ * page used to redraw 12 times a second while you spoke).
+ */
+export interface VoiceMeter {
+  get: () => { elapsed: number; levels: number[] };
+  subscribe: (listener: () => void) => () => void;
+}
+
 export interface VoiceRecording {
   recording: boolean;
-  elapsed: number;
-  /** Levels (0–1) read so far, one per METER_MS. */
-  levels: number[];
+  meter: VoiceMeter;
   start: () => Promise<void>;
   stop: () => Promise<void>;
+}
+
+function createMeter(): VoiceMeter & { set: (next: { elapsed: number; levels: number[] }) => void } {
+  let value = { elapsed: 0, levels: [] as number[] };
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set: (next) => {
+      value = next;
+      listeners.forEach((l) => l());
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+/** The live reading, for the parts that show it (the waveform, the clock, the turning reels). */
+export function useVoiceMeter(rec: VoiceRecording): { elapsed: number; levels: number[] } {
+  return useSyncExternalStore(rec.meter.subscribe, rec.meter.get);
 }
 
 /**
@@ -43,47 +73,60 @@ export interface VoiceRecording {
  */
 export function useVoiceRecording(onDone: (draft: VoiceDraft) => void): VoiceRecording {
   const recorder = useAudioRecorder(OPTIONS);
-  const [elapsed, setElapsed] = useState(0);
-  const [levels, setLevels] = useState<number[]>([]);
+  const [meter] = useState(createMeter);
   const [recording, setRecording] = useState(false);
+  /** Set the moment Voice is tapped; the recorder catches up (getting the microphone ready) underneath. */
+  const live = useRef(false);
+  const done = useRef(onDone);
+  done.current = onDone;
 
-  // Each meter reading becomes one more sliver of the waveform.
+  // Each meter reading becomes one more sliver of the waveform; a minute is plenty for one small thing.
   useEffect(() => {
     if (!recording) return;
     const timer = setInterval(() => {
       const status = recorder.getStatus();
       if (!status.isRecording) return;
-      setLevels((l) => [...l, levelFromDb(status.metering)]);
-      setElapsed(status.durationMillis);
+      const now = meter.get();
+      meter.set({ elapsed: status.durationMillis, levels: [...now.levels, levelFromDb(status.metering)] });
+      if (status.durationMillis >= VOICE_MAX_MS) void stop();
     }, METER_MS);
     return () => clearInterval(timer);
-  }, [recording, recorder]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recording, recorder, meter]);
 
   async function start() {
+    if (live.current) return;
     Keyboard.dismiss();
-    const permission = await requestRecordingPermissionsAsync();
+    const permission = await overOurApp(requestRecordingPermissionsAsync);
     if (!permission.granted) {
       Alert.alert('Microphone is off', 'Allow microphone access in Settings to record a voice note.');
       return;
     }
+    // Show it recording at once (the deck, the lamp, the clock at 0:00); the microphone is ready a moment later.
+    live.current = true;
+    meter.set({ elapsed: 0, levels: [] });
+    setRecording(true);
+    toggleHaptic(true);
     try {
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
-      setLevels([]);
-      setElapsed(0);
+      // Stopped while it was getting ready: nothing to record.
+      if (!live.current) return;
       recorder.record();
-      setRecording(true);
-      toggleHaptic(true);
     } catch (error) {
+      live.current = false;
+      setRecording(false);
       Alert.alert("Couldn't record", error instanceof Error ? error.message : String(error));
     }
   }
 
   async function stop() {
-    if (!recording) return;
+    if (!live.current) return;
+    live.current = false;
+    const { elapsed, levels } = meter.get();
     const ms = Math.max(elapsed, recorder.getStatus().durationMillis);
     try {
-      await recorder.stop();
+      if (recorder.getStatus().isRecording) await recorder.stop();
     } finally {
       setRecording(false);
       setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => undefined);
@@ -92,16 +135,10 @@ export function useVoiceRecording(onDone: (draft: VoiceDraft) => void): VoiceRec
     const uri = recorder.uri;
     // Too short to be anything (a slip of the finger): keep what was there.
     if (!uri || ms < 500) return;
-    onDone({ uri, ms, wave: shapeWaveform(levels, WAVE_BARS) });
+    done.current({ uri, ms, wave: shapeWaveform(levels, WAVE_BARS) });
   }
 
-  // A minute is plenty for one small thing.
-  useEffect(() => {
-    if (recording && elapsed >= VOICE_MAX_MS) void stop();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recording, elapsed]);
-
-  return { recording, elapsed, levels, start, stop };
+  return { recording, meter, start, stop };
 }
 
 /**
@@ -132,16 +169,14 @@ export function VoiceStrip({ rec, value, player, onRemove, accent }: { rec: Voic
 
   if (!rec.recording && !value) return null;
   const waveH = sizes.circleButton * 0.55;
-  const live = rec.levels.slice(-WAVE_BARS);
-  const liveWave = [...Array.from({ length: WAVE_BARS - live.length }, () => 0.06), ...live];
   const lead = rec.recording ? (
     <View style={{ flex: 2.6, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.md }}>
       {/* The red recording lamp, the voice drawing itself as you speak, the time. */}
       <Animated.View style={[{ width: sizes.iconSmall, height: sizes.iconSmall, borderRadius: sizes.iconSmall / 2, backgroundColor: colors.wax, borderWidth: 1, borderColor: colors.gilt }, dotStyle]} />
       <View style={{ flex: 1, height: waveH }} onLayout={(e) => setWaveW(e.nativeEvent.layout.width)}>
-        {waveW > 0 ? <Waveform wave={liveWave} width={waveW} height={waveH} color={colors.inkBlue} progress={full} heart={false} /> : null}
+        {waveW > 0 ? <LiveWave rec={rec} width={waveW} height={waveH} color={colors.inkBlue} progress={full} /> : null}
       </View>
-      <Text style={[typography.label, { color: colors.ink }]}>{formatVoiceMs(rec.elapsed)} </Text>
+      <LiveClock rec={rec} />
     </View>
   ) : value ? (
     <View style={{ flex: 1, alignItems: 'center', gap: 1 }}>
@@ -173,8 +208,27 @@ export function VoiceStrip({ rec, value, player, onRemove, accent }: { rec: Voic
 
   return (
     <Animated.View entering={sheetIn(reduceMotion)} exiting={sheetOut(reduceMotion)} style={{ marginHorizontal: spacing.gutter, gap: spacing.sm }} onLayout={(e) => setDeckW(e.nativeEvent.layout.width)}>
-      {rec.recording && deckW > 0 ? <RecordingDeck width={deckW} elapsed={rec.elapsed} /> : null}
+      {rec.recording && deckW > 0 ? <LiveDeck rec={rec} width={deckW} /> : null}
       <ActionRow lead={lead} actions={actions} tapes={false} />
     </Animated.View>
   );
+}
+
+/** The parts that follow the live reading: only these redraw as you speak. */
+function LiveWave({ rec, width, height, color, progress }: { rec: VoiceRecording; width: number; height: number; color: string; progress: SharedValue<number> }) {
+  const { levels } = useVoiceMeter(rec);
+  const live = levels.slice(-WAVE_BARS);
+  const wave = [...Array.from({ length: WAVE_BARS - live.length }, () => 0.06), ...live];
+  return <Waveform wave={wave} width={width} height={height} color={color} progress={progress} heart={false} />;
+}
+
+function LiveClock({ rec }: { rec: VoiceRecording }) {
+  const { colors, typography } = useTheme();
+  const { elapsed } = useVoiceMeter(rec);
+  return <Text style={[typography.label, { color: colors.ink }]}>{formatVoiceMs(elapsed)} </Text>;
+}
+
+function LiveDeck({ rec, width }: { rec: VoiceRecording; width: number }) {
+  const { elapsed } = useVoiceMeter(rec);
+  return <RecordingDeck width={width} elapsed={elapsed} />;
 }

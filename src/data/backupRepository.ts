@@ -17,6 +17,7 @@ import {
   LOCAL_ONLY_PREFIX,
   MANIFEST_NAME,
   buildManifest,
+  mergeProfile,
   entryFiles,
   mergeCapsules,
   mergeEntries,
@@ -25,7 +26,7 @@ import {
   planPhotos,
 } from '../lib/backup';
 import { historySince } from '../lib/friendship';
-import { SHARED_MANIFEST_NAME, mergeShared, parseShared, sharedFileName } from '../lib/sharedBackup';
+import { SHARED_MANIFEST_NAME, mergeShared, parseShared, sharedFileName, withoutSamples } from '../lib/sharedBackup';
 
 export interface BackupStatus {
   /** False when this build has no Google client id, so backup cannot be offered. */
@@ -55,9 +56,16 @@ export interface BackupRepository {
   syncNow(): Promise<BackupResult>;
   /** Syncs quietly if connected and the last backup is older than a day. Never throws. */
   syncIfDue(): Promise<void>;
+  /**
+   * Syncs quietly a few seconds from now if connected, whatever the last backup's age (your portrait or name just
+   * changed, so a reinstall straight after still gets them back). Calls close together become one. Never throws.
+   */
+  syncSoon(): void;
 }
 
 const AUTO_SYNC_EVERY_MS = 20 * 60 * 60 * 1000;
+/** How long syncSoon waits, so a few quick changes go up as one backup. */
+const SYNC_SOON_MS = 4000;
 const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', webp: 'image/webp', m4a: 'audio/mp4', mp4: 'audio/mp4', '3gp': 'audio/3gpp', aac: 'audio/aac' };
 const mimeOf = (name: string) => MIME[name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
 
@@ -84,6 +92,8 @@ function createBackupRepository(): BackupRepository {
       await capsulesRepository.list(), remote?.capsules ?? [],
       await capsulesRepository.listDeleted(), remote?.deletedCapsules ?? [],
     );
+    const localProfile = await settingsRepository.getProfile();
+    const profilePlan = mergeProfile(localProfile, remote?.profile);
     const kept = [...plan.merged, ...capsulePlan.merged];
     const photos = planPhotos(kept, new Set([...listPhotoNames(), ...listVoiceNames()]), new Set(remoteByName.keys()));
 
@@ -100,14 +110,19 @@ function createBackupRepository(): BackupRepository {
     for (const entry of plan.writeLocal) await entriesRepository.insertRaw(entry);
 
     await capsulesRepository.applyBackup(capsulePlan.writeLocal, capsulePlan.newLocalTombstones);
+    // A reinstall (or a portrait changed on another phone) gets your name and portrait back.
+    if (profilePlan.writeLocal) {
+      const { name, portrait, birthday, updatedAt } = profilePlan.writeLocal;
+      await settingsRepository.setProfile({ name, portrait, birthday, updatedAt });
+    }
 
     // Send photos and voice notes up before the manifest that refers to them, so a backup is never half-written.
     for (const path of photos.upload) {
       await drive.write(folderId, photoName(path), await readPhotoBytes(path), mimeOf(path));
     }
-    if (plan.remoteChanged || capsulePlan.remoteChanged || !manifestFile) {
+    if (plan.remoteChanged || capsulePlan.remoteChanged || profilePlan.remoteChanged || !manifestFile) {
       const manifest = buildManifest(plan.merged, new Date().toISOString(), plan.deleted, {
-        capsules: capsulePlan.merged, deleted: capsulePlan.deleted,
+        capsules: capsulePlan.merged, deleted: capsulePlan.deleted, profile: profilePlan.merged,
       });
       await drive.write(folderId, MANIFEST_NAME, JSON.stringify(manifest), 'application/json', manifestFile?.id);
     }
@@ -144,7 +159,7 @@ function createBackupRepository(): BackupRepository {
     }
     const letters = await sharingRepository.letters();
     const plan = mergeShared(
-      {
+      withoutSamples({
         exportedAt: '',
         letters,
         given: await sharingRepository.given(),
@@ -152,7 +167,7 @@ function createBackupRepository(): BackupRepository {
         removed: await sharingRepository.removedLetters(),
         messages: (await sharingRepository.allMessages()).map((m) => ({ id: m.id, personId: m.personId, mine: m.mine, kind: m.kind === 'voice' ? 'voice' : m.kind === 'song' ? 'song' : 'text', body: m.body, voicePath: m.voicePath, voiceMs: m.voiceMs, voiceWave: m.voiceWave, at: m.at })),
         reactions: await sharingRepository.reactions(),
-      },
+      }),
       remote,
       new Date().toISOString(),
     );
@@ -242,6 +257,19 @@ function createBackupRepository(): BackupRepository {
     return running;
   }
 
+  let soon: ReturnType<typeof setTimeout> | null = null;
+  async function syncQuietly(): Promise<void> {
+    try {
+      const info = await settingsRepository.getBackup();
+      if (!googleConfigured || !info.account) return;
+      // Never show a Google sheet here: no saved session means wait for "Back up now".
+      if (!restoreGoogleAccount()) return;
+      await syncNow();
+    } catch (error) {
+      console.warn('[backup] quiet backup failed', error);
+    }
+  }
+
   return {
     async getStatus() {
       const info = await settingsRepository.getBackup();
@@ -254,14 +282,19 @@ function createBackupRepository(): BackupRepository {
     async syncIfDue() {
       try {
         const info = await settingsRepository.getBackup();
-        if (!googleConfigured || !info.account) return;
         if (info.lastBackupAt && Date.now() - new Date(info.lastBackupAt).getTime() < AUTO_SYNC_EVERY_MS) return;
-        // Never show a Google sheet here: no saved session means wait for "Back up now".
-        if (!restoreGoogleAccount()) return;
-        await syncNow();
-      } catch (error) {
-        console.warn('[backup] automatic backup failed', error);
+      } catch {
+        return;
       }
+      await syncQuietly();
+    },
+
+    syncSoon() {
+      if (soon) clearTimeout(soon);
+      soon = setTimeout(() => {
+        soon = null;
+        void syncQuietly();
+      }, SYNC_SOON_MS);
     },
   };
 }

@@ -3,6 +3,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { createChangeEmitter } from './changes';
 import { fromBase64Url } from '../lib/identity';
 import { getDb } from './db';
+import { SAMPLE_PREFIX } from '../lib/sampleIds';
 
 /**
  * Giving memories phone to phone, all kept on this phone: the people you've added, the memories people gave you (their
@@ -543,6 +544,29 @@ export const sharingRepository = {
     const db = await getDb();
     const r = await db.runAsync("UPDATE given SET state = ? WHERE id = ? AND state NOT IN ('kept', 'declined')", state, id);
     if (r.changes > 0) changes.emit();
+  },
+  /**
+   * DEV ONLY. Removes the Developer panel's sample friend (ids starting `seed-`) and everything with them: their pages,
+   * messages, reactions and what you gave them. Leaves no cut or "removed" trace, as if they had never been.
+   */
+  async forgetSamplePeople(): Promise<number> {
+    const db = await getDb();
+    const like = `${SAMPLE_PREFIX}%`;
+    const people = await db.getAllAsync<{ id: string }>('SELECT id FROM people WHERE id LIKE ?', like);
+    const letters = await db.getAllAsync<{ id: string }>('SELECT id FROM received_letters WHERE sender_id LIKE ?', like);
+    await db.runAsync(
+      `DELETE FROM reactions WHERE from_id LIKE ?
+         OR target IN (SELECT id FROM messages WHERE person_id LIKE ?)
+         OR target IN (SELECT id FROM given WHERE person_id LIKE ?)
+         OR target IN (SELECT id FROM received_letters WHERE sender_id LIKE ?)`,
+      like, like, like, like,
+    );
+    for (const table of ['messages', 'given', 'outbox', 'cuts']) await db.runAsync(`DELETE FROM ${table} WHERE person_id LIKE ?`, like);
+    for (const l of letters) await sharingRepository.removeLetter(l.id, { remember: false });
+    await db.runAsync('DELETE FROM requests WHERE id LIKE ?', like);
+    await db.runAsync('DELETE FROM people WHERE id LIKE ?', like);
+    changes.emit();
+    return people.length;
   },
   async sent(id: string): Promise<void> {
     const db = await getDb();
