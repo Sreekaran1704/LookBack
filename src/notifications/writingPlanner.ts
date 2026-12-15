@@ -1,4 +1,5 @@
 import { addDays, atLocalTime, type LocalDate } from '../lib/dates';
+import { nudgeCopy, nudgeDays } from '../lib/streakRisk';
 import type { PortraitExpression } from '../lib/portrait';
 
 export const WRITING_KIND = 'writing-reminder';
@@ -28,9 +29,14 @@ export function writingReminderPreview(name: string, now = new Date()) {
   return { ...copy, body: personalize(copy.body, name) };
 }
 
+/** A nudge comes this long before the write reminder, but not before noon. */
+const NUDGE_LEAD_MINUTES = 120;
+const NUDGE_EARLIEST = 12 * 60;
+
 export function planWritingReminders(
   dates: readonly LocalDate[],
-  { today, now, hour, minute, name }: { today: LocalDate; now: Date; hour: number; minute: number; name: string },
+  { today, now, hour, minute, name, saveStreak = false }:
+    { today: LocalDate; now: Date; hour: number; minute: number; name: string; saveStreak?: boolean },
 ) {
   const written = new Set(dates);
   const latest = dates.reduce<LocalDate | undefined>((last, day) =>
@@ -38,7 +44,7 @@ export function planWritingReminders(
   let run = 0;
   while (written.has(addDays(today, -1 - run))) run++;
 
-  return Array.from({ length: WRITING_WINDOW_DAYS }, (_, i) => addDays(today, i)).flatMap((day) => {
+  const reminders = Array.from({ length: WRITING_WINDOW_DAYS }, (_, i) => addDays(today, i)).flatMap((day) => {
     const fireAt = atLocalTime(day, hour, minute);
     if (written.has(day) || fireAt <= now) return [];
     const invitation = invitationFor(fireAt);
@@ -53,4 +59,15 @@ export function planWritingReminders(
         : invitation;
     return [{ identifier: `writing-${day}`, day, fireAt, ...copy, body: personalize(copy.body, name) }];
   });
+
+  if (!saveStreak) return reminders;
+  // Save the streak (feature 8): one earlier nudge on the coming days you tend to miss, while a streak runs.
+  const at = Math.max(NUDGE_EARLIEST, hour * 60 + minute - NUDGE_LEAD_MINUTES);
+  const nudges = nudgeDays(dates, today).flatMap((day) => {
+    const fireAt = atLocalTime(day, Math.floor(at / 60), at % 60);
+    if (fireAt <= now || at >= hour * 60 + minute) return [];
+    const copy = nudgeCopy(day);
+    return [{ identifier: `writing-nudge-${day}`, day, fireAt, ...copy, expression: 'wink' as const }];
+  });
+  return [...reminders, ...nudges];
 }

@@ -3,7 +3,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { BackHandler, Keyboard, KeyboardAvoidingView, ScrollView, Text, View, StyleSheet } from 'react-native';
+import { BackHandler, Keyboard, KeyboardAvoidingView, ScrollView, Text, View, StyleSheet, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import Animated, { Easing, FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import type { IconName } from '../../components/Buttons';
 import { Composer, MessageMenu, ReactionChips, SnippetSheet, VoiceBubble, type SnippetBubble } from '../../components/Chat';
@@ -12,26 +12,29 @@ import { Dust } from '../../components/Dust';
 import { FlipItem, dropIn, flyBetween, liftOut, useFlip, useFlipListStyle } from '../../components/FlipList';
 import { makeImageFromView, type SkImage } from '@shopify/react-native-skia';
 import { parseSong, type Song } from '../../lib/song';
-import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { DiaryDock } from '../../components/DiaryDock';
 import { PersonSeal } from '../../components/PersonSeal';
 import { PressableScale } from '../../components/PressableScale';
 import { ReportSheet } from '../../components/ReportSheet';
-import { PageFooter, PageHeader, usePageContentStyle } from '../../components/Screen';
+import { PageHeader, usePageContentStyle } from '../../components/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { useStatusPill } from '../../components/StatusPill';
-import { entriesRepository } from '../../data';
+import { entriesRepository, settingsRepository } from '../../data';
 import { sharingRepository } from '../../data/sharingRepository';
-import { deleteForEveryone, deleteForMe, seeChat, sendChat } from '../../data/social/postman';
+import { setChatOnScreen } from '../../notifications/live';
+import { deleteForEveryone, deleteForMe, seeChat, sendChat, sendScheduledNow } from '../../data/social/postman';
 import { useAppOpen } from '../../hooks/useAppOpen';
 import { useAllEntries, useProfile, useToday } from '../../hooks/useData';
 import { threadLoaded, useGivenPages, useGonePeople, useMessages, usePeople, useReactions, useReceivedLetters } from '../../hooks/useSharing';
-import { canUnsend, chatUnlocked, reactionsOn } from '../../lib/chat';
+import { canSaveToToday, canUnsend, chatUnlocked, reactionsOn } from '../../lib/chat';
+import { WrappedGift } from '../../components/GiftWrap';
 import { formatDisplayDate, toLocalDate } from '../../lib/dates';
 import { groupByPerson } from '../../lib/sharedPeople';
 import { mixHex, useTheme, withAlpha } from '../../theme';
 import { EASE_OUT } from '../../components/transitions';
 import { sentWord } from '../../lib/sentStatus';
+import { dustHaptic, holdHaptic } from '../../lib/haptics';
 
 const fileUri = (path: string | null) => (path ? sharingRepository.fileUri(path) : null);
 const SEAL = 48;
@@ -61,10 +64,14 @@ export default function PersonScreen() {
   // Slides in like a messaging app, whole: it waits (briefly) for the thread so nothing pops in after.
   const messages = useMessages(id);
   const given = useGivenPages(id);
-  const open = useAppOpen({ x, y }, threadLoaded(id));
+  // While the keyboard is up the bar folds away (more room for the chat) and the newest message stays in view; the
+  // swipe back is off then, so dragging the cursor along the message box moves the cursor, not the page.
+  const [typing, setTyping] = useState(false);
+  const open = useAppOpen({ x, y }, threadLoaded(id), !typing);
   const theme = useTheme();
   const { colors, typography, spacing } = theme;
   const content = usePageContentStyle({ thumbBar: true });
+  const insets = useSafeAreaInsets();
   const people = usePeople();
   const letters = useReceivedLetters();
   const gone = useGonePeople();
@@ -167,6 +174,7 @@ export default function PersonScreen() {
         chatFlip.shown.set(0);
         dustP.set(0);
         dustP.set(withTiming(1, { duration: DUST_MS, easing: Easing.linear }));
+        dustHaptic(DUST_MS);
         dropIn(memFlip, false, DROP_AFTER_MS);
         setTimeout(() => { dustShown.set(0); dustP.set(0); finish(); }, DUST_MS + 40);
       };
@@ -209,7 +217,39 @@ export default function PersonScreen() {
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [snippet, setSnippet] = useState<SnippetBubble[] | null>(null);
-  const [replacePhoto, setReplacePhoto] = useState<string | null>(null);
+  // The message you held: outlined while its sheet is open, and lifted above the sheet if it would be under it.
+  const { height: windowH } = useWindowDimensions();
+  const scrollY = useRef(0);
+  const [liftRoom, setLiftRoom] = useState(0);
+  const holdOpen = (it: Item, e: GestureResponderEvent | undefined, sheetH: number, open: (it: Item) => void) => {
+    open(it);
+    const under = (e?.nativeEvent.pageY ?? 0) - (windowH - sheetH - LIFT_MARGIN);
+    if (under <= 0) return;
+    // Room at the foot first (the newest message can't scroll any higher), then scroll it into sight.
+    setLiftRoom(under);
+    requestAnimationFrame(() => requestAnimationFrame(() => scroller.current?.scrollTo({ y: scrollY.current + under, animated: !reduced })));
+  };
+  const letGo = () => setLiftRoom(0);
+  // What sits docked over the chat's foot (the tip, the picking line, the message box): the chat leaves that much room.
+  const [dockedH, setDockedH] = useState(0);
+  useEffect(() => {
+    const keepNewest = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (followsNewest.current) scroller.current?.scrollToEnd({ animated: true });
+    }));
+    const show = Keyboard.addListener('keyboardDidShow', () => { setTyping(true); keepNewest(); });
+    const hide = Keyboard.addListener('keyboardDidHide', () => { setTyping(false); keepNewest(); });
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  // A one-time hint that messages can be held (to react, or to save them on today's page).
+  const [hintSeen, setHintSeen] = useState(true);
+  useEffect(() => {
+    void settingsRepository.getChatSaveHintSeen().then(setHintSeen, () => undefined);
+  }, []);
+  const seeHint = () => {
+    if (hintSeen) return;
+    setHintSeen(true);
+    void settingsRepository.setChatSaveHintSeen().catch(() => undefined);
+  };
   const [problem, setProblem] = useState('');
   /** Their message or page being reported (its words go with the report). */
   const [reporting, setReporting] = useState<Item | null>(null);
@@ -218,6 +258,12 @@ export default function PersonScreen() {
   useEffect(() => {
     if (open.shown && messages.some((m) => !m.mine && m.state === 'new')) void seeChat(id);
   }, [messages, id, open.shown]);
+  // While this chat is in front, their messages don't pop up as notifications, and the ones waiting go.
+  useEffect(() => {
+    if (!open.shown || !id) return;
+    setChatOnScreen(id);
+    return () => setChatOnScreen(null);
+  }, [id, open.shown]);
 
   const group = groupByPerson(people, letters).find((g) => g.id === id) ?? null;
   const person = group?.person ?? null;
@@ -281,7 +327,7 @@ export default function PersonScreen() {
       };
     }),
   ];
-  const ticks: Partial<Record<string, IconName>> = { sending: 'time-outline', sent: 'mail-outline', delivered: 'checkmark-done', seen: 'eye-outline', returned: 'time-outline' };
+  const ticks: Partial<Record<string, IconName>> = { scheduled: 'alarm-outline', sending: 'time-outline', sent: 'mail-outline', delivered: 'checkmark-done', seen: 'eye-outline', returned: 'time-outline' };
   const chat: Item[] = messages.map((m) => ({
     key: `msg-${m.id}`,
     target: m.id,
@@ -290,18 +336,23 @@ export default function PersonScreen() {
     mine: m.mine,
     at: m.at,
     date: null,
-    line: m.body,
+    // A gift still wrapped keeps its words out of everything (quotes, labels) until it's unwrapped.
+    line: m.opensAt && !m.mine && !m.unwrapped ? '' : m.body,
     photo: null,
     voiceUri: fileUri(m.voicePath),
     voiceWave: m.voiceWave,
     voiceMs: m.voiceMs,
     hasVoice: m.kind === 'voice',
     unread: false,
-    foot: new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+    // A scheduled one says when it goes ("goes 9:00 pm", "goes Tue 9:00 am").
+    foot: m.state === 'scheduled'
+      ? `goes ${toLocalDate(new Date(m.at)) === toLocalDate(new Date()) ? '' : `${new Date(m.at).toLocaleDateString([], { weekday: 'short' })} `}${new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+      : new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+    gift: m.opensAt ? { opensAt: m.opensAt, unwrapped: !!m.unwrapped } : null,
     icon: m.mine ? (ticks[m.state] ?? null) : null,
     iconOn: m.state === 'seen',
     state: m.state,
-    label: m.kind === 'voice' ? 'A voice message' : m.kind === 'song' ? `A song: ${songFrom(m.body)?.title ?? ''}` : m.body,
+    label: m.opensAt && !m.mine && !m.unwrapped ? 'A wrapped gift' : m.kind === 'voice' ? 'A voice message' : m.kind === 'song' ? `A song: ${songFrom(m.body)?.title ?? ''}` : m.body,
     open: null,
   }));
   const thread = [...pages, ...chat].sort((a, b) => a.at.localeCompare(b.at));
@@ -314,18 +365,29 @@ export default function PersonScreen() {
         : notFriends
           ? "hasn't added you back yet · pages go once they do"
           : canChat
-            ? `${person?.best ? '❤️ best friends · ' : ''}${pages.length === 1 ? 'one page' : `${pages.length} pages`} between you`
+            ? undefined
             : 'give them a page to start your chat';
 
   /** How many items the thread had when it last scrolled to the newest. */
   const shownCount = useRef(-1);
-  const toggle = (it: Item) => setPicked((p) => (p.includes(it.key) ? p.filter((k) => k !== it.key) : [...p, it.key]));
+  // Only what can be shown goes into the picture (not a page no longer in your diary, a wrapped gift, a message not yet sent).
+  const savable = (it: Item) => canSaveToToday({ kind: it.kind, available: it.kind !== 'page' || it.mine === false || !!it.open, wrapped: !!it.gift && !it.mine && !it.gift.unwrapped, state: it.state });
+  const toggle = (it: Item) => {
+    if (!savable(it)) return;
+    setPicked((p) => (p.includes(it.key) ? p.filter((k) => k !== it.key) : [...p, it.key]));
+  };
+  const startSelecting = (first?: Item) => {
+    seeHint();
+    setSelecting(true);
+    setPicked(first && savable(first) ? [first.key] : []);
+  };
+  const todayHasPhoto = !!entries?.find((e) => e.localDate === today)?.photoPath;
   const stopSelecting = () => {
     setSelecting(false);
     setPicked([]);
   };
   const openSnippet = () => {
-    const chosen = thread.filter((t) => picked.includes(t.key));
+    const chosen = thread.filter((t) => picked.includes(t.key) && savable(t));
     if (!chosen.length) return;
     setSnippet(
       chosen.map((t) => ({
@@ -341,17 +403,12 @@ export default function PersonScreen() {
       })),
     );
   };
-  // The picture of the picked bubbles becomes today's page's photo (asking first if one is there).
-  const saveSnippet = async (uri: string, replace: boolean) => {
+  // The picture of the picked bubbles becomes today's page's photo (the preview has said if it takes an old one's place).
+  const saveSnippet = async (uri: string) => {
     try {
       const existing = await entriesRepository.getByDate(today);
-      if (existing?.photoPath && !replace) {
-        setReplacePhoto(uri);
-        return;
-      }
       await entriesRepository.saveForDate({ localDate: today, text: existing?.text ?? '', photo: { kind: 'set', sourceUri: uri } });
       setSnippet(null);
-      setReplacePhoto(null);
       stopSelecting();
       statusPill.show("Added to today's memory");
       // Straight to today's page, so they can write what the conversation meant beside it.
@@ -390,12 +447,17 @@ export default function PersonScreen() {
         <View style={{ flex: 1 }}>
         <Animated.View ref={chatView} collapsable={false} pointerEvents={memoryMode ? 'none' : 'auto'} style={[{ flex: 1 }, chatListStyle]}
           onLayout={(e) => setChatSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+        {/* Their name and portrait stay at the top while the chat scrolls under them, like a messaging app. */}
+        <View style={{ paddingTop: insets.top + spacing.lg, paddingHorizontal: spacing.gutter + spacing.xs, paddingBottom: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: withAlpha(colors.gilt, 0.45) }}>
+          <PageHeader title={name} subtitle={subtitle} accent={colors.gilt} buddy={false} emblem={emblem} />
+        </View>
         <ScrollView
           ref={scroller}
           style={{ flex: 1 }}
-          contentContainerStyle={content}
+          contentContainerStyle={[content, { paddingTop: spacing.lg, paddingBottom: (content.paddingBottom as number ?? 0) + dockedH }]}
           keyboardShouldPersistTaps="handled"
           onScroll={({ nativeEvent }) => {
+            scrollY.current = nativeEvent.contentOffset.y;
             if (userScrolled.current) followsNewest.current = nativeEvent.contentSize.height - nativeEvent.layoutMeasurement.height - nativeEvent.contentOffset.y <= 24;
           }}
           onScrollBeginDrag={() => { userScrolled.current = true; snap.current = null; }}
@@ -414,14 +476,6 @@ export default function PersonScreen() {
             scroller.current?.scrollToEnd({ animated: false });
           }}
         >
-          <PageHeader
-            title={name}
-            subtitle={subtitle}
-            accent={colors.gilt}
-            buddy={false}
-            emblem={emblem}
-          />
-
           <View>
           {thread.length ? (
             <View style={{ gap: spacing.md }}>
@@ -433,15 +487,22 @@ export default function PersonScreen() {
                       mine={it.mine}
                       bare={it.kind === 'song' && !!it.song}
                       label={it.label}
-                      picked={selecting ? picked.includes(it.key) : null}
+                      picked={selecting && savable(it) ? picked.includes(it.key) : null}
+                      dimmed={selecting && !savable(it)}
+                      held={menu?.key === it.key || reactFor?.key === it.key}
                       // One tap: a page opens, a message gets the reaction bar. Long press: add to today's memory, delete.
-                      onPress={selecting ? () => toggle(it) : (it.open ?? (person?.friends ? () => setReactFor(it) : null))}
-                      onLongPress={selecting ? null : () => setMenu(it)}
+                      onPress={selecting ? () => toggle(it) : (it.open ?? (person?.friends ? (e) => holdOpen(it, e, REACT_SHEET_H, setReactFor) : null))}
+                      onLongPress={selecting ? null : (e) => { holdHaptic(); seeHint(); holdOpen(it, e, MENU_SHEET_H, setMenu); }}
                     >
-                      {it.kind === 'text' ? (
+                      {it.kind === 'text' && it.gift ? (
+                        <WrappedGift opensAt={it.gift.opensAt} mine={it.mine} unwrapped={it.gift.unwrapped} name={name}
+                          onUnwrap={() => void sharingRepository.unwrap(it.target).catch(fail)}>
+                          <Text style={[typography.hand, { color: colors.ink, fontSize: 19, lineHeight: 24 }]}>{it.line}</Text>
+                        </WrappedGift>
+                      ) : it.kind === 'text' ? (
                         <Text style={[typography.hand, { color: colors.ink, fontSize: 19, lineHeight: 24 }]}>{it.line}</Text>
                       ) : it.kind === 'voice' ? (
-                        <VoiceBubble uri={it.voiceUri} wave={it.voiceWave} ms={it.voiceMs} />
+                        <VoiceBubble uri={it.voiceUri} wave={it.voiceWave} ms={it.voiceMs} from={it.mine ? null : { name, portrait: group?.portrait ?? null }} to={name} />
                       ) : it.kind === 'song' ? (
                         it.song ? <SongCard song={it.song} bare /> : <Text style={[typography.caption, { color: colors.inkMuted }]}>a song</Text>
                       ) : (
@@ -489,7 +550,8 @@ export default function PersonScreen() {
               {problem}
             </Text>
           ) : null}
-          <PageFooter label={`chat · ${name}`} />
+          {/* Room to lift a held message above its sheet. */}
+          {liftRoom ? <View style={{ height: liftRoom }} /> : null}
           </View>
         </ScrollView>
         </Animated.View>
@@ -525,7 +587,6 @@ export default function PersonScreen() {
               ) : (
                 <Text style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center', alignSelf: 'stretch' }]}>No memories between you yet.</Text>
               )}
-              <PageFooter label={`memories · ${name}`} />
             </ScrollView>
           </Animated.View>
         ) : null}
@@ -534,13 +595,48 @@ export default function PersonScreen() {
             <Dust image={dust} width={chatSize.w} height={chatSize.h} progress={dustP} />
           </Animated.View>
         ) : null}
+        {/* Docked over the chat's foot (the tip, the picking line, the message box): inside the chat's column, not
+            hung above the bar's dock, so Android hands touches to the text box (outside its parent's bounds a tap only
+            focused it: the cursor never moved to where you tapped or dragged it). */}
+        <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10 }}>
+          {/* Not in memory mode: the message box lifts out of the column there, and nothing may re-render the chat mid-switch. */}
+          <View onLayout={(e) => { if (!memoryMode) setDockedH(Math.round(e.nativeEvent.layout.height)); }}>
+          {selecting ? (
+            <Text style={[typography.caption, { color: colors.onDesk, textAlign: 'center', alignSelf: 'stretch', paddingVertical: spacing.sm, backgroundColor: colors.desk }]}>
+              {"Pick messages: they're saved as a picture on today's diary page "}
+            </Text>
+          ) : null}
+          {/* Once: messages can be held. Gone after a long press, Save chat, or its ✕. */}
+          {!hintSeen && open.ready && canChat && !selecting && !memoryMode && thread.some(savable) ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginHorizontal: spacing.gutter, marginBottom: spacing.sm, paddingVertical: spacing.xs, paddingLeft: spacing.md,
+              borderRadius: 12, borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(colors.gilt, 0.5), backgroundColor: mixHex(colors.desk, colors.gilt, 0.14) }}>
+              <Ionicons name="hand-left-outline" size={16} color={colors.giltBright} />
+              <Text style={[typography.caption, { color: colors.onDesk, flex: 1 }]}>{"Hold a message to react, or to save it on today's page "}</Text>
+              <PressableScale onPress={seeHint} hitSlop={8} accessibilityRole="button" accessibilityLabel="Hide this tip" style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="close" size={16} color={colors.onDeskMuted} />
+              </PressableScale>
+            </View>
+          ) : null}
+          {/* The message box, once a page has passed between you (and you're friends). */}
+          {/* (Built after the page has opened: its text box and recorder are the heaviest part of the first frame.) */}
+          {/* Kept built and the same size in memory mode, only invisible and lifted out of the column: building it
+              again cost the way back its first frame, and folding it made Android re-measure its text box. */}
+          {open.ready && canChat && !selecting ? (
+            <View pointerEvents={memoryMode ? 'none' : 'auto'} style={memoryMode ? { position: 'absolute', left: 0, right: 0, bottom: 0, opacity: 0 } : null}>
+            <Composer onSendText={(text, options) => sendChat(id, { kind: 'text', text, sendAt: options?.sendAt, opensAt: options?.opensAt }).then(() => true, (error) => { fail(error); return false; })} onSendVoice={(v) => sendChat(id, { kind: 'voice', uri: v.uri, ms: v.ms, wave: v.wave }).catch(fail)}
+              onSong={() => setSongs(true)} />
+            </View>
+          ) : null}
+          </View>
+        </View>
         </View>
         <DiaryDock
+          folded={typing}
           actions={
             selecting
               ? [
                   { key: 'cancel', label: 'Cancel', icon: 'close', onPress: stopSelecting },
-                  { key: 'quote', label: picked.length ? `Add ${picked.length}` : 'Add', icon: 'bookmark-outline', primary: colors.gilt, accessibilityLabel: "Add the picked ones to today's memory", onPress: openSnippet },
+                  { key: 'quote', label: picked.length ? `Add ${picked.length}` : 'Add', icon: 'bookmark-outline', primary: colors.gilt, disabled: !picked.length, accessibilityLabel: "Add the picked ones to today's memory", onPress: openSnippet },
                 ]
               : [
                   { key: 'back', label: 'Back', icon: 'chevron-back', onPress: memoryMode ? changeMode : open.close },
@@ -552,20 +648,13 @@ export default function PersonScreen() {
                     accessibilityLabel: memoryMode ? 'Back to the chat' : 'Memory mode: only the pages you shared',
                     onPress: changeMode,
                   },
+                  // The way in that doesn't need a long press: pick messages to save as a picture on today's page.
+                  ...(!memoryMode && thread.some(savable)
+                    ? [{ key: 'save', label: 'Save chat', icon: 'bookmark-outline' as const, accessibilityLabel: "Save chat: pick messages to keep on today's diary page", onPress: () => startSelecting() }]
+                    : []),
                 ]
           }
-        >
-          {/* The message box, once a page has passed between you (and you're friends). */}
-          {/* (Built after the page has opened: its text box and recorder are the heaviest part of the first frame.) */}
-          {/* Kept built and the same size in memory mode, only invisible and lifted out of the column: building it
-              again cost the way back its first frame, and folding it made Android re-measure its text box. */}
-          {open.ready && canChat && !selecting ? (
-            <View pointerEvents={memoryMode ? 'none' : 'auto'} style={memoryMode ? { position: 'absolute', left: 0, right: 0, bottom: 0, opacity: 0 } : null}>
-            <Composer onSendText={(text) => sendChat(id, { kind: 'text', text }).then(() => true, (error) => { fail(error); return false; })} onSendVoice={(v) => sendChat(id, { kind: 'voice', uri: v.uri, ms: v.ms, wave: v.wave }).catch(fail)}
-              onSong={() => setSongs(true)} />
-            </View>
-          ) : null}
-        </DiaryDock>
+        />
       </KeyboardAvoidingView>
       <SongSheet visible={songs} name={name} onClose={() => setSongs(false)} onSend={(song) => void sendChat(id, { kind: 'song', song }).catch(fail)} />
       {/* One tap on a message: react. */}
@@ -575,12 +664,13 @@ export default function PersonScreen() {
         onReact={(emoji: string) => {
           const target = reactFor?.target;
           setReactFor(null);
+          letGo();
           if (target) sendChat(id, { kind: 'react', target, emoji }).catch(fail);
         }}
         onSelect={null}
         onDeleteMe={null}
         onDeleteAll={null}
-        onClose={() => setReactFor(null)}
+        onClose={() => { setReactFor(null); letGo(); }}
       />
       {/* A long press: add to today's memory, delete (a page, which opens on a tap, gets its reactions here too). */}
       <MessageMenu
@@ -595,11 +685,16 @@ export default function PersonScreen() {
               }
             : null
         }
-        onSelect={() => {
-          const first = menu?.key;
+        onSendNow={menu?.state === 'scheduled' ? () => {
+          const target = menu.target;
           setMenu(null);
-          setSelecting(true);
-          setPicked(first ? [first] : []);
+          sendScheduledNow(target).catch(fail);
+        } : null}
+        onSelect={menu?.state === 'scheduled' ? null : () => {
+          const first = menu ?? undefined;
+          setMenu(null);
+          letGo();
+          startSelecting(first);
         }}
         onDeleteMe={
           menu && menu.kind !== 'page'
@@ -611,7 +706,7 @@ export default function PersonScreen() {
             : null
         }
         onDeleteAll={
-          menu && menu.kind !== 'page' && canUnsend({ mine: menu.mine, state: menu.state })
+          menu && menu.kind !== 'page' && menu.state !== 'scheduled' && canUnsend({ mine: menu.mine, state: menu.state })
             ? () => {
                 const target = menu.target;
                 setMenu(null);
@@ -627,7 +722,7 @@ export default function PersonScreen() {
               }
             : null
         }
-        onClose={() => setMenu(null)}
+        onClose={() => { setMenu(null); letGo(); }}
       />
       <ReportSheet
         visible={reporting !== null}
@@ -639,27 +734,17 @@ export default function PersonScreen() {
         onBlocked={() => router.dismissTo('/shared')}
       />
       <SnippetSheet
-        visible={snippet !== null && replacePhoto === null}
+        visible={snippet !== null}
         title={`${name} & ${myName}`}
         bubbles={snippet ?? []}
+        replaces={todayHasPhoto}
         onAdd={(b64: string) => {
           sharingRepository
             .saveSnapshot(b64)
-            .then((uri) => saveSnippet(uri, false))
+            .then((uri) => saveSnippet(uri))
             .catch(fail);
         }}
         onClose={() => setSnippet(null)}
-      />
-      <ConfirmSheet
-        visible={replacePhoto !== null}
-        title="Today's page has a photo"
-        message="Put these there instead? The photo on today's page is replaced."
-        confirmLabel="Replace it"
-        confirmIcon="image-outline"
-        onConfirm={() => {
-          if (replacePhoto) void saveSnippet(replacePhoto, true);
-        }}
-        onCancel={() => setReplacePhoto(null)}
       />
     </Animated.View>
     </GestureDetector>
@@ -696,6 +781,8 @@ interface Item {
   foot: string;
   icon: IconName | null;
   iconOn: boolean;
+  /** A time bomb: wrapped like a gift until `opensAt` (null while yours waits to be sent). */
+  gift?: { opensAt: string; unwrapped: boolean } | null;
   /** A message's state (for delete for everyone), or 'page'. */
   state: string;
   label: string;
@@ -739,7 +826,7 @@ function MemoryCard({ item, tilt, who }: { item: Item; tilt: number; who: string
           {item.line}
         </Text>
       )}
-      <Text style={[typography.hand, { color: colors.ink, fontSize: 19, lineHeight: 24, textAlign: 'center', alignSelf: 'stretch' }]}>
+      <Text style={[typography.caption, { color: colors.ink, textAlign: 'center', alignSelf: 'stretch' }]}>
         {`${item.date ? formatDisplayDate(item.date) : 'a page'} · from ${who} `}
       </Text>
     </View>
@@ -753,21 +840,40 @@ function MemoryCard({ item, tilt, who }: { item: Item; tilt: number; who: string
  */
 const arrive = FadeInDown.duration(230).easing(EASE_OUT);
 
-function Bubble({ fresh, mine, onPress, onLongPress, picked, label, bare = false, children }: { fresh: boolean; mine: boolean; onPress: (() => void) | null; onLongPress: (() => void) | null; picked: boolean | null; label: string; bare?: boolean; children: ReactNode }) {
+/** A held message's sheet (menu, or reactions only), for lifting the message above it. */
+const MENU_SHEET_H = 380;
+const REACT_SHEET_H = 110;
+const LIFT_MARGIN = 56;
+
+function Bubble({ fresh, mine, onPress, onLongPress, picked, held = false, dimmed = false, label, bare = false, children }: {
+  fresh: boolean;
+  mine: boolean;
+  onPress: ((e: GestureResponderEvent) => void) | null;
+  onLongPress: ((e: GestureResponderEvent) => void) | null;
+  picked: boolean | null;
+  /** Its sheet is open: outlined in gilt, so you can see which one you held. */
+  held?: boolean;
+  /** Picking, and this one can't be picked (a page no longer in your diary): faded, no tick. */
+  dimmed?: boolean;
+  label: string;
+  bare?: boolean;
+  children: ReactNode;
+}) {
   const theme = useTheme();
   const { colors, spacing } = theme;
   const body = (
     <View
       // Bare (a song): no bubble round it, just the record on the page (a ring only while it's picked).
-      style={bare ? { padding: spacing.xs, borderRadius: 16, borderWidth: picked ? 2 : 0, borderColor: colors.onDesk } : {
+      style={bare ? { padding: spacing.xs, borderRadius: 16, borderWidth: picked || held ? 2 : 0, borderColor: held ? colors.giltBright : colors.onDesk, opacity: dimmed ? 0.45 : 1 } : {
         padding: spacing.sm,
         borderRadius: 16,
         borderBottomLeftRadius: mine ? 16 : 4,
         borderBottomRightRadius: mine ? 4 : 16,
         backgroundColor: mine ? mixHex(colors.panel, colors.gilt, 0.32) : colors.panel,
-        borderWidth: picked ? 2 : 1,
-        borderColor: picked ? colors.ink : mine ? withAlpha(colors.gilt, 0.55) : withAlpha(colors.ink, 0.12),
+        borderWidth: picked || held ? 2 : 1,
+        borderColor: held ? colors.giltBright : picked ? colors.ink : mine ? withAlpha(colors.gilt, 0.55) : withAlpha(colors.ink, 0.12),
         boxShadow: theme.shadow(undefined, 1),
+        opacity: dimmed ? 0.45 : 1,
       }}
     >
       {children}
@@ -782,7 +888,7 @@ function Bubble({ fresh, mine, onPress, onLongPress, picked, label, bare = false
   return (
     <Animated.View entering={fresh ? arrive : undefined} style={{ width: '82%', alignSelf: mine ? 'flex-end' : 'flex-start' }}>
       {onPress || onLongPress ? (
-        <PressableScale onPress={onPress ?? undefined} onLongPress={onLongPress ?? undefined} delayLongPress={350} accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Long press to add it to today's memory or delete it">
+        <PressableScale onPress={onPress ?? undefined} onLongPress={onLongPress ?? undefined} delayLongPress={350} accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Long press to react, add it to today's memory or delete it">
           {body}
         </PressableScale>
       ) : (

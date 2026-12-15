@@ -28,19 +28,15 @@ interface CassetteFace {
   handwriting: boolean;
   hub: string;
   hubEdge: string;
-  marks: readonly Mark[];
+  marks?: readonly Mark[];
   windowSplit?: boolean;
 }
 
 const faces: Record<CassetteStyleId, CassetteFace> = {
   clear: {
-    label: { x: 8, y: 6, width: 66, height: 14, radius: 0.8 },
-    window: { x: 8, y: 22, width: 84, height: 25, radius: 4 },
-    corner: 4.5, handwriting: true, hub: '#F4F1E7', hubEdge: '#A5A59B',
-    marks: [
-      { d: 'M8 21H92 M8 48H92 M12 25V45 M88 25V45', color: '#E9F2F0', stroke: 0.42, opacity: 0.36 },
-      { d: 'M77 9H90 M80 11H90 M85 13H90', color: '#EFF5F0', stroke: 0.5, opacity: 0.54 },
-    ],
+    label: { x: 8, y: 5.5, width: 84, height: 14.8, radius: 1 },
+    window: { x: 6.5, y: 21, width: 87, height: 27, radius: 6 },
+    corner: 4.5, handwriting: true, hub: '#F7EAD1', hubEdge: '#AE9884',
   },
   retro: {
     label: { x: 6.5, y: 5.5, width: 87, height: 43, radius: 2 },
@@ -51,17 +47,16 @@ const faces: Record<CassetteStyleId, CassetteFace> = {
       { d: 'M6.5 34H24L41 25H93.5V31H42L25 40H6.5Z', color: '#CE6934' },
       { d: 'M6.5 40H25L42 31H93.5V36.5H43L26 45.5H6.5Z', color: '#A64330' },
       { d: 'M27 48L44 38H93.5V41L81 48Z', color: '#71312D' },
+      { d: 'M9 47H88', color: '#7A4B26', opacity: 0.32, stroke: 0.28 },
+      { d: 'M8 24H22L40 15.5H56', color: '#B6753D', opacity: 0.36, stroke: 0.42 },
+      { d: 'M8 50H39 M61 50H92', color: '#E2B283', opacity: 0.33, stroke: 0.42 },
+      { d: 'M12 53V58 M14.5 53V58 M85.5 53V58 M88 53V58', color: '#1B1110', opacity: 0.59, stroke: 0.85 },
     ],
   },
   black: {
-    label: { x: 8, y: 7, width: 77, height: 14, radius: 1 },
-    window: { x: 15, y: 25, width: 70, height: 16, radius: 1.4 },
-    corner: 3.2, handwriting: false, hub: '#DDE1DC', hubEdge: '#858F8B',
-    marks: [
-      { d: 'M8 21H34', color: '#E45049', stroke: 1.5 },
-      { d: 'M8 45H92 M8 46.7H92 M8 48.4H92', color: '#090D10', stroke: 0.75, opacity: 0.75 },
-      { d: 'M88 11V18M90.5 11V16', color: '#85949D', stroke: 0.55, opacity: 0.64 },
-    ],
+    label: { x: 6.5, y: 5.5, width: 87, height: 41, radius: 2 },
+    window: { x: 17, y: 24, width: 66, height: 18, radius: 3.8 },
+    corner: 3.2, handwriting: false, hub: '#FFE1A0', hubEdge: '#996333',
   },
   ivory: {
     label: { x: 6.5, y: 5.5, width: 87, height: 42, radius: 3 },
@@ -71,29 +66,22 @@ const faces: Record<CassetteStyleId, CassetteFace> = {
       { d: 'M9 20.5H91 M10 45.5H90', color: '#834417', stroke: 0.65, opacity: 0.56 },
       { d: 'M72 6V20.5 M74 10H89 M74 15H89', color: '#7C421E', stroke: 0.45, opacity: 0.46 },
       { d: 'M9 22.6H13V43.5H9Z M87 22.6H91V43.5H87Z', color: '#A65626', opacity: 0.68 },
+      { d: 'M7.5 7H92.5V46.5H7.5Z', color: '#FAE0A2', opacity: 0.65, stroke: 0.38 },
+      { d: 'M11 15.7H69 M11 18.3H69 M76 8.2V18.5 M85 8.2V18.5', color: '#5F381D', opacity: 0.41, stroke: 0.35 },
+      { d: 'M7 49H36 M64 49H93', color: '#96764D', opacity: 0.61, stroke: 0.45 },
+      { d: 'M10 52H16V58H10Z M84 52H90V58H84Z', color: '#B39A73', opacity: 0.53, stroke: 0.45 },
     ],
   },
   blue: {
-    label: { x: 8, y: 6, width: 84, height: 14, radius: 0 },
-    window: { x: 8, y: 23, width: 84, height: 20, radius: 2.2 },
-    corner: 4.2, handwriting: false, hub: '#CDDBF8', hubEdge: '#6C78AA',
-    marks: [
-      { d: 'M4 20.5H96 M4 44.5H96', color: '#A8D8FF', stroke: 0.72, opacity: 0.68 },
-      { d: 'M10 45V51 M14 45V50 M18 45V49 M82 45V49 M86 45V50 M90 45V51', color: '#72B5F6', stroke: 0.75, opacity: 0.70 },
-      { d: 'M8 52L15 45 M85 45L92 52', color: '#B9DDF7', stroke: 0.4, opacity: 0.62 },
-      { d: 'M43 47H57 M43 47V49 M46.5 47V48 M50 47V49 M53.5 47V48 M57 47V49', color: '#D2E9FC', stroke: 0.44, opacity: 0.8 },
-    ],
+    label: { x: 6.5, y: 5.5, width: 87, height: 41, radius: 2.5 },
+    window: { x: 16, y: 25, width: 68, height: 16, radius: 8 },
+    corner: 4.2, handwriting: true, hub: '#EFFAFF', hubEdge: '#88A6CA',
   },
   metal: {
-    label: { x: 10, y: 6, width: 80, height: 15, radius: 1.4 },
-    window: { x: 17, y: 23.5, width: 66, height: 19, radius: 3.2 },
-    corner: 2.4, handwriting: false, hub: '#DAD9D2', hubEdge: '#777C80',
+    label: { x: 9, y: 6, width: 82, height: 14, radius: 1 },
+    window: { x: 19.5, y: 23.5, width: 61, height: 19, radius: 9.5 },
+    corner: 2.4, handwriting: false, hub: '#FAEBD3', hubEdge: '#867565',
     windowSplit: true,
-    marks: [
-      { d: 'M10 22H90 M10 45H90', color: '#23262B', stroke: 0.65, opacity: 0.62 },
-      { d: 'M7 9V17 M93 9V17 M7 40V49 M93 40V49', color: '#FFFFFF', stroke: 0.6, opacity: 0.62 },
-      { d: 'M44 45.5H56V47H44Z', color: '#B78A4C' },
-    ],
   },
 };
 
@@ -101,13 +89,19 @@ export function cassetteFace(id: CassetteStyleId): CassetteFace {
   return faces[id];
 }
 
+// Keep the original diary script on the two paper editions.
+export function cassetteBrand(id: CassetteStyleId) {
+  const handwriting = id === 'ivory' || id === 'retro';
+  return { handwriting, size: handwriting ? 10 : 8.8 };
+}
+
 export function cassetteWindowPanels(face: CassetteFace): Panel[] {
   const window = face.window;
   if (!face.windowSplit) return [window];
-  const width = (window.width - 8) / 2;
+  const width = window.height;
   return [
     { ...window, width },
-    { ...window, x: window.x + width + 8, width },
+    { ...window, x: window.x + window.width - width, width },
   ];
 }
 

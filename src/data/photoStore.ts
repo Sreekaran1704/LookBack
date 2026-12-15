@@ -62,6 +62,16 @@ export function resolvePhotoUri(relativePath: string): string {
   return new File(Paths.document, relativePath).uri;
 }
 
+/** Whether a stored photo's file is on the phone (a restore may still be bringing it, or it was lost). */
+export function photoExists(relativePath: string): boolean {
+  try {
+    const file = new File(Paths.document, relativePath);
+    return file.exists && (file.size ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
 export function deletePhoto(relativePath: string): void {
   try {
     const file = new File(Paths.document, relativePath);

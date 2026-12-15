@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { DiaryDock } from '../components/DiaryDock';
-import { PageFooter, PageHeader, usePageContentStyle } from '../components/Screen';
+import { PageHeader, usePageContentStyle } from '../components/Screen';
 import { PaperBackground } from '../components/scrapbook/PaperBackground';
 import { FutureLettersCard } from '../components/CapsuleLetters';
 import { useToday } from '../hooks/useData';
@@ -20,7 +20,6 @@ export default function Screen() {
       <Animated.ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={pageContent}>
         <PageHeader title="Future you" accent={palette.secondary} />
         <FutureLettersCard />
-        <PageFooter label="you · letters to future you" />
       </Animated.ScrollView>
       <DiaryDock actions={[{ key: 'back', label: 'Back', icon: 'chevron-back', onPress: () => router.back() }]} />
     </View>

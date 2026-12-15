@@ -1,20 +1,22 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useEntryDraft } from '../hooks/useEntryDraft';
+import { liveDraft } from '../lib/entryDraft';
 import { Image } from 'expo-image';
-import { useEffect, useRef, useState } from 'react';
-import { ConfirmSheet } from './ConfirmSheet';
-import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { entriesRepository, newEntryId, resolvePhotoUri, type Entry } from '../data';
+import { useEffect, useRef, useState, type ComponentRef, type Ref } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { resolvePhotoUri, type Entry } from '../data';
 import { formatDiaryDate, formatDisplayDate, resurfaceDate } from '../lib/dates';
 import { tapHaptic } from '../lib/haptics';
 import { formatVoiceMs } from '../lib/voice';
 import { useTheme, withAlpha } from '../theme';
 import { revealKeepsake } from './KeepsakeReveal';
 import { ReturnStamp } from './ReturnStamp';
-import { useReducedMotion } from 'react-native-reanimated';
-import { MentionSuggest } from './MentionSheet';
-import { usePeople } from '../hooks/useSharing';
-import { completeMention, finishedMentions, mentionLine, mentionSuggestions, toggleMention, typingMention, type Mention } from '../lib/mentions';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { EASE_IN, EASE_OUT } from './transitions';
 import Svg, { Path } from 'react-native-svg';
+import { TapePouch } from './scrapbook/TapePouch';
+import { CASSETTE_HEIGHT, CASSETTE_WIDTH } from '../theme/cassetteFaces';
 import { Cassette } from './scrapbook/Cassette';
 import { Raster } from './scrapbook/Raster';
 import { Texture } from './scrapbook/Texture';
@@ -29,22 +31,32 @@ interface Props {
   onOpen: () => void;
   /** The full writing page, for adding a photo or a voice note. */
   onWrite: (mode: 'photo' | 'voice') => void;
-  /** Called as writing starts, so the page can scroll the spread above the keyboard. */
-  onWritingChange?: (writing: boolean) => void;
+  /** Tapping the right page: Home lifts it off into the writing sheet (`TodayWriter`). */
+  onStartWriting: () => void;
+  /** True while the page is off the diary being written on: the right page lies blank under it. */
+  writing: boolean;
+  /** The right page, so the writing sheet can lift off it and settle back onto it. */
+  pageRef: Ref<ComponentRef<typeof View>>;
+  /** Changes when a page has just been kept: the return stamp lands (and the charm shows on the day's first page). */
+  kept: { at: number; first: boolean } | null;
 }
 
 /** The open book: its height for its width, the cover showing around the pages, and the page stack under them. */
-const SPREAD_RATIO = 0.74;
+export const SPREAD_RATIO = 0.74;
 const COVER = 7;
 const STACK = 4;
-const LINE_GAP = 22;
+export const LINE_GAP = 22;
+/** The stamp's own place under the diary while it rests there (it used to land on the words). */
+const STAMP_SLOT = 78;
+/** How long the stamp rests before its place closes: time to enjoy the page just written. */
+const STAMP_REST_MS = 2600;
 /** The polaroid on the left page and the tape pouch. */
 const POLAROID_RATIO = 0.8;
 const POUCH_RATIO = 0.84;
-const POUCH_LEATHER = '#6B4A2E';
-const POUCH_STITCH = 'rgba(233, 205, 150, 0.7)';
 const TAPE_STRIP = 'rgba(245, 238, 220, 0.75)';
 const POLAROID = '#FBFAF6';
+/** The right page curving down into the gutter: a shade along its bound edge, light across its middle. */
+export const RIGHT_PAGE_SHADE = 'linear-gradient(90deg, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.05) 18%, rgba(255,255,255,0.25) 55%, rgba(0,0,0,0.03) 100%)';
 
 /**
  * "Today" on Home: the diary lying open at today's page, and you write on it right here. The right page starts "Dear me,"
@@ -52,39 +64,46 @@ const POLAROID = '#FBFAF6';
  * holds a photo as a taped polaroid or a voice note as a cassette in its pouch, or the date with "+ a photo" and
  * "+ your voice", which open the full writing page for those.
  */
-export function TodaySpread({ entry, today, width, onOpen, onWrite, onWritingChange }: Props) {
+export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriting, writing, pageRef, kept }: Props) {
   const theme = useTheme();
   const { colors, typography, spacing } = theme;
   const reduced = useReducedMotion();
-  const pending = useRef(false);
-  const [stamped, setStamped] = useState(false);
+  // A page just kept: a place opens under the diary and the return stamp presses into it, rests there while you look at
+  // your page, then the place closes (`stampedAt`). Only then may the month's charm have its moment (on a day that
+  // completes a form; `revealKeepsake`).
+  const [stampedAt, setStampedAt] = useState<number | null>(null);
+  const stamped = kept != null && kept.at !== stampedAt;
+  const slot = useSharedValue(0);
+  const slotStyle = useAnimatedStyle(() => ({ height: slot.get() }));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  const [writing, setWriting] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [retry, setRetry] = useState<'photo' | 'page' | null>(null);
-  const [saving, setSaving] = useState(false);
-  // Friends tagged with "@" while writing here, as on the writing page; kept with the page.
-  const [mentions, setMentions] = useState<Mention[]>([]);
-  const friends = usePeople().filter((p) => p.friends);
-  const typing = writing ? typingMention(draft) : null;
-  const suggestions = typing && friends.length ? mentionSuggestions(friends, typing.query, mentions) : [];
-  const addMentions = (people: readonly Mention[]) =>
-    setMentions((list) => people.reduce((acc, p) => (acc.some((m) => m.id === p.id) ? acc : toggleMention(acc, p)), list));
-  const onWords = (next: string) => {
-    const { text: words, found } = friends.length ? finishedMentions(next, friends) : { text: next, found: [] };
-    if (found.length) addMentions(found.map((p) => ({ id: p.id, name: p.name })));
-    setDraft(words);
-  };
+  useEffect(() => {
+    if (!kept) return;
+    if (timer.current) clearTimeout(timer.current);
+    const done = () => {
+      setStampedAt(kept.at);
+      if (kept.first) revealKeepsake(today);
+    };
+    slot.set(withTiming(STAMP_SLOT, { duration: reduced ? 0 : 240, easing: EASE_OUT }));
+    timer.current = setTimeout(() => {
+      slot.set(withTiming(0, { duration: reduced ? 0 : 260, easing: EASE_IN }, (finished) => { if (finished) scheduleOnRN(done); }));
+    }, reduced ? 1200 : STAMP_REST_MS);
+  }, [kept]); // eslint-disable-line react-hooks/exhaustive-deps
   const h = width * SPREAD_RATIO;
   const pageW = (width - COVER * 2) / 2;
   const pageH = h - COVER * 2 - STACK;
-  const uri = entry?.photoPath ? resolvePhotoUri(entry.photoPath) : null;
-  const words = entry?.text.trim() ?? '';
-  const hasVoice = entry?.voicePath != null;
+  // What the page holds now: the saved page with today's unsaved draft over it (the same draft both editors write), so
+  // words typed on the writing page, a photo picked or a voice recorded show here at once.
+  const draft = liveDraft(useEntryDraft(today), entry);
+  const savedUri = entry?.photoPath ? resolvePhotoUri(entry.photoPath) : null;
+  const uri = draft?.photo.kind === 'set' ? draft.photo.sourceUri : draft?.photo.kind === 'remove' ? null : savedUri;
+  const words = (draft ? draft.text : entry?.text ?? '').trim();
+  const hasVoice = draft?.voice.kind === 'set' ? true : draft?.voice.kind === 'remove' ? false : entry?.voicePath != null;
 
   const page = (side: 'left' | 'right', children: React.ReactNode) => (
     <View
+      ref={side === 'right' ? pageRef : undefined}
+      collapsable={false}
       style={{
         width: pageW,
         height: pageH,
@@ -98,7 +117,7 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onWritingCha
         backgroundImage:
           side === 'left'
             ? 'linear-gradient(90deg, rgba(0,0,0,0.03) 0%, rgba(255,255,255,0.25) 45%, rgba(0,0,0,0.05) 82%, rgba(0,0,0,0.22) 100%)'
-            : 'linear-gradient(90deg, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.05) 18%, rgba(255,255,255,0.25) 55%, rgba(0,0,0,0.03) 100%)',
+            : RIGHT_PAGE_SHADE,
         padding: spacing.md,
       }}
     >
@@ -125,30 +144,9 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onWritingCha
   const pouchW = pageW * POUCH_RATIO;
   const pouch = hasVoice ? (
     <View style={{ alignItems: 'center', marginTop: spacing.sm }}>
-      <View style={{ width: pouchW, height: pouchW * 0.56 }}>
-        {/* The cassette standing in the pouch, the top of it showing. */}
-        <View style={{ position: 'absolute', left: pouchW * 0.06, top: 0 }}>
-          <Cassette width={pouchW * 0.88} title={entry?.voiceTitle || formatDisplayDate(today)} detail={formatVoiceMs(entry?.voiceMs)} />
-        </View>
-        {/* The leather pouch, stitched, with a flap of shadow at its mouth. */}
-        <View
-          style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: pouchW * 0.3,
-            borderRadius: 6,
-            borderTopLeftRadius: 3,
-            borderTopRightRadius: 3,
-            backgroundColor: POUCH_LEATHER,
-            backgroundImage: 'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 30%, rgba(255,255,255,0.08) 70%, rgba(0,0,0,0.2) 100%)',
-            boxShadow: '0px 3px 6px rgba(0,0,0,0.35)',
-          }}
-        >
-          <View style={{ position: 'absolute', left: 4, right: 4, top: 4, bottom: 4, borderRadius: 4, borderWidth: 1, borderStyle: 'dashed', borderColor: POUCH_STITCH }} />
-        </View>
-      </View>
+      <TapePouch width={pouchW} cassetteHeight={pouchW * 0.88 * CASSETTE_HEIGHT / CASSETTE_WIDTH}>
+        <Cassette width={pouchW * 0.88} title={entry?.voiceTitle || formatDisplayDate(today)} detail={formatVoiceMs(draft?.voice.kind === 'set' ? draft.voice.ms : entry?.voiceMs)} />
+      </TapePouch>
     </View>
   ) : null;
 
@@ -160,48 +158,16 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onWritingCha
     </View>
   );
 
-  // Writing on the page itself: the words become a text box in the same hand, and are kept when you're done.
+  const maxLines = uri && hasVoice ? 2 : 6;
+  const handStyle = [typography.hand, { color: colors.inkBlue, fontSize: 19, lineHeight: LINE_GAP, marginTop: spacing.xs }];
+  const [overflows, setOverflows] = useState(false);
+
   const startWriting = () => {
-    if (pending.current) return;
+    if (kept) setStampedAt(kept.at);
     if (timer.current) clearTimeout(timer.current);
-    setStamped(false);
+    slot.set(withTiming(0, { duration: 200, easing: EASE_IN }));
     tapHaptic();
-    setDraft(entry?.text ?? '');
-    setMentions(entry?.mentions ?? []);
-    setWriting(true);
-    onWritingChange?.(true);
-  };
-  const keep = async (addPhoto = false) => {
-    if (!writing || pending.current) return;
-    const text = draft;
-    const before = entry?.mentions ?? [];
-    const changed = text.trim() !== (entry?.text.trim() ?? '') || mentions.length !== before.length || mentions.some((m) => !before.some((b) => b.id === m.id));
-    const empty = text.trim().length === 0 && !uri && !hasVoice;
-    if (!changed || empty) {
-      setWriting(false);
-      onWritingChange?.(false);
-      if (addPhoto) onWrite('photo');
-      return;
-    }
-    pending.current = true;
-    setSaving(true);
-    try {
-      await entriesRepository.saveForDate({ id: entry?.id ?? newEntryId(), localDate: today, text, photo: { kind: 'keep' }, mentions });
-      Keyboard.dismiss();
-      setWriting(false);
-      onWritingChange?.(false);
-      if (addPhoto) { onWrite('photo'); return; }
-      setStamped(true);
-      timer.current = setTimeout(() => {
-        setStamped(false);
-        if (!entry) revealKeepsake(today);
-      }, reduced ? 650 : 1050);
-    } catch {
-      setRetry(addPhoto ? 'photo' : 'page');
-    } finally {
-      pending.current = false;
-      setSaving(false);
-    }
+    onStartWriting();
   };
 
   const link = (label: string, onPress: () => void, a11y: string) => (
@@ -217,45 +183,23 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onWritingCha
         {formatDiaryDate(today)}
       </Text>
       {writing ? (
-        <>
-          <TextInput
-            value={draft}
-            onChangeText={onWords}
-            // Not while a friend is being picked: tapping their name must not keep the page half-written.
-            onBlur={() => {
-              if (!suggestions.length && !retry) void keep();
-            }}
-            editable={!saving}
-            autoFocus
-            multiline
-            placeholder="What's weighing on you today?"
-            placeholderTextColor={colors.inkFaint}
-            textAlignVertical="top"
-            cursorColor={colors.inkBlue}
-            selectionColor={withAlpha(colors.inkBlue, 0.3)}
-            selectionHandleColor={colors.inkBlue}
-            accessibilityLabel="Today's page"
-            style={[typography.hand, { flex: 1, color: colors.inkBlue, fontSize: 19, lineHeight: LINE_GAP, marginTop: spacing.xs, padding: 0, paddingRight: 0 }]}
-          />
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.xs }}>
-            <Pressable disabled={saving} accessibilityRole="button" accessibilityLabel="Add a photo or a voice note" hitSlop={6} onPress={() => void keep(true)}>
-              <Text style={[typography.label, { color: colors.sepia, fontSize: 15 }]}>+ photo</Text>
-            </Pressable>
-            <Pressable disabled={saving} accessibilityRole="button" accessibilityLabel="Keep today's page" hitSlop={6} onPress={() => void keep()}>
-              <Text style={[typography.label, { color: colors.sepia, fontSize: 15 }]}>{saving ? 'Saving…' : 'Keep ✓'}</Text>
-            </Pressable>
-          </View>
-        </>
+        // Lifted off into the writing sheet: the page lies blank until it settles back.
+        <View style={{ flex: 1 }} />
       ) : (
-        <Pressable onPress={startWriting} accessibilityRole="button" accessibilityLabel={words ? "Write on today's page" : "Write today's page"} style={{ flex: 1 }}>
+        <Pressable onPress={startWriting} accessibilityRole="button" accessibilityLabel={words ? "Add more to today's page" : "Write today's page"} style={{ flex: 1 }}>
           {words ? (
-            <Text numberOfLines={uri && hasVoice ? 2 : 6} style={[typography.hand, { color: colors.inkBlue, fontSize: 19, lineHeight: LINE_GAP, marginTop: spacing.xs }]}>
-              {words}
-            </Text>
+            <View>
+              <Text numberOfLines={maxLines} style={[handStyle]}>{words}</Text>
+              {/* The same words unclipped and unseen, to tell whether they run past the page. */}
+              <Text style={[handStyle, { position: 'absolute', left: 0, right: 0, opacity: 0 }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+                onTextLayout={(e) => { const more = e.nativeEvent.lines.length > maxLines; if (more !== overflows) setOverflows(more); }}>
+                {words}
+              </Text>
+            </View>
           ) : (
             <>
               <Text style={[typography.hand, { color: colors.inkBlue, fontSize: 21, lineHeight: LINE_GAP, marginTop: spacing.xs }]}>Dear me, </Text>
-              <Text style={[typography.hand, { color: withAlpha(colors.ink, 0.64), fontSize: 18, lineHeight: LINE_GAP }]}>today I want to remember… </Text>
+              <Text style={[typography.hand, { color: withAlpha(colors.ink, 0.8), fontSize: 19, lineHeight: LINE_GAP }]}>today I want to remember… </Text>
             </>
           )}
           {uri ? pouch : null}
@@ -268,7 +212,14 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onWritingCha
             </View>
           )}
           {words ? (
-            <View style={{ alignSelf: 'flex-end', marginTop: spacing.xs }}>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', marginTop: spacing.xs }}>
+            {/* More words than the page shows: they carry on over the leaf (tap to read and add). */}
+            <View style={{ flex: 1 }}>
+              {overflows ? (
+                <Text style={[typography.printItalic, { fontSize: 15, lineHeight: 20, color: colors.sepia, paddingRight: 0 }]}>{'continues ↷ '}</Text>
+              ) : null}
+            </View>
+            <View>
               <View style={{ width: 78, height: 32, transform: [{ rotate: '-3deg' }] }}>
                 {/* A scrap held to the page with the same translucent tape as the photo. */}
                 <Svg pointerEvents="none" width={78} height={34} style={StyleSheet.absoluteFill}>
@@ -277,9 +228,11 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onWritingCha
                 </Svg>
                 <View pointerEvents="none" style={{ position: 'absolute', left: 2, right: 2, top: 1, height: 26 }}><Texture kind="paper" opacity={0.4} /></View>
                 <View pointerEvents="none" style={{ position: 'absolute', left: 5, top: -3, width: 24, height: 8, backgroundColor: TAPE_STRIP, transform: [{ rotate: '-7deg' }], borderLeftWidth: 0.5, borderRightWidth: 0.5, borderColor: 'rgba(92,72,40,0.08)' }} />
-                <Text style={[typography.printItalic, { fontSize: 18, lineHeight: 28, color: colors.sepia, textAlign: 'center', paddingRight: 0 }]}>edit </Text>
+                {/* Quick: adds to the page right here. The bar's Edit opens the full writing page. */}
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[typography.printItalic, { fontSize: 17, lineHeight: 28, color: colors.sepia, textAlign: 'center', paddingRight: 0 }]}>add more </Text>
                 <Svg pointerEvents="none" width={78} height={32} style={StyleSheet.absoluteFill}><Path d="M25 25 Q39 23.5 54 25" stroke={colors.sepia} strokeWidth={0.7} opacity={0.6} fill="none" strokeLinecap="round" /></Svg>
               </View>
+            </View>
             </View>
           ) : null}
         </Pressable>
@@ -290,7 +243,7 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onWritingCha
   // The left page: the photo or the tape, or the date with a way to add them.
   const leftPage =
     uri || hasVoice ? (
-      <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel="Open today's page" style={{ flex: 1 }}>
+      <Pressable onPress={onOpen} disabled={writing} accessibilityRole="button" accessibilityLabel="Open today's page" style={{ flex: 1 }}>
         {polaroid}
         {uri ? null : pouch}
       </Pressable>
@@ -319,34 +272,14 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onWritingCha
     </View>
   );
 
-  // Kept as a texture while it sits still; live while you write on it.
+  // Kept as a texture: the writing happens on the sheet above it.
   return (
     <View>
-      <Raster enabled={!writing}>{spread}</Raster>
-      {retry ? (
-        <ConfirmSheet visible title="Couldn’t save this page" message="Your words are still here. Try saving again before you leave."
-          cancelLabel="Edit" confirmLabel="Try again" confirmIcon="refresh"
-          onCancel={() => setRetry(null)} onConfirm={() => { setRetry(null); void keep(retry === 'photo'); }} />
-      ) : null}
-      {stamped ? (
-        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 10 }}>
-          <ReturnStamp until={formatDisplayDate(resurfaceDate(today))} />
-        </View>
-      ) : null}
-      {writing && mentions.length ? (
-        <Text style={[typography.print, { color: colors.giltBright, textAlign: 'center', alignSelf: 'stretch', marginTop: spacing.sm }]}>{`${mentionLine(mentions)} `}</Text>
-      ) : null}
-      {suggestions.length && typing ? (
-        <View style={{ marginTop: spacing.sm, marginHorizontal: -spacing.gutter }}>
-          <MentionSuggest
-            people={suggestions}
-            onPick={(p) => {
-              setDraft(completeMention(draft, typing.start, p.name));
-              addMentions([{ id: p.id, name: p.name }]);
-            }}
-          />
-        </View>
-      ) : null}
+      <Raster>{spread}</Raster>
+      {/* The stamp's own place, under the book: it never covers the page just written. */}
+      <Animated.View pointerEvents="none" style={[{ overflow: 'hidden', justifyContent: 'center' }, slotStyle]}>
+        {stamped ? <ReturnStamp until={formatDisplayDate(resurfaceDate(today))} /> : null}
+      </Animated.View>
     </View>
   );
 }

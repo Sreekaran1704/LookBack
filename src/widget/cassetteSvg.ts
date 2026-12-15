@@ -113,9 +113,9 @@ export function cassetteSvg(o: CassetteSvgOptions): string {
   const { label, handwriting } = cassetteFace(style.id);
   const x = label.x + 3;
   const labelWidth = style.id === 'ivory' ? 60 : label.width - 6;
-  const metadataInk = style.id === 'ivory' ? '#513524' : '#F9F0DD';
+  const metadataInk = style.id === 'ivory' ? '#513524' : style.id === 'metal' ? '#272420' : '#F9F0DD';
   const art = cassetteArtwork(style, o.played);
-  const light = isLight(style.id === 'blue' ? style.shell[1] : style.label);
+  const light = isLight(style.label);
 
   return cassetteSvgDocument(`${art}
     <defs><clipPath id="writing"><rect x="${x}" y="${label.y}" width="${labelWidth}" height="14"/></clipPath></defs>

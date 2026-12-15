@@ -2,6 +2,7 @@ import { useState, type ComponentRef, type ReactNode } from 'react';
 import { Dimensions, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming, type SharedValue } from 'react-native-reanimated';
 import { EASE_IN, EASE_OUT } from './transitions';
+import { cardsLandHaptic, liftHaptic } from '../lib/haptics';
 
 /**
  * Moving things from one layout to another, like Tidy up ↔ Scatter. Two lists that both stay built (the chat and its
@@ -145,6 +146,8 @@ export function dropIn(flip: Flip, reduced: boolean, delayMs = 0) {
     });
     [...flip.items.keys()].filter((k) => !now.has(k)).forEach((k) => flip.items.get(k)?.p.set(1));
     flip.shown.set(withTiming(1, { duration: reduced ? 0 : DROP_FADE_MS, easing: EASE_OUT }));
+    // Each card's knock as it lands (its ease reaches the page ~78% through), one exact pattern in step with them.
+    if (n > 0) setTimeout(() => cardsLandHaptic(Math.min(n, STAGGER_MAX + 1), DROP_STAGGER_MS), delayMs + DROP_MS * 0.78);
   });
 }
 
@@ -161,6 +164,8 @@ export function liftOut(flip: Flip, reduced: boolean, done: () => void) {
       item.p.set(withDelay(Math.min(n, STAGGER_MAX) * LIFT_STAGGER_MS, withTiming(0, { duration: LIFT_MS, easing: EASE_IN })));
     });
     const total = reduced ? 0 : LIFT_MS + Math.min(order.length, STAGGER_MAX) * LIFT_STAGGER_MS;
+    // Felt as the cards are seen rising, not on the tap that started it (the button's own tap is felt then).
+    if (!reduced && order.length > 0) setTimeout(liftHaptic, 90);
     flip.shown.set(withDelay(Math.max(0, total - 120), withTiming(0, { duration: reduced ? 0 : 120 })));
     setTimeout(() => {
       // Back in place (hidden), ready for next time.

@@ -72,3 +72,59 @@ export function planPolaroidWords(text: string, perLine = POLAROID_CHARS_PER_LIN
   const room = perLine * frontLines - (PTO.length + 4) - 4;
   return { front: null, back: words, teaser: teaserOf(words, room) };
 }
+
+/**
+ * The memory page's card (`MemoryCard`): its words are handwriting this size on this line, inside this padding. The
+ * hand's average letter is about this share of its size (Caveat, measured on the phone: "Today, building the" took
+ * 0.33 em a letter; a little more here, so a line never runs out of room).
+ */
+export const CARD_HAND_SIZE = 24;
+export const CARD_HAND_LINE = 28;
+export const CARD_PAD = 14;
+const CARD_HAND_EM = 0.37;
+/** Above a photo's words; under a note's date heading (its 16 margin and caption line). */
+export const CARD_WORDS_GAP = 10;
+const NOTE_HEAD = 38;
+/** The foot of the card: "P.T.O. ↪" (a 44 dp touch) or just the date. */
+export const CARD_TURN_ROW = 44;
+const CARD_DATE_ROW = 20;
+/** A note (or voice-only) card is this much taller than wide. */
+const NOTE_RATIO = 1.2;
+
+export interface MemoryCardSides {
+  /** A page that is only a voice: what was said is its words, on the front. */
+  spokenOnly: boolean;
+  words: PolaroidWords;
+  /** Lines the front has room for. */
+  frontLines: number;
+  /** What was said is written on the back, under the page's words. */
+  saidOnBack: boolean;
+  /** The back shows something the front doesn't (the rest of the words, or what was said): worth turning over. */
+  hasBack: boolean;
+  /** The card's height for this width. */
+  height: number;
+}
+
+/**
+ * What a memory page's card shows on each side, for a card this wide (the memory page and its card both use this, so
+ * the page only offers Turn when the back has something new, and words that don't fit the front always get a P.T.O.).
+ * A photo's words get two lines under it (the card is made tall enough for them); a note gets as many as its page holds.
+ */
+export function memoryCardSides(text: string, voiceText: string | null | undefined, picture: boolean, width: number): MemoryCardSides {
+  const said = voiceText?.trim() ?? '';
+  const spokenOnly = !picture && !text.trim() && !!said;
+  const inner = width - CARD_PAD * 2;
+  const perLine = Math.max(8, Math.floor(inner / (CARD_HAND_SIZE * CARD_HAND_EM)));
+  const frontLines = picture
+    ? 2
+    : Math.max(2, Math.floor((width * NOTE_RATIO - CARD_PAD * 2 - NOTE_HEAD - CARD_TURN_ROW) / CARD_HAND_LINE));
+  const words = planPolaroidWords(spokenOnly ? said : text, perLine, frontLines);
+  const saidOnBack = !!said && !spokenOnly;
+  const hasBack = !!words.back || saidOnBack;
+  const height = !picture
+    ? width * NOTE_RATIO
+    : text.trim()
+      ? CARD_PAD * 2 + inner + CARD_WORDS_GAP + CARD_HAND_LINE * 2 + (hasBack ? CARD_TURN_ROW : CARD_DATE_ROW)
+      : width * 1.18;
+  return { spokenOnly, words, frontLines, saidOnBack, hasBack, height };
+}

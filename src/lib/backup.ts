@@ -1,3 +1,4 @@
+import {loadCollection,type Collection} from './charmCollection';
 /**
  * Backup format and merge rules. Pure module (no React Native imports), so it can be tested and
  * reused by any storage provider (Google Drive first).
@@ -39,6 +40,8 @@ export interface BackupEntry {
   reply: string | null;
   repliedAt: string | null;
   voiceTitle?: string | null;
+  /** A voice memory in words (added in 2.0.0; older backups lack it). */
+  voiceText?: string | null;
   mentions?: Mention[];
 }
 
@@ -60,6 +63,7 @@ export interface BackupManifest {
   deletedCapsules?: Tombstone[];
   /** Your name and portrait, so a reinstall gets them back (added later; older backups lack it). */
   profile?: BackupProfile;
+  charms?: Collection;
 }
 
 /** Who the diary belongs to: the name on the cover and the portrait code (`lib/portrait.ts`). */
@@ -75,7 +79,7 @@ export function buildManifest(
   entries: readonly BackupEntry[],
   exportedAt: string,
   deleted: readonly Tombstone[] = [],
-  extras: { capsules: readonly BackupCapsule[]; deleted: readonly Tombstone[]; profile?: BackupProfile | null } = { capsules: [], deleted: [] },
+  extras: { capsules: readonly BackupCapsule[]; deleted: readonly Tombstone[]; profile?: BackupProfile | null; charms?: Collection } = { capsules: [], deleted: [] },
 ): BackupManifest {
   return {
     version: BACKUP_VERSION,
@@ -84,6 +88,7 @@ export function buildManifest(
     deleted: [...deleted].sort((a, b) => a.id.localeCompare(b.id)),
     ...(extras.capsules.length ? { capsules: [...extras.capsules].sort((a, b) => a.id.localeCompare(b.id)) } : {}),
     ...(extras.deleted.length ? { deletedCapsules: [...extras.deleted].sort((a, b) => a.id.localeCompare(b.id)) } : {}),
+    ...(extras.charms?.awards.length ? { charms: extras.charms } : {}),
     ...(extras.profile ? { profile: extras.profile } : {}),
   };
 }
@@ -125,6 +130,8 @@ export function parseManifest(json: string): BackupManifest {
       reply: strOrNull(e.reply),
       repliedAt: strOrNull(e.repliedAt),
       voiceTitle: strOrNull(e.voiceTitle),
+      // Only pages that have words for their voice carry the field.
+      ...(strOrNull(e.voiceText) ? { voiceText: strOrNull(e.voiceText) } : {}),
       // Only pages that mention someone carry the field (older backups never had it).
       ...(parseMentions(e.mentions).length ? { mentions: parseMentions(e.mentions) } : {}),
     });
@@ -147,8 +154,19 @@ export function parseManifest(json: string): BackupManifest {
   return {
     version: data.version, exportedAt: str(data.exportedAt) ? data.exportedAt : '', entries,
     deleted: readTombstones(data.deleted), capsules, deletedCapsules: readTombstones(data.deletedCapsules),
+    ...readCharms(data.charms),
     ...(readProfile(data.profile) ? { profile: readProfile(data.profile) as BackupProfile } : {}),
   };
+}
+
+function readCharms(raw: unknown): { charms?: Collection } {
+  if (!raw) return {};
+  try {
+    return { charms: loadCollection(JSON.stringify(raw)) };
+  } catch {
+    // A damaged optional accessory record must never block a diary restore.
+    return {};
+  }
 }
 
 function readProfile(value: unknown): BackupProfile | null {

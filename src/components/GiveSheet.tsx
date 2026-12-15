@@ -17,6 +17,7 @@ import { PressableScale } from './PressableScale';
 import { Texture } from './scrapbook/Texture';
 import { useInkCard } from './Screen';
 import { EASE_IN, EASE_OUT, sheetIn, sheetOut } from './transitions';
+import { sendHaptic, toggleHaptic } from '../lib/haptics';
 
 /** How far the sheet must be pulled (or how fast flicked) to put it away, and where it slides to. */
 const DISMISS_PX = 120;
@@ -64,11 +65,13 @@ export function GiveSheet({ visible, entryId, onClose }: { visible: boolean; ent
       remindToAddBack(person.id).then(() => setNote(`Reminded ${person.name}.`), (e: unknown) => setNote(e instanceof Error ? e.message : String(e)));
       return;
     }
+    toggleHaptic(!picked.includes(id));
     setPicked((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
   };
   /** Like forwarding a photo in a messaging app: sending carries on in the background. */
   const send = () => {
     if (picked.length === 0) return;
+    sendHaptic();
     for (const id of picked) giveMemory(entryId, id).catch(() => undefined);
     const to = picked;
     close();
@@ -178,7 +181,7 @@ export function GiveSheet({ visible, entryId, onClose }: { visible: boolean; ent
                         <Ionicons name="search" size={sizes.icon - 4} color={card.muted} />
                         <TextInput value={term} onChangeText={setTerm} placeholder="Search" placeholderTextColor={card.muted}
                           autoCorrect={false} returnKeyType="search" accessibilityLabel="Search friends"
-                          style={[typography.hand, { flex: 1, color: card.ink, fontSize: 21, paddingVertical: 0 }]} />
+                          style={[typography.print, { flex: 1, color: card.ink, paddingVertical: 0 }]} />
                         {term ? (
                           <Pressable onPress={() => setTerm('')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear the search">
                             <Ionicons name="close-circle" size={sizes.icon - 4} color={card.muted} />

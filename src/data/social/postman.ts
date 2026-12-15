@@ -9,11 +9,13 @@ import { formatDisplayDate } from '../../lib/dates';
 import { historySince, packGot } from '../../lib/friendship';
 import { CHAT_BOX_MAX, GIFT_CHUNK, GiftAssembler, hasCandidate, helloBack, offerAddBack, sealAfterMs, trustKnock, withCandidates, parseHeader, parseSignal, type GiftHeader, type Hello, type Knock, type SdpNote, type Signal } from '../../lib/giftProtocol';
 import { fromBase64Url, toBase64Url, verifyHandshake } from '../../lib/identity';
-import { isChat, packChat, unpackChat, type ChatMessage } from '../../lib/chat';
+import { LATER_MIN_MS, isChat, packChat, unpackChat, type ChatMessage } from '../../lib/chat';
 import { shownPortraitCode } from '../../lib/portrait';
 import { parseSong, type Song } from '../../lib/song';
 import { mailExpired, mailPath, packPage, parseMailPath, readEnvelope, unpackPage } from '../../lib/mailbox';
-import { PAGES_CHANNEL_ID } from '../../notifications/scheduler';
+import { memoryPreview, messagePreview } from '../../lib/notices';
+import { notifyMemory, notifyMessage } from '../../notifications/live';
+import { MESSAGES_CHANNEL_ID } from '../../notifications/scheduler';
 import { entriesRepository } from '../entriesRepository';
 import { settingsRepository } from '../settingsRepository';
 import { sharingRepository, type ChatRow, type OutboxItem } from '../sharingRepository';
@@ -254,6 +256,8 @@ async function openInbox(): Promise<void> {
       if (status !== 'SUBSCRIBED') return;
       // Pick up anything sealed for you first, then say hello (so your people hear "had" for what you just kept).
       void collectMail().finally(() => void sayHello());
+      // Messages you scheduled while LookBack was closed go now.
+      void armChatClock();
       // Pages of yours that have waited sealed for a week come off the server.
       void takeBackOldMail();
       // Where alerts can reach this phone while LookBack is closed.
@@ -928,7 +932,7 @@ class Session {
       this.channel?.send('{"t":"kept"}');
       this.finish();
       setIncoming(this.gift, { state: 'kept', progress: 1 });
-      void tellKept(this.gift, senderName, h.date);
+      void tellKept(this.gift, this.peer, senderName, h.date);
       // Let "kept" leave before the connection closes.
       setTimeout(() => this.close(), 1500);
     } catch {
@@ -1184,7 +1188,7 @@ async function keepFromMail(gift: string, mail: MailPage) {
     setIncoming(gift, { state: 'kept', progress: 1 });
     await removeEnvelope(mail.path).catch(() => undefined);
     void post(mail.from, { t: 'had', gift }).catch(() => undefined);
-    void tellKept(gift, senderName, mail.header.date);
+    void tellKept(gift, mail.from, senderName, mail.header.date);
   } catch {
     sharingRepository.discardPartial(gift);
     setIncoming(gift, { state: 'failed', problem: null });
@@ -1192,12 +1196,10 @@ async function keepFromMail(gift: string, mail: MailPage) {
 }
 
 /** A page came in while you were elsewhere: say so (in the app, the flight already shows it). */
-async function tellKept(gift: string, name: string, date: string) {
+async function tellKept(gift: string, from: string, name: string, date: string) {
   if (AppState.currentState === 'active') return;
-  await Notifications.scheduleNotificationAsync({
-    content: { title: `💌 ${name} gave you a page`, body: `A page from ${formatDisplayDate(date)}, kept on this phone.`, data: { kind: 'page-kept', gift } },
-    trigger: { channelId: PAGES_CHANNEL_ID },
-  }).catch(() => undefined);
+  const portrait = (await sharingRepository.person(from))?.portrait ?? null;
+  await notifyMemory({ gift, personId: from, name, portrait, text: memoryPreview(formatDisplayDate(date)) }).catch(() => undefined);
 }
 
 /** Starts over with a gift that's stuck, from now (attempts reset). */
@@ -1208,6 +1210,7 @@ function retryAll() {
 
 // Back in front: reopen the inbox (the socket may have dropped) and offer what's waiting.
 AppState.addEventListener('change', (state) => {
+  if (state === 'active') void armChatClock();
   if (state === 'active')
     void startPostman()
       .then(() => collectMail())
@@ -1225,7 +1228,8 @@ Network.addNetworkStateListener(({ isConnected }) => {
 const CHAT_GOT_WAIT_MS = 5000;
 
 export type ChatInput =
-  | { kind: 'text'; text: string }
+  /** `sendAt`: sent later (it waits on this phone till then); `opensAt`: a time bomb, sent now, wrapped till then. */
+  | { kind: 'text'; text: string; sendAt?: string | null; opensAt?: string | null }
   | { kind: 'voice'; uri: string; ms: number; wave: number[] }
   | { kind: 'song'; song: Song }
   | { kind: 'react'; target: string; emoji: string }
@@ -1243,7 +1247,9 @@ export async function sendChat(personId: string, input: ChatInput): Promise<void
   if (input.kind === 'text') {
     const text = input.text.trim();
     if (!text) return;
-    row = { ...base, kind: 'text', body: text.slice(0, 2000) };
+    const later = input.sendAt && new Date(input.sendAt).getTime() - Date.now() >= LATER_MIN_MS ? input.sendAt : null;
+    const opens = !later && input.opensAt && new Date(input.opensAt).getTime() - Date.now() >= LATER_MIN_MS ? input.opensAt : null;
+    row = { ...base, kind: 'text', body: text.slice(0, 2000), opensAt: opens, ...(later ? { state: 'scheduled' as const, sendAt: later, at: later } : {}) };
   } else if (input.kind === 'voice') {
     // The recording moves into chat/ so it stays with the message.
     const ext = input.uri.split('.').pop()?.toLowerCase() || 'm4a';
@@ -1265,7 +1271,41 @@ export async function sendChat(personId: string, input: ChatInput): Promise<void
     row = { ...base, kind: 'unsend', body: input.target };
   }
   await sharingRepository.addMessage(row);
-  void deliverChat(row).catch(() => undefined);
+  if (row.state === 'scheduled') void armChatClock();
+  else void deliverChat(row).catch(() => undefined);
+}
+
+let chatClock: ReturnType<typeof setTimeout> | null = null;
+/**
+ * Sends the messages whose time has come, then waits for the next. Runs on start, back in front, and whenever a
+ * message is scheduled. A message scheduled for while LookBack is closed goes the next time it's opened.
+ */
+export async function armChatClock(): Promise<void> {
+  if (chatClock) clearTimeout(chatClock);
+  chatClock = null;
+  const now = new Date().toISOString();
+  if (me) {
+    for (const row of await sharingRepository.dueScheduled(now).catch(() => [] as ChatRow[])) {
+      await release(row, now);
+    }
+  }
+  const next = await sharingRepository.nextScheduled().catch(() => null);
+  if (!next || AppState.currentState !== 'active') return;
+  chatClock = setTimeout(() => void armChatClock(), Math.min(Math.max(new Date(next).getTime() - Date.now(), 250), 2 ** 30));
+}
+
+/** A scheduled message goes now. */
+async function release(row: ChatRow, now: string) {
+  if (await sharingRepository.releaseScheduled(row.id, now)) void deliverChat({ ...row, state: 'sending', at: now }).catch(() => undefined);
+}
+
+/** A scheduled message of yours goes now instead. */
+export async function sendScheduledNow(id: string): Promise<void> {
+  const now = new Date().toISOString();
+  const row = await sharingRepository.message(id);
+  if (!row || row.state !== 'scheduled') return;
+  await release(row, now);
+  void armChatClock();
 }
 
 /** Retries your messages that haven't reached their phone (for one person, or everyone). */
@@ -1293,7 +1333,7 @@ async function deliverChat(row: ChatRow): Promise<void> {
   try {
     let message: ChatMessage;
     let audio: Uint8Array | null = null;
-    if (row.kind === 'text') message = { kind: 'text', id: row.id, at: row.at, text: row.body };
+    if (row.kind === 'text') message = { kind: 'text', id: row.id, at: row.at, text: row.body, ...(row.opensAt ? { opens: row.opensAt } : {}) };
     else if (row.kind === 'read') message = { kind: 'read', id: row.id, at: row.at, ids: JSON.parse(row.body) as string[] };
     else if (row.kind === 'unsend') message = { kind: 'unsend', id: row.id, at: row.at, target: row.body };
     else if (row.kind === 'song') {
@@ -1336,6 +1376,24 @@ async function mailChat(to: string, id: string, sealed: Uint8Array) {
   await leaveEnvelope(to, me, id, sealed);
   await sharingRepository.setMessageState(id, 'sent');
   await post(to, { t: 'mail', gift: id }).catch(() => undefined);
+  // Their LookBack didn't tick it: probably closed. A push wakes it to pick the message up and show it (the push
+  // itself carries nothing of the message; the server never sees it).
+  const { name } = await settingsRepository.getProfile();
+  void alertPerson(to, name || 'Someone', 'chat').catch(() => undefined);
+}
+
+/**
+ * Woken by a friend's push (index.ts, the headless message task, also when LookBack is closed): collects what's
+ * sealed for you, and each new message shows its own notification. Returns how many envelopes were waiting; throws
+ * if the mailbox couldn't be read (then the task shows a plain "sent you a message").
+ */
+export async function collectMailNow(): Promise<number> {
+  if (!socialClient) return 0;
+  if (!me) me = await myAccountId();
+  if (!me) return 0;
+  const paths = await envelopesFor(me);
+  if (paths.length) await collectMail();
+  return paths.length;
 }
 
 /** A sealed message in a note: only from your people, opened with the key you know for them. */
@@ -1390,13 +1448,26 @@ async function keepChat(from: string, m: ChatMessage, audio: Uint8Array | null) 
     voiceWave: m.kind === 'voice' ? m.wave : null,
     at: m.at,
     state: 'new',
+    opensAt: m.kind === 'text' ? (m.opens ?? null) : null,
   });
-  if (!fresh || AppState.currentState === 'active') return;
-  const name = (await sharingRepository.person(from))?.name ?? 'Someone';
-  await Notifications.scheduleNotificationAsync({
-    content: { title: `💬 ${name}`, body: m.kind === 'text' ? m.text.slice(0, 120) : m.kind === 'song' ? `🎵 ${m.song.title} · ${m.song.artist}${m.song.line ? ` — ${m.song.line.slice(0, 80)}` : ''}` : '🎙️ a voice message', data: { kind: 'chat', person: from } },
-    trigger: { channelId: PAGES_CHANNEL_ID },
-  }).catch(() => undefined);
+  // A wrapped gift: a note when it can be unwrapped (if that's still ahead).
+  if (fresh && m.kind === 'text' && m.opens && new Date(m.opens).getTime() > Date.now()) {
+    const giver = (await sharingRepository.person(from))?.name ?? 'Someone';
+    await Notifications.scheduleNotificationAsync({
+      content: { title: `🎁 ${giver}'s gift is ready`, body: 'Unwrap it', data: { kind: 'chat', person: from } },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(m.opens), channelId: MESSAGES_CHANNEL_ID },
+    }).catch(() => undefined);
+  }
+  // New, and not already in front of you in their chat: their portrait, name and the message (live.ts).
+  if (!fresh) return;
+  const person = await sharingRepository.person(from);
+  await notifyMessage({ personId: from, name: person?.name ?? 'Someone', portrait: person?.portrait ?? null, text: messagePreview(m, new Date()) }).catch(() => undefined);
+}
+
+/** DEV ONLY (Developer panel): a message "arrives" from the sample friend through the same path as a real one. */
+export function receiveSampleChat(from: string, m: ChatMessage): Promise<void> {
+  if (!isSampleId(from)) return Promise.resolve();
+  return keepChat(from, m, null);
 }
 
 /** You're looking at the chat: their new messages are read, and their phone hears they've been seen. */

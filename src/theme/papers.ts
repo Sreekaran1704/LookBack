@@ -150,7 +150,7 @@ export function navColors(paper: Paper, tone: PaperTone): NavColors {
     stitch: day ? withAlpha(BLACK, 0.12) : withAlpha(WHITE, 0.08),
     shadow: withAlpha(BLACK, day ? 0.3 : 0.6),
     ink: day ? ENGRAVED_DAY : ENGRAVED_NIGHT,
-    inkMuted: day ? mixHex(ENGRAVED_DAY, key, 0.4) : mixHex(ENGRAVED_NIGHT, BAKELITE, 0.35),
+    inkMuted: day ? mixHex(ENGRAVED_DAY, key, 0.3) : mixHex(ENGRAVED_NIGHT, BAKELITE, 0.25),
     active: LED,
     tape: paper.dots,
     tape2: paper.accent2,

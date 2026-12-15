@@ -1,3 +1,4 @@
+import { pageFlickHaptic } from '../lib/haptics';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
@@ -11,10 +12,8 @@ import { useFriendNumber, usePeople } from '../hooks/useSharing';
 import { showsTour, type WhatsNewCard, type WhatsNewPicture } from '../lib/whatsNew';
 import { cassetteStyle, mixHex, useTheme, withAlpha } from '../theme';
 import { CapsuleEnvelope } from './CapsuleLetters';
-import { CharmDiary } from './Keepsake';
-import { keepsake } from '../lib/keepsake';
-import { monthlyKeepsake } from '../lib/memoryKeepsakes';
-import { MemoryKeepsake } from './MemoryKeepsake';
+import { CharmArt } from './CharmArt';
+import { describe as describeCharm } from '../lib/charmCollection';
 import { PressableScale } from './PressableScale';
 import { Cassette } from './scrapbook/Cassette';
 import { FilmPortrait, PortraitSticker } from './scrapbook/FilmPortrait';
@@ -47,6 +46,9 @@ export function WhatsNewSheet({ visible, version, cards, onDone }: Props) {
   const step = screenW;
   const side = (screenW - cardW) / 2;
   const [page, setPage] = useState(0);
+  // Every card is as tall as the tallest, so the fan's cards all end on the same line at its base.
+  const [cardH, setCardH] = useState(0);
+  const measured = (h: number) => setCardH((was) => (h > was + 0.5 ? Math.ceil(h) : was));
   const tour = showsTour(cards, version);
   const scrollX = useSharedValue(0);
   const scroller = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
@@ -62,6 +64,7 @@ export function WhatsNewSheet({ visible, version, cards, onDone }: Props) {
   }, [page, scrollX, step]);
 
   const go = (to: number) => {
+    pageFlickHaptic(0.8);
     setPage(to);
     scroller.current?.scrollTo({ x: to * step, animated: !reduce });
   };
@@ -95,7 +98,6 @@ export function WhatsNewSheet({ visible, version, cards, onDone }: Props) {
           </Animated.View>
 
           <Animated.View entering={reduce ? FadeIn : FadeInDown.delay(100).duration(450).easing(EASE_OUT)}>
-            {cards.length > 1 && <FanBacks width={cardW} scrollX={scrollX} step={step} reduce={reduce} />}
             <Animated.ScrollView
               ref={scroller}
               horizontal
@@ -109,15 +111,16 @@ export function WhatsNewSheet({ visible, version, cards, onDone }: Props) {
               disableIntervalMomentum
               onScroll={onScroll}
               scrollEventThrottle={16}
-              contentContainerStyle={{ paddingHorizontal: side, paddingVertical: spacing.lg, gap: step - cardW, alignItems: 'center' }}
+              contentContainerStyle={{ paddingHorizontal: side, paddingTop: spacing.lg, paddingBottom: spacing.xxl * 2, gap: step - cardW, alignItems: 'center' }}
               onMomentumScrollEnd={(e) => {
-                const index = Math.round(e.nativeEvent.contentOffset.x / step);
-                setPage(Math.max(0, Math.min(cards.length - 1, index)));
+                const index = Math.max(0, Math.min(cards.length - 1, Math.round(e.nativeEvent.contentOffset.x / step)));
+                if (index !== page) pageFlickHaptic(0.8);
+                setPage(index);
               }}
             >
               {cards.map((card, index) => (
-                <FeatureCard key={card.title} card={card} index={index} width={cardW} step={step} scrollX={scrollX}
-                  compact={screenH < 720} active={index === page} near={Math.abs(index - page) <= 1} reduce={reduce} />
+                <FeatureCard key={card.title} card={card} index={index} width={cardW} height={cardH} onMeasure={measured} step={step} scrollX={scrollX}
+                  compact={screenH < 720} active={index === page} near={Math.abs(index - page) <= 2} reduce={reduce} />
               ))}
             </Animated.ScrollView>
           </Animated.View>
@@ -140,51 +143,6 @@ export function WhatsNewSheet({ visible, version, cards, onDone }: Props) {
         </View>
       </View>
     </Modal>
-  );
-}
-
-// Keep the spread symmetrical even on the first and final pages. Only the face
-// slides, so the backs never obscure the text or receive touches.
-type FanProps = { width: number; scrollX: SharedValue<number>; step: number; reduce: boolean };
-
-function FanBacks(props: FanProps) {
-  return (
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-      {[-2, 2, -1, 1].map((position) => <FanLeaf key={position} {...props} position={position} />)}
-    </View>
-  );
-}
-
-function FanLeaf({ width, position, scrollX, step, reduce }: FanProps & { position: number }) {
-  const { card, colors, shadow } = useTheme();
-  const outer = Math.abs(position) === 2;
-  const opening = useSharedValue(reduce ? 1 : 0);
-  useEffect(() => {
-    opening.set(reduce ? 1 : withDelay(outer ? 220 : 150, withTiming(1, { duration: 580, easing: EASE_OUT })));
-  }, [opening, outer, reduce]);
-
-  const style = useAnimatedStyle(() => {
-    // Draw the leaves slightly together mid-turn, then reopen at each snap point.
-    const turn = reduce ? 0 : Math.abs(Math.sin(Math.PI * scrollX.get() / step));
-    const spread = opening.get() * (1 - 0.18 * turn);
-    return {
-      transform: [
-        { translateX: position * width * 0.03 * spread },
-        { translateY: (outer ? 12 : 6) * spread },
-        { rotate: `${position * 6 * spread}deg` },
-      ],
-    };
-  });
-  return (
-    <Animated.View style={[{
-      position: 'absolute', width: width * 0.94, height: '80%', maxHeight: width * 1.24,
-      backgroundColor: outer ? card.face : mixHex(colors.panel, colors.gilt, 0.22),
-      borderRadius: 18, boxShadow: shadow(undefined, 1.4),
-    }, style]}>
-      <Texture kind={outer ? 'leather' : 'paper'} opacity={0.45} radius={18} />
-      <Stitches radius={18} color={outer ? card.gilt : colors.gilt} />
-    </Animated.View>
   );
 }
 
@@ -217,8 +175,8 @@ function DeckButton({ label, back, last, disabled, onPress }: {
   );
 }
 
-function FeatureCard({ card, index, width, step, scrollX, compact, active, near, reduce }: {
-  card: WhatsNewCard; index: number; width: number; step: number; scrollX: SharedValue<number>;
+function FeatureCard({ card, index, width, height, onMeasure, step, scrollX, compact, active, near, reduce }: {
+  card: WhatsNewCard; index: number; width: number; height: number; onMeasure: (h: number) => void; step: number; scrollX: SharedValue<number>;
   compact: boolean; active: boolean; near: boolean; reduce: boolean;
 }) {
   const { colors, spacing, typography, dark } = useTheme();
@@ -226,18 +184,27 @@ function FeatureCard({ card, index, width, step, scrollX, compact, active, near,
   const available = width - 2 * spacing.gutter;
   const pictureWidth = Math.max(PICTURE_MIN_WIDTH, Math.min(available, 348));
   const scale = Math.min(compact ? 0.8 : 1, available / pictureWidth);
+  // A hand of cards, fanned like a hand fan: every card turns about one point well below the deck, the one you're on
+  // upright and on top, the ones to come fanned out to the right behind it, the ones you've read to the left. A swipe
+  // turns the whole fan: the top card swings away to the left and the next swings up into the middle. The pager only
+  // moves the cards; each is held in the middle and only turns.
   const style = useAnimatedStyle(() => {
-    const offset = Math.max(-1, Math.min(1, index - scrollX.get() / step));
-    const distance = Math.abs(offset);
-    // Follow the arc of the fan, then settle squarely over the backs.
-    const travel = reduce ? 0 : offset;
+    const rel = index - scrollX.get() / step; // 0 = on top, 1 = next to the right, -1 = the one before, to the left
+    const far = Math.abs(rel);
+    if (reduce) return { opacity: Math.max(0, 1 - far), zIndex: 100 - Math.round(far * 10), transform: [{ translateX: -rel * step }] };
+    const spread = Math.min(far, 3.2) * Math.sign(rel);
+    // The card between the top and the left of the fan is the one in your hand: it is pulled out sideways with your
+    // finger (about as fast as the finger moves), lifted and turned a little further, then tucked into the fan on the
+    // left. The rest of the fan only turns. Swiping back plays the same arc the other way.
+    const pull = rel < 0 && rel > -1 ? Math.sin(Math.PI * -rel) : 0;
     return {
-      opacity: Math.min(1, (1 - distance) * 2.4),
+      opacity: Math.max(0, Math.min(1, 3.4 - far)),
+      zIndex: 100 - Math.round(far * 10),
       transform: [
-        { translateX: -travel * (step - width * 0.76) },
-        { translateY: Math.abs(travel) * 24 },
-        { rotate: `${travel * 16}deg` },
-        { scale: 1 - Math.abs(travel) * 0.14 },
+        { translateX: -rel * step - pull * width * 0.42 },
+        { translateY: -pull * 26 },
+        { rotate: `${spread * 8 - pull * 9}deg` },
+        { scale: 1 - Math.min(far, 3) * 0.025 + pull * 0.03 },
       ],
     };
   });
@@ -266,8 +233,10 @@ function FeatureCard({ card, index, width, step, scrollX, compact, active, near,
 
   return (
     <Animated.View accessibilityElementsHidden={!active} importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
-      style={[{ width }, style]}>
-      <BarCard raster={false} style={{ paddingTop: spacing.lg, paddingBottom: compact ? spacing.xl : spacing.xxl }}>
+      // Turning (and shrinking) about the middle of its foot: the fan is held at its base, where every card meets.
+      style={[{ width, transformOrigin: '50% 100%' }, style]}>
+      <BarCard raster={false} style={{ minHeight: height || undefined, paddingTop: spacing.lg, paddingBottom: compact ? spacing.xl : spacing.xxl }}>
+        <View pointerEvents="none" style={StyleSheet.absoluteFill} onLayout={(e) => onMeasure(e.nativeEvent.layout.height)} />
         <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
           style={{ height: Math.round(PICTURE_H * scale), alignItems: 'center', justifyContent: 'center' }}>
           {near && (
@@ -329,13 +298,7 @@ function Dot({ i, step, scrollX, color }: { i: number; step: number; scrollX: Sh
   return <Animated.View style={[{ height: 6, borderRadius: 3, backgroundColor: color }, style]} />;
 }
 
-/** A sample month for the charms card: most days written, a couple missed, the rest still to come. */
-/** A February's mantel clock, twelve days in. */
-const SAMPLE_CLOCK = monthlyKeepsake(Array.from({ length: 12 }, (_, i) => `2026-02-${String(i + 1).padStart(2, '0')}`), 2026, 2, '2026-02-12');
-const SAMPLE_CHARMS = keepsake(
-  [1, 2, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14].map((d) => `2026-12-${String(d).padStart(2, '0')}`),
-  2026, 12, '2026-12-15',
-);
+const SAMPLE_CHARM = describeCharm({ key: '2026-12', days: Array.from({ length: 31 }, (_, i) => i + 1), design: 17, edition: 1, equipped: false });
 
 function Picture({ kind, width }: { kind: WhatsNewPicture; width: number }) {
   switch (kind) {
@@ -350,6 +313,12 @@ function Picture({ kind, width }: { kind: WhatsNewPicture; width: number }) {
       return <SealedEnvelope width={width} returned />;
     case 'search':
       return <IndexPicture width={width} />;
+    case 'scan':
+      return <ScanPicture width={width} />;
+    case 'voice-words':
+      return <VoiceWordsPicture width={width} />;
+    case 'meaning':
+      return <MeaningPicture width={width} />;
     case 'calendar':
       return <StampsPicture />;
     case 'capsule':
@@ -365,9 +334,8 @@ function Picture({ kind, width }: { kind: WhatsNewPicture; width: number }) {
     case 'song':
       return <SongPicture />;
     case 'charms':
-      return <CharmDiary keepsake={SAMPLE_CHARMS} width={130} />;
     case 'keepsake':
-      return <MemoryKeepsake item={SAMPLE_CLOCK} size={152} />;
+      return <CharmArt item={SAMPLE_CHARM} size={152} />;
   }
 }
 
@@ -404,6 +372,76 @@ function IndexPicture({ width }: { width: number }) {
       ))}
       <View style={{ position: 'absolute', bottom: -spacing.lg, right: -spacing.md, padding: spacing.md, borderRadius: radii.pill, backgroundColor: colors.inkBlue }}>
         <Ionicons name="search" size={sizes.icon} color={colors.paperWhite} />
+      </View>
+    </View>
+  );
+}
+
+/** A printed page caught in the scanner's corners, and the words it read written out on a slip. */
+function ScanPicture({ width }: { width: number }) {
+  const { colors, spacing, radii, typography, shadow } = useTheme();
+  const w = width * 0.5;
+  const corner = 18;
+  const corners = [
+    { top: -6, left: -6, borderTopWidth: 3, borderLeftWidth: 3 },
+    { top: -6, right: -6, borderTopWidth: 3, borderRightWidth: 3 },
+    { bottom: -6, left: -6, borderBottomWidth: 3, borderLeftWidth: 3 },
+    { bottom: -6, right: -6, borderBottomWidth: 3, borderRightWidth: 3 },
+  ];
+  return (
+    <View style={{ width, height: PICTURE_H, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: w, padding: spacing.md, gap: 7, backgroundColor: colors.paperWhite, borderRadius: 2, boxShadow: shadow(undefined, 1), transform: [{ translateX: -w * 0.32 }, { translateY: -14 }, { rotate: '-6deg' }] }}>
+        <Texture kind="paper" radius={2} />
+        {[0.9, 1, 0.82, 0.95, 0.6, 0.88, 0.7].map((share, i) => (
+          <View key={i} style={{ height: 4, width: `${share * 100}%`, borderRadius: 2, backgroundColor: withAlpha(colors.inkBlue, 0.45) }} />
+        ))}
+        {corners.map((c, i) => <View key={i} style={{ position: 'absolute', width: corner, height: corner, borderColor: colors.gilt, ...c }} />)}
+      </View>
+      <View style={{ position: 'absolute', right: width * 0.08, bottom: spacing.lg, width: width * 0.52, padding: spacing.md, borderRadius: radii.paper, backgroundColor: colors.paperWhite, boxShadow: shadow(undefined, 1.5), transform: [{ rotate: '4deg' }] }}>
+        <Texture kind="paper" radius={radii.paper} />
+        {['We missed the train', 'and watched the rain.'].map((line) => (
+          <Text key={line} allowFontScaling={false} style={[typography.hand, { color: colors.inkBlue, fontSize: 17, lineHeight: 21 }]}>{line}{HAND_TAIL}</Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** A cassette, and what was said on it written out on a slip under it ("what you said", like the memory page). */
+function VoiceWordsPicture({ width }: { width: number }) {
+  const { colors, spacing, radii, typography, shadow } = useTheme();
+  const w = Math.min(150, width * 0.48);
+  return (
+    <View style={{ width, height: PICTURE_H, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ position: 'absolute', top: 0, transform: [{ translateX: -width * 0.2 }, { rotate: '-5deg' }], boxShadow: '0px 6px 12px rgba(0,0,0,0.25)', zIndex: 1 }}>
+        <Cassette width={w} title="Rainy platform" detail="0:34" played={0.5} />
+      </View>
+      <View style={{ position: 'absolute', bottom: spacing.md, right: width * 0.1, width: width * 0.6, padding: spacing.md, gap: 2, borderRadius: radii.paper, backgroundColor: colors.paperWhite, boxShadow: shadow(undefined, 1.5), transform: [{ rotate: '3deg' }] }}>
+        <Texture kind="paper" radius={radii.paper} />
+        <Text allowFontScaling={false} style={[typography.small, { color: colors.sepia, textAlign: 'right' }]}>what you said{HAND_TAIL}</Text>
+        {['We missed the train,', 'so we watched the rain.'].map((line) => (
+          <Text key={line} allowFontScaling={false} style={[typography.hand, { color: colors.inkBlue, fontSize: 16, lineHeight: 20 }]}>{line}{HAND_TAIL}</Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** A search for "a rainy day" finding a page that never says "rainy": the page is marked "feels like it". */
+function MeaningPicture({ width }: { width: number }) {
+  const { colors, spacing, sizes, radii, typography, shadow } = useTheme();
+  return (
+    <View style={{ width, height: PICTURE_H, alignItems: 'center', justifyContent: 'center', gap: spacing.md }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderRadius: radii.pill, backgroundColor: colors.inkBlue, boxShadow: shadow(undefined, 1) }}>
+        <Ionicons name="search" size={sizes.icon * 0.8} color={colors.paperWhite} />
+        <Text allowFontScaling={false} style={[typography.hand, { color: colors.paperWhite, fontSize: 18, lineHeight: 22 }]}>a rainy day{HAND_TAIL}</Text>
+      </View>
+      <View style={{ width: width * 0.74, padding: spacing.md, gap: 2, borderRadius: radii.paper, backgroundColor: colors.paperWhite, boxShadow: shadow(undefined, 1.5), transform: [{ rotate: '-3deg' }] }}>
+        <Texture kind="paper" radius={radii.paper} />
+        <Text allowFontScaling={false} style={[typography.small, { color: colors.inkMuted }]}>Nov 20 · feels like it{HAND_TAIL}</Text>
+        {['We got soaked on the way home', 'and laughed the whole way.'].map((line) => (
+          <Text key={line} allowFontScaling={false} style={[typography.hand, { color: colors.inkBlue, fontSize: 17, lineHeight: 21 }]}>{line}{HAND_TAIL}</Text>
+        ))}
       </View>
     </View>
   );

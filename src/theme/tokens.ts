@@ -91,6 +91,8 @@ export interface ColorTokens {
   onAmber: string;
   green: string;
   onGreen: string;
+  /** Something to fix (a time out of range): a deep red by day, a softer one by lamplight. */
+  warn: string;
   metal: string;
   metalLight: string;
   lamp: string;
@@ -150,12 +152,13 @@ export const lightColors: ColorTokens = {
   inkFaint: palette.inkFaint,
   // By day the cover is pale, so lettering on it is dark ink.
   onDesk: palette.ink,
-  onDeskMuted: 'rgba(42, 33, 24, 0.7)',
+  onDeskMuted: 'rgba(42, 33, 24, 0.82)',
   onDeskFaint: 'rgba(42, 33, 24, 0.45)',
   amber: palette.amber,
   onAmber: palette.amberInk,
   green: palette.green,
   onGreen: palette.greenInk,
+  warn: '#B23A2A',
   metal: palette.metal,
   metalLight: palette.metalLight,
   lamp: palette.lamp,
@@ -186,6 +189,7 @@ export const lightColors: ColorTokens = {
 /** Lamplight: the same diary at night. The leather is deeper, the pages and the gold a little dimmer. */
 export const darkColors: ColorTokens = {
   ...lightColors,
+  warn: '#F08A72',
   panel: palette.pageLamp,
   control: palette.pageLamp,
   primary: palette.giltLamp,
@@ -196,7 +200,7 @@ export const darkColors: ColorTokens = {
   cork: '#9C7550',
   corkDark: '#5E4029',
   onDesk: '#E3D7BC',
-  onDeskMuted: 'rgba(227, 215, 188, 0.7)',
+  onDeskMuted: 'rgba(227, 215, 188, 0.82)',
   onDeskFaint: 'rgba(227, 215, 188, 0.44)',
   shadowBase: palette.black,
   wood: '#4A2F1D',
@@ -360,12 +364,13 @@ export const typography = {
   body: hand(22, 28, MEDIUM),
   bodyStrong: hand(22, 28, BOLD),
   ticket: hand(23, 26),
-  small: serif(15, 21, PRINT),
+  small: serif(16, 22, PRINT),
 } as const;
 
 /** Paper-on-desk shadow: tight + offset, layered, tinted by the object's color (never flat gray). */
 export function paperShadow(tint: string, lift = 1, dark = false): string {
-  const base = dark ? 0.6 : 0.24;
+  // Soft and alike everywhere (2026-12-14 review); a meaningful object asks for depth with a bigger `lift`.
+  const base = dark ? 0.46 : 0.2;
   const near = withAlpha(tint, base);
   const far = withAlpha(tint, base * 0.6);
   return `${lift}px ${2 * lift}px ${lift}px ${near}, ${3 * lift}px ${8 * lift}px ${14 * lift}px ${far}`;
@@ -393,6 +398,9 @@ export const motion = {
   statusPillVisibleMs: 2200,
   statusPillOffset: 24,
   imageFadeMs: 200,
+  /** Writing on Home: today's page lifts off the diary into a full-width sheet, and settles back when you're done. */
+  writeLiftMs: 340,
+  writeSettleMs: 420,
   /** A polaroid turning over to its back: the turn, how high it lifts and how far it leans mid-air. */
   flipMs: 620,
   flipLiftPx: 22,

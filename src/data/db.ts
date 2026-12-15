@@ -164,6 +164,24 @@ const MIGRATIONS: readonly string[] = [
   // v17: people you blocked (report / block, App Store rule 1.2). Their notes, pages and messages are ignored and their
   // sealed envelopes thrown away; scanning their code again unblocks them.
   `CREATE TABLE IF NOT EXISTS blocked (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, blocked_at TEXT NOT NULL);`,
+  // v18: a voice memory written out in words (feature 1, Whisper on the phone; ml/transcribe.ts). NULL = not yet.
+  `ALTER TABLE entries ADD COLUMN voice_text TEXT;`,
+  // v19: search by meaning (feature 2): each page's sentence vector (float32 bytes) and a key of the text it was made
+  // from. Phone-only (never backed up): it is rebuilt from the pages.
+  `CREATE TABLE IF NOT EXISTS entry_vectors (id TEXT PRIMARY KEY NOT NULL, source TEXT NOT NULL, vector BLOB NOT NULL);`,
+  // v20: chat messages sent later (`send_at`, state 'scheduled' until then: it waits on this phone) and time bombs
+  // (`fuse_ms`: gone from both phones this long after they're read; `explodes_at` once that clock is running).
+  `
+  ALTER TABLE messages ADD COLUMN send_at TEXT;
+  ALTER TABLE messages ADD COLUMN fuse_ms INTEGER;
+  ALTER TABLE messages ADD COLUMN explodes_at TEXT;
+  `,
+  // v21: a time bomb is now a wrapped gift (the same day v20 shipped to one phone; its `explodes_at` is unused):
+  // `fuse_ms` is the countdown, `opens_at` when it can be unwrapped, `unwrapped` once the receiver has.
+  `
+  ALTER TABLE messages ADD COLUMN opens_at TEXT;
+  ALTER TABLE messages ADD COLUMN unwrapped INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;

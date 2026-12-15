@@ -133,7 +133,7 @@ export function OnThisDayPile({ entries, today, onOpen }: Props) {
           .reverse()}
       </View>
       <View style={[styles.footer, { marginTop: spacing.md, gap: spacing.md }]}>
-        <Text style={[typography.handLarge, { color: colors.onDesk, flex: 1 }]}>{headline}</Text>
+        <Text style={[typography.heading, { color: colors.onDesk, flex: 1 }]}>{headline}</Text>
         {visible.length > 1 ? (
           <PillButton
             label={fanned ? 'Tidy up' : `Spread all ${entries.length}`}

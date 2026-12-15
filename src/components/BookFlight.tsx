@@ -1,4 +1,5 @@
-import type { MonthlyKeepsake } from '../lib/memoryKeepsakes';
+import { CharmLayer } from './CharmArt';
+import type { Charm } from '../lib/charmCollection';
 import { router } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -17,7 +18,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useProfile } from '../hooks/useData';
 import { FLIGHT_COVER } from './Covered';
-import { thudHaptic } from '../lib/haptics';
+import { bookSettleHaptic, bookSlideHaptic, coverThudHaptic, pageFlickHaptic } from '../lib/haptics';
 import { GOLD, GOLD_DARK, GOLD_LIGHT } from '../theme/keepsake';
 import { seededRng } from '../lib/seeded';
 import { mixHex, useTheme, withAlpha } from '../theme';
@@ -30,7 +31,7 @@ import { EASE_OUT } from './transitions';
 
 export interface Flight {
   bookmark?: string;
-  diaryCharms?: readonly MonthlyKeepsake[];
+  diaryCharms?: readonly Charm[];
   year: number;
   count: number;
   age: number;
@@ -161,6 +162,8 @@ function FlyingDiary({
   /** 0..1: the book zooms into its right page, which becomes the year page. */
   const dive = useSharedValue(0);
   const diving = useRef(false);
+  /** Stops the tap-to-skip layer catching touches (once the book dives into the page, the page is yours). */
+  const releaseTouches = useRef<(() => void) | null>(null);
   const entered = useRef(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   /**
@@ -200,13 +203,16 @@ function FlyingDiary({
   const startDive = useCallback(() => {
     if (diving.current) return;
     diving.current = true;
+    // The year page is drawn and showing through: a tap on its Tidy up (or anything) reaches it, instead of being
+    // swallowed by the skip layer while the book fades away (it read as Tidy up missing taps).
+    releaseTouches.current?.();
     dive.set(
       withTiming(1, { duration: timing.diveMs, easing: Easing.inOut(Easing.cubic) }, (done) => {
         if (done) runOnJS(onDone)();
       }),
     );
   }, [dive, timing.diveMs, onDone]);
-  const thud = useCallback(() => thudHaptic(), []);
+  const thud = useCallback(() => coverThudHaptic(), []);
 
   const enter = useCallback(() => {
     if (entered.current) return;
@@ -259,6 +265,12 @@ function FlyingDiary({
     // The inside of the cover on a frame of its own, so the page block and it are never first drawn together.
     at(travelAt + m.travelMs * 0.55, () => setStage(2.5));
     at(turnAt + m.turnMs * 0.5, () => setStage(3));
+    // Touches timed to the motion: the spine brushing out of its row, the box settling as its cover faces you, the
+    // cover's thud (from its own animation landing), then the last page flicking down after it. The first page lands
+    // with the cover (measured 30 ms apart), so its flick would only blur the thud.
+    at(LIFT_AT_MS, bookSlideHaptic);
+    at(turnAt + m.turnMs * 0.92, bookSettleHaptic);
+    at(pagesAt + m.pageGapMs + m.pageMs * 0.85, () => pageFlickHaptic(0.8));
     for (let i = 0; i < SPARKLES; i++) at(openAt - m.pageGapMs + i * SPARK_EVERY_MS, () => setSparks(i + 1));
     // The year page is opened once the book lies open and still: building it under the turning book cost three
     // 60-70 ms frames mid-turn, and drawing it under the paper slowed every frame of the cover opening. It builds while
@@ -425,8 +437,8 @@ function FlyingDiary({
   const sheet = { width: coverW, height: coverH, borderRadius: 6, backgroundColor: colors.paperWhite, borderWidth: 0.6, borderColor: withAlpha(palette.ink, 0.25), overflow: 'hidden' as const };
 
   return (
-    <View pointerEvents="auto" style={StyleSheet.absoluteFill}>
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.desk }, backdropStyle]} />
+    <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.desk }, backdropStyle]} />
 
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { transformOrigin: [pageCx, cy, 0] }, sceneStyle]}>
         {/* Warm glow: a native radial gradient (GPU; as an SVG this size it cost 22 ms to paint), only scaled and faded. */}
@@ -552,6 +564,7 @@ function FlyingDiary({
           <Animated.View style={[coverHinge.box, coverStyle]}>
             <View style={coverHinge.face}>
               <AlbumStack year={flight.year} count={flight.count} width={flight.width} coverUri={null} age={flight.age} raster showLabel={false} coverOnly />
+              <CharmLayer category={1} width={coverW} height={coverH} />
               {flight.charmMonths?.length ? <CoverCharms months={flight.charmMonths} width={coverW} height={coverH} /> : null}
               <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width: coverW, height: coverH, borderRadius: radii.album, backgroundColor: colors.ink }, coverShade]} />
             </View>
@@ -571,9 +584,23 @@ function FlyingDiary({
           ))}
         </LiteShadows>
       </Animated.View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Skip diary opening" onPress={skip} style={StyleSheet.absoluteFill} />
+      <SkipLayer onSkip={skip} releaseRef={releaseTouches} />
     </View>
   );
+}
+
+/**
+ * Tap anywhere to skip the opening, until `releaseRef` is called (the dive): then it goes and touches pass to the page.
+ * Its own state, so letting go re-renders only this, not the book mid-motion.
+ */
+function SkipLayer({ onSkip, releaseRef }: { onSkip: () => void; releaseRef: React.RefObject<(() => void) | null> }) {
+  const [through, setThrough] = useState(false);
+  useEffect(() => {
+    releaseRef.current = () => setThrough(true);
+    return () => { releaseRef.current = null; };
+  }, [releaseRef]);
+  if (through) return null;
+  return <Pressable accessibilityRole="button" accessibilityLabel="Skip diary opening" onPress={onSkip} style={StyleSheet.absoluteFill} />;
 }
 
 /**

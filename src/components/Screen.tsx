@@ -7,6 +7,7 @@ import { Texture } from './scrapbook/Texture';
 import { PaperTabs, Stitches, WashIn, useBarPaper } from './PaperTabs';
 import { Raster } from './scrapbook/Raster';
 import type { IconName } from './Buttons';
+import { WaveformIcon } from './WaveformIcon';
 import { PressableScale } from './PressableScale';
 import { useNavBarSpace } from './NavBar';
 import { Buddy, type BuddyMood } from './scrapbook/Buddy';
@@ -95,7 +96,7 @@ export function usePageContentStyle({ withNavBar = true, gap = true, thumbBar = 
     // With an action bar under the page, the bar (and the room for the nav bar) is below the scroll view.
     paddingBottom: thumbBar ? spacing.xl : withNavBar ? navSpace : insets.bottom + spacing.xxxl * 2,
     paddingHorizontal: spacing.gutter + spacing.xs,
-    // At least the screen's height, so a short page's footer can rest at its foot (`PageFooter`) instead of floating.
+    // At least the screen's height, so a short page's content can fill it.
     flexGrow: 1,
     ...(gap ? { gap: spacing.xxl } : null),
   };
@@ -153,7 +154,8 @@ export function PageHeader({ title, count, subtitle, buddy = true, buddyMood = '
 /** One button in a page's action bar. */
 export interface BarAction {
   key: string;
-  icon: IconName;
+  /** An Ionicons name, or 'waveform' (Speak to type's own icon, `WaveformIcon`). */
+  icon: IconName | 'waveform';
   label: string;
   onPress: () => void;
   /** The page's main action (save): a filled capsule in this color. */
@@ -225,7 +227,9 @@ export function ActionRow({ actions, lead, style }: { actions: readonly BarActio
                 boxShadow: 'inset 0px 2px 4px rgba(30,18,7,0.24)',
               }), alignItems: 'center', justifyContent: 'center' }}>
                 {on ? <WashIn color={a.primary ?? colors.gilt} /> : null}
-                <Ionicons name={on ? (a.icon.replace('-outline', '') as IconName) : a.icon} size={sizes.icon - 2} color={fg} />
+                {a.icon === 'waveform'
+                  ? <View style={{ height: sizes.icon - 2, justifyContent: 'center' }}><WaveformIcon color={fg} size={sizes.icon - 6} /></View>
+                  : <Ionicons name={on ? (a.icon.replace('-outline', '') as IconName) : a.icon} size={sizes.icon - 2} color={fg} />}
                 {/* Full width + centred, so Android never under-measures a shrink-wrapped label. */}
                 <Text numberOfLines={1} style={[typography.small, { fontSize: 13, lineHeight: 16, marginTop: 3, color: on ? ink : muted, fontWeight: on ? '700' : '600', alignSelf: 'stretch', textAlign: 'center', paddingRight: 0 }]}>
                   {a.label}
@@ -250,20 +254,6 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
   );
 }
 
-/** A printed page number at the foot of a screen, between two short gilt rules: every screen is a page of the same diary. */
-export function PageFooter({ label }: { label: string }) {
-  const { colors, typography, spacing } = useTheme();
-  return (
-    // marginTop auto: on a short page it rests at the foot of the page, on a long one it follows the content.
-    <View style={[styles.footer, { marginTop: 'auto', paddingTop: spacing.xl, gap: spacing.md }]}>
-      <View style={{ width: spacing.xl, height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.gilt, opacity: 0.6 }} />
-      {/* flex: 1 + centred: Android drops the last words of a shrink-wrapped label ("the" instead of "the last page"). */}
-      <Text numberOfLines={1} style={[typography.handSmall, { color: colors.onDeskFaint, textAlign: 'center', flex: 1 }]}>{label}</Text>
-      <View style={{ width: spacing.xl, height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.gilt, opacity: 0.6 }} />
-    </View>
-  );
-}
-
 interface PanelProps {
   children: ReactNode;
   /** Kept for callers (cards used to be taped and stickered by seed and accent). */
@@ -278,6 +268,8 @@ interface PanelProps {
   bar?: boolean;
   /** One sheet, without the page peeking out behind it. */
   single?: boolean;
+  /** Drawn as a still texture (default). Off while something inside it moves, e.g. a cassette's reels turning. */
+  raster?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -285,7 +277,7 @@ interface PanelProps {
  * A card: a stack of diary pages, with a red margin, fibres and a soft paper edge. With `desk`, it is a `DeskCard`
  * instead (the page's own colour, lifted): that look is for Home and your friends; settings stay on paper.
  */
-export function Panel({ children, paper, desk, bar, single, style }: PanelProps) {
+export function Panel({ children, paper, desk, bar, single, raster = true, style }: PanelProps) {
   const theme = useTheme();
   const { colors, spacing } = theme;
   if (bar) {
@@ -296,11 +288,17 @@ export function Panel({ children, paper, desk, bar, single, style }: PanelProps)
   }
   const shape = { borderTopLeftRadius: 2, borderBottomLeftRadius: 2, borderTopRightRadius: 7, borderBottomRightRadius: 7 };
   return (
-    <Raster>
+    <Raster enabled={raster}>
       <View>
         {single ? null : <View style={[StyleSheet.absoluteFill, shape, { backgroundColor: mixHex(colors.paper, '#000000', 0.14), transform: [{ translateX: 3 }, { translateY: 3 }], opacity: 0.75 }]} />}
-        <View style={[shape, { backgroundColor: paper ?? colors.panel, paddingLeft: spacing.gutter + spacing.sm, paddingRight: spacing.gutter, paddingTop: spacing.lg, paddingBottom: spacing.md, boxShadow: theme.shadow(undefined, 1) }, style]}>
-          <Texture kind="paper" radius={7} opacity={0.35} />
+        <View style={[shape, { paddingLeft: spacing.gutter + spacing.sm, paddingRight: spacing.gutter, paddingTop: spacing.lg, paddingBottom: spacing.md }, style]}>
+          {/* The sheet itself (paper, shadow, grain). While the card isn't one texture (something inside it moves),
+              the sheet still is: its shadow, with uneven corners, was re-masked in software every frame (~10 ms). */}
+          <Raster enabled={!raster} style={StyleSheet.absoluteFill}>
+            <View pointerEvents="none" style={[shape, { flex: 1, backgroundColor: paper ?? colors.panel, boxShadow: theme.shadow(undefined, 1) }]}>
+              <Texture kind="paper" radius={7} opacity={0.35} />
+            </View>
+          </Raster>
           {children}
         </View>
       </View>
@@ -351,6 +349,15 @@ export function useInkCard(): { bg: string; ink: string; muted: string; accent: 
 /** How much lighter than the bar a card is by lamplight, so it stands off the dark page. */
 const CARD_LIFT_NIGHT = 0.07;
 
+/** A bar card's face (Chat's friend rows): lifted off the page, a fine gilt rim, a soft gilt glow and a lit top edge. */
+export function barCardFace(theme: ReturnType<typeof useTheme>, bg: string): ViewStyle {
+  return {
+    backgroundColor: theme.dark ? mixHex(bg, '#FFFFFF', CARD_LIFT_NIGHT) : bg,
+    borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(theme.colors.gilt, theme.dark ? 0.35 : 0.3),
+    boxShadow: `${theme.shadow(undefined, theme.dark ? 1.4 : 1.8)}, 0px 0px 18px ${withAlpha(theme.colors.gilt, theme.dark ? 0.22 : 0.16)}, inset 0px 1px 0px ${withAlpha('#FFFFFF', theme.dark ? 0.12 : 0.7)}`,
+  };
+}
+
 export function BarCard({ children, style, raster = true, radius = 18 }: { children: ReactNode; style?: StyleProp<ViewStyle>; raster?: boolean; radius?: number }) {
   const theme = useTheme();
   const card = useInkCard();
@@ -359,9 +366,7 @@ export function BarCard({ children, style, raster = true, radius = 18 }: { child
       <View style={[{
         // Lifted off the page so each card reads on its own: a touch lighter than the bar by lamplight, a soft glow of
         // the gilt behind it, a lit top edge, and a fine rim.
-        borderRadius: radius, backgroundColor: theme.dark ? mixHex(card.bg, '#FFFFFF', CARD_LIFT_NIGHT) : card.bg, overflow: 'hidden',
-        borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(theme.colors.gilt, theme.dark ? 0.35 : 0.3),
-        boxShadow: `${theme.shadow(undefined, theme.dark ? 1.4 : 1.8)}, 0px 0px 18px ${withAlpha(theme.colors.gilt, theme.dark ? 0.22 : 0.16)}, inset 0px 1px 0px ${withAlpha('#FFFFFF', theme.dark ? 0.12 : 0.7)}`,
+        borderRadius: radius, overflow: 'hidden', ...barCardFace(theme, card.bg),
       }, style]}>
         <Texture kind="paper" opacity={card.texture} radius={radius} />
         <Stitches radius={radius} />
@@ -380,6 +385,34 @@ export function BarButton({ size, children }: { size: number; children?: ReactNo
       <Texture kind="paper" opacity={card.texture} radius={size / 2} />
       <Stitches radius={size / 2} />
       {children}
+    </View>
+  );
+}
+
+/** Where a labelled bar button sits along the foot of a page (absolute: `left` from the page's left edge). */
+export interface BarSlot {
+  left: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * A labelled capsule made like `BarButton` (the bar's paper, grain, stitches and shadow): an icon and a short word, for
+ * actions that sit side by side at the foot of a page (Chat's Search and Add friend), where a round icon alone left
+ * people guessing.
+ */
+export function BarCapsule({ width, height, icon, label, children }: { width: number; height: number; icon: IconName; label: string; children?: ReactNode }) {
+  const theme = useTheme();
+  const card = useInkCard();
+  const { typography, spacing, sizes } = theme;
+  return (
+    <View style={{ width, height, borderRadius: height / 2, backgroundColor: card.bg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+      gap: spacing.sm, paddingHorizontal: spacing.md, boxShadow: theme.shadow(undefined, 1.6) }}>
+      <Texture kind="paper" opacity={card.texture} radius={height / 2} />
+      <Stitches radius={height / 2} />
+      {children ?? <Ionicons name={icon} size={sizes.icon - 4} color={card.ink} />}
+      {/* The tail: Android under-measures the hand and would drop the end of the word. */}
+      <Text numberOfLines={1} style={[typography.small, { color: card.ink, fontSize: 16, lineHeight: 20, fontWeight: '700', flexShrink: 1 }]}>{label}{HAND_TAIL}</Text>
     </View>
   );
 }

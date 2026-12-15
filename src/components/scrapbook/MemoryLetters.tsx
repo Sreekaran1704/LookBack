@@ -14,7 +14,7 @@ import type { Entry } from '../../data';
 import type { ReceivedLetter } from '../../data/sharingRepository';
 import { sameDayNames } from '../../lib/sameDay';
 import { formatDisplayDate, parseLocalDate, yearsAgoLabel, yearsBetween } from '../../lib/dates';
-import { gestureEndHaptic, gestureStartHaptic, selectHaptic, toggleHaptic } from '../../lib/haptics';
+import { flapHaptic, gestureStartHaptic, pageFlickHaptic, selectHaptic } from '../../lib/haptics';
 import { seededRng } from '../../lib/seeded';
 import { mixHex, useTheme, withAlpha } from '../../theme';
 import { useProfile } from '../../hooks/useData';
@@ -71,40 +71,6 @@ const SEAL = 34;
 /** How long after a tap the envelope stays live (the flap and letter spring), before it is cached again. */
 const SETTLE_MS = 900;
 
-/** A small paper envelope for the pages that come back between anniversaries. */
-export function LookbackLetter({ label, onPress }: { label: string; onPress: () => void }) {
-  const { colors, spacing, typography, radii, sizes, opacity } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        alignSelf: 'center',
-        width: '82%',
-        minHeight: sizes.rowHeight,
-        marginTop: spacing.md,
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.sm,
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: colors.gilt,
-        borderRadius: radii.paper,
-        backgroundColor: colors.paper,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        opacity: pressed ? opacity.pressed : 1,
-      })}
-    >
-      <View style={{ padding: spacing.xs, borderWidth: StyleSheet.hairlineWidth, borderStyle: 'dashed', borderColor: colors.sepia }}>
-        <Ionicons name="mail-outline" size={sizes.iconSmall} color={colors.sepia} />
-      </View>
-      <Text style={[typography.caption, { color: colors.ink, flex: 1 }]}>{label}</Text>
-      <Ionicons name="chevron-forward" size={sizes.iconSmall} color={colors.inkMuted} />
-    </Pressable>
-  );
-}
-
 /**
  * "On this day" as letters from your past self: one cream envelope per earlier year, sealed with wax pressed with
  * the diary's stamp, a postage stamp with the year and today's postmark. Tap an envelope and its flap opens and
@@ -152,7 +118,7 @@ function LetterDeck({ entries, today, paired, onOpen, width }: Props & { width: 
 
   // Send the top letter to the back of the deck; it slides back in from the side it was thrown to.
   const cycle = (x: number) => {
-    gestureEndHaptic();
+    pageFlickHaptic();
     setExit((e) => ({ index: front, x, n: (e?.n ?? 0) + 1 }));
     setOrder((o) => [...o.slice(1), ...o.slice(0, 1)]);
     dragX.set(0);
@@ -357,7 +323,7 @@ export function Letter({ samplePhoto, entry, today, width, onOpen, first, perch 
 
   const flapPath = `M 0 0 L ${width} 0 L ${width / 2 + 6} ${flapH - 6} Q ${width / 2} ${flapH} ${width / 2 - 6} ${flapH - 6} Z`;
   const finishPeel = (next: boolean) => {
-    if (next !== open) toggleHaptic(next);
+    if (next !== open) flapHaptic(next);
     setOpen(next);
     setSettling(true);
     if (settleTimer.current) clearTimeout(settleTimer.current);

@@ -1,5 +1,5 @@
 import { diaryTarget } from '../keepsakeTargets';
-import type { MonthlyKeepsake } from '../../lib/memoryKeepsakes';
+import type { Charm } from '../../lib/charmCollection';
 import { Image } from 'expo-image';
 import { memo, useRef, type ComponentRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -16,7 +16,7 @@ import { ENAMELS, GOLD_LIGHT as BRACELET_GOLD } from '../../theme/keepsake';
 
 interface Props {
   bookmark?: string;
-  diaryCharms?: readonly MonthlyKeepsake[];
+  diaryCharms?: readonly Charm[];
   year: number;
   count: number;
   /** Whole years since this diary's year (0 = this year's). Older spines look more worn. */
@@ -204,7 +204,7 @@ export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, 
               </Text>
             </View>
             {diaryCharms.map((charm, index) => (
-              <View key={charm.month} collapsable={false} ref={index === 0 && onPress && year === new Date().getFullYear() ? diaryTarget : undefined} pointerEvents="none" style={{ position: 'absolute', top: h * 0.21 + index * 8, right: 5, width: 8, height: 8,
+              <View key={charm.key} collapsable={false} ref={index === 0 && onPress && year === new Date().getFullYear() ? diaryTarget : undefined} pointerEvents="none" style={{ position: 'absolute', top: h * 0.21 + index * 8, right: 5, width: 8, height: 8,
                 padding: 1, borderRadius: 4, borderWidth: 1, borderColor: SPINE_GILT, backgroundColor: CHARM_SEAT }}>
                 <View style={{ flex: 1, borderRadius: 3, backgroundColor: withAlpha(SPINE_GILT, 0.15 + 0.85 * charm.progress / charm.goal) }} />
               </View>

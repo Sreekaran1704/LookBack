@@ -1,11 +1,12 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { Alert, Linking, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { DiaryDock } from '../components/DiaryDock';
-import { ListGroup, ListRow } from '../components/ListParts';
-import { PageFooter, PageHeader, usePageContentStyle } from '../components/Screen';
+import { ListGroup, ListRow, Toggle } from '../components/ListParts';
+import { setLeftHanded, useLeftHanded } from '../hooks/useHand';
+import { PageHeader, usePageContentStyle } from '../components/Screen';
 import { useStatusPill } from '../components/StatusPill';
 import { PaperBackground } from '../components/scrapbook/PaperBackground';
 import { cycleAppIcon } from '../device/appIcon';
@@ -13,7 +14,7 @@ import { clearSampleEntries, seedSampleEntries } from '../dev/seed';
 import { clearSampleFriend, seedSampleFriend } from '../dev/seedFriend';
 import { useToday } from '../hooks/useData';
 import { parseLocalDate, toLocalDate } from '../lib/dates';
-import { revealKeepsake } from '../components/KeepsakeReveal';
+import { CharmPreview, revealKeepsake } from '../components/KeepsakeReveal';
 import { SHOW_DEV_TOOLS } from '../lib/flags';
 import { settingsRepository } from '../data';
 import { sendTestNotification } from '../notifications/scheduler';
@@ -35,11 +36,11 @@ function SettingsScreen() {
       <Animated.ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={pageContent}>
         <PageHeader title="Settings" accent={palette.secondary} />
 
+        <HandGroup />
         <AboutGroup />
         <HelpGroup />
         {SHOW_DEV_TOOLS ? <DeveloperGroup /> : null}
 
-        <PageFooter label="the last page · settings" />
       </Animated.ScrollView>
       <DiaryDock actions={[{ key: 'back', label: 'Back', icon: 'chevron-back', onPress: () => router.back() }]} />
     </View>
@@ -49,6 +50,16 @@ function SettingsScreen() {
 const PRIVACY_URL = 'https://sreekaran1704.github.io/LookBack/privacy/';
 /** Where to reach the developer (App Store rule 1.2 wants it in apps where people talk to each other). */
 const CONTACT_URL = 'https://github.com/Sreekaran1704/LookBack/issues';
+
+/** How the phone is held: left-handed puts the floating round buttons on the left. */
+function HandGroup() {
+  const left = useLeftHanded();
+  return (
+    <ListGroup title="Hands">
+      <ListRow icon="hand-left-outline" label="Left-handed" right={<Toggle value={left} onChange={setLeftHanded} label="Put the round buttons on the left" />} />
+    </ListGroup>
+  );
+}
 
 /** The version, the first page again, the privacy policy and how to reach the developer. */
 function AboutGroup() {
@@ -70,8 +81,11 @@ function HelpGroup() {
 }
 
 function DeveloperGroup() {
+  const [preview, setPreview] = useState(false);
   const statusPill = useStatusPill();
   return (
+    <>
+    {preview && <CharmPreview onDone={() => setPreview(false)} />}
     <ListGroup title="Developer">
       <ListRow icon="add-circle-outline" label="Seed sample memories"
         onPress={async () => {
@@ -94,8 +108,17 @@ function DeveloperGroup() {
           }
         }} />
       <ListRow icon="megaphone-outline" label="Show What's new next start" onPress={async () => { await settingsRepository.setWhatsNewSeen('0.0.0'); statusPill.show("What's new shows the next time LookBack starts"); }} />
+      <ListRow icon="sparkles-outline" label="Preview all charms" onPress={() => setPreview(true)} />
       <ListRow icon="gift-outline" label="Show the charm pop-up" onPress={() => revealKeepsake(toLocalDate(new Date()))} />
+      <ListRow icon="analytics-outline" label="Smart reminders: show state"
+        onPress={async () => Alert.alert('Smart reminders', await (await import('../dev/smartReminders')).smartReminderState())} />
       <ListRow icon="happy-outline" label="Next icon mood" onPress={async () => statusPill.show(`Icon: ${await cycleAppIcon()} (see your app drawer)`)} />
+      <ListRow icon="chatbubble-outline" label="Sam sends messages"
+        onPress={async () => { (await import('../dev/notifyDemo')).samSendsMessages(); statusPill.show('Sam is writing…'); }} />
+      <ListRow icon="mail-outline" label="Sam gives a memory"
+        onPress={async () => { (await import('../dev/notifyDemo')).samGivesMemory(); statusPill.show('Sam is giving you a memory…'); }} />
+      <ListRow icon="download-outline" label="Show a download"
+        onPress={async () => (await import('../dev/notifyDemo')).downloadDemo()} />
       <ListRow icon="notifications-outline" label="Send test notification"
         onPress={async () => {
           const ok = await sendTestNotification();
@@ -103,6 +126,7 @@ function DeveloperGroup() {
           else Alert.alert('Notifications are off', 'Allow notifications to test reminders.');
         }} />
     </ListGroup>
+    </>
   );
 }
 

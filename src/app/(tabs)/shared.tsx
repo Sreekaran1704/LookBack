@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useIsFocused } from 'expo-router';
-import { memo, useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { memo, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Keyboard, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { PillButton } from '../../components/Buttons';
 import { useNavScroll } from '../../components/NavBar';
@@ -11,17 +11,19 @@ import { PressableScale } from '../../components/PressableScale';
 import { FRIEND_SEARCH_FROM } from '../../components/FriendSearch';
 import { SearchCapsule, SearchShell } from '../../components/PageSearch';
 import { searchFriends } from '../../lib/friendSearch';
+import { searchMessages } from '../../lib/chatSearch';
+import { SectionLabel } from '../../components/ListParts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PAPER_TABS_H } from '../../components/PaperTabs';
 import { PersonSeal } from '../../components/PersonSeal';
-import { BarCard, PageFooter, PageHeader, Panel, usePageContentStyle, useInkCard } from '../../components/Screen';
+import { BarCard, PageHeader, Panel, usePageContentStyle, useInkCard, type BarSlot } from '../../components/Screen';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { usePageActive } from '../../components/PageActive';
 import { sheetIn } from '../../components/transitions';
 import { accountRepository, type AccountStatus } from '../../data';
 import { addBack, addPersonAndTell, notNowAddBack } from '../../data/social/postman';
 import { useProfile } from '../../hooks/useData';
-import { useAddBackRequests, useAllGivenPages, useGonePeople, usePeople, useReceivedLetters, useUnreadMessages, warmThreads } from '../../hooks/useSharing';
+import { useAddBackRequests, useAllGivenPages, useAllMessages, useGonePeople, usePeople, useReceivedLetters, useUnreadMessages, warmThreads } from '../../hooks/useSharing';
 import { formatDisplayDate, toLocalDate } from '../../lib/dates';
 import { groupByPerson } from '../../lib/sharedPeople';
 import { latestGiven, sentWord } from '../../lib/sentStatus';
@@ -29,18 +31,44 @@ import { useTheme, withAlpha } from '../../theme';
 
 /**
  * Shared: the pages people gave you, and your people (each with their seal), passed phone to phone like AirDrop.
- * Built for one hand: the reading sits at the top, and what you tap (Add friend, which opens into Scan and My code) is
- * at the bottom right, just above the bar. To give a page, open it and tap Give.
+ * Built for one hand: a short list of friends rests at the foot of the page, the newest nearest the thumb, just above
+ * two labelled buttons, Search and Add friend (which opens into Scan and My code). A longer list opens scrolled to its
+ * foot and scrolls up through older chats. To give a page, open it and tap Give.
  */
 function SharedScreen() {
   const theme = useTheme();
   const bar = useInkCard();
   const { colors, typography, spacing, control } = theme;
   const insets = useSafeAreaInsets();
-  const dialSpace = control.height + control.stitchInset * 2 + spacing.md;
+  // Searching filters the friends in place (see below).
+  const [searching, setSearching] = useState(false);
+  const { width } = useWindowDimensions();
+  // Search and Add friend side by side along the foot, just above the bar (Add friend alone, full width, with no friends).
+  const actionsBottom = PAPER_TABS_H + insets.bottom + spacing.md;
+  const half = (width - spacing.gutter * 2 - spacing.md) / 2;
+  const searchSlot: BarSlot = { left: spacing.gutter, width: half, height: control.height };
+  const addSlot = (both: boolean): BarSlot => both
+    ? { left: spacing.gutter + half + spacing.md, width: half, height: control.height }
+    : { left: spacing.gutter, width: width - spacing.gutter * 2, height: control.height };
+  const scroll = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
+  // A list longer than the page opens at its foot (the newest), once; after that the scroll stays where you leave it.
+  const openedAtFoot = useRef(false);
+  // Searching: the friends rest at the foot, so the keyboard would cover them. Leave its height at the foot of the
+  // page (less the bar's, which steps aside) and keep the list scrolled down, so the matches sit just above the capsule.
+  const [keyboardH, setKeyboardH] = useState(0);
+  useEffect(() => {
+    if (!searching) return;
+    const show = Keyboard.addListener('keyboardDidShow', (e) => setKeyboardH(e.endCoordinates.height));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardH(0));
+    return () => {
+      show.remove();
+      hide.remove();
+      setKeyboardH(0);
+    };
+  }, [searching]);
+  const searchRoom = searching ? Math.max(0, keyboardH - PAPER_TABS_H - insets.bottom) : 0;
   // Searching filters the list right here: the round search button at the foot stretches into the bar, and the friends
   // above it narrow as you type (no separate search page). While it's open, Add friend steps aside.
-  const [searching, setSearching] = useState(false);
   const [term, setTerm] = useState('');
   const reduceMotion = useReducedMotion();
   const content = usePageContentStyle();
@@ -84,6 +112,9 @@ function SharedScreen() {
   const lastSent = (id: string) => latestGiven(given.filter((x) => x.personId === id));
   const groups = groupByPerson(people, letters);
   const shown = term.trim() ? searchFriends(term.trim(), groups).map((m) => m.item) : groups;
+  // The search finds words in your chats too, under the friends (newest first; a tap opens that chat).
+  const allMessages = useAllMessages(groups.map((g) => g.id), searching);
+  const messageHits = term.trim() ? searchMessages(term, allMessages.filter((m) => !m.opensAt || m.unwrapped || (m.mine && m.opensAt <= new Date().toISOString())), (id) => groups.find((g) => g.id === id)?.name ?? '') : [];
   // What's worth reading about a friend, under their name (the same line in the list and in the search).
   const statusFor = (g: (typeof groups)[number]): string => {
     const chats = unreadChat.get(g.id) ?? 0;
@@ -110,11 +141,19 @@ function SharedScreen() {
   return (
     <View style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
-      <Animated.ScrollView contentContainerStyle={[content, { flexGrow: 1 }]} onScroll={onScroll} scrollEventThrottle={16}>
+      <Animated.ScrollView ref={scroll} contentContainerStyle={[content, { flexGrow: 1 }]} onScroll={onScroll} scrollEventThrottle={16}
+        onContentSizeChange={() => {
+          // While searching, the matches stay down by the capsule as the list narrows.
+          if (searching) {
+            scroll.current?.scrollToEnd({ animated: false });
+            return;
+          }
+          if (openedAtFoot.current || !groups.length) return;
+          openedAtFoot.current = true;
+          scroll.current?.scrollToEnd({ animated: false });
+        }}>
         {topFriend ? <ChatPreloader id={topFriend} /> : null}
         <PageHeader title="Chat" accent={colors.gilt} buddy={false} />
-        {/* Friends read top-down from just under the title (pushed to the bottom, a short list floated in the middle).
-            What you tap to add someone is the round button at the bottom right, under the thumb. */}
         {!account ? null : !me ? (
           <Panel bar>
             <Text style={[typography.heading, { color: bar.ink }]}>Give a page to someone you trust</Text>
@@ -126,7 +165,8 @@ function SharedScreen() {
             {account.available ? <PillButton label="Connect on You" icon="person-circle-outline" tone="dark" large onPress={() => router.navigate('/you')} /> : null}
           </Panel>
         ) : (
-          <>
+          // At the foot of the page (marginTop auto), where the thumb is: a short list rests just above Search and Add friend.
+          <View style={{ marginTop: 'auto', gap: spacing.xxl }}>
             {/* Like Snapchat's "Added me": people who added you, waiting for you to add them back. */}
             {requests.length ? (
               <Panel bar>
@@ -148,9 +188,10 @@ function SharedScreen() {
                 ))}
               </Panel>
             ) : null}
-            {/* Friends as a list (no heading: the page is called Chat): portrait, name, one short status. */}
+            {/* Friends as a list (no heading: the page is called Chat): portrait, name, one short status. Most recent at
+                the foot, nearest the buttons, so the list reads upward into older chats. */}
             <View style={{ gap: spacing.md }}>
-              {shown.map((g) => {
+              {[...shown].reverse().map((g) => {
                 const chats = unreadChat.get(g.id) ?? 0;
                 const sent = lastSent(g.id);
                 const detail = g.person && gone.has(g.id) ? 'account gone'
@@ -183,7 +224,28 @@ function SharedScreen() {
                   </PressableScale>
                 );
               })}
-              {term && !shown.length ? <Text style={[typography.small, { color: colors.onDeskMuted, textAlign: 'center' }]}>No friend by that name.</Text> : null}
+              {messageHits.length ? (
+                <View style={{ gap: spacing.sm, marginTop: shown.length ? spacing.md : 0 }}>
+                  <SectionLabel title="In your chats" />
+                  {messageHits.map((hit) => (
+                    <PressableScale key={hit.id} onPress={() => router.push({ pathname: '/person/[id]', params: { id: hit.personId } })}
+                      accessibilityRole="button" accessibilityLabel={`${hit.mine ? 'You' : hit.name}: ${hit.excerpt}`}>
+                      <BarCard style={{ paddingVertical: spacing.sm, paddingHorizontal: spacing.md + 4, gap: 2 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>
+                          <Text numberOfLines={1} style={[typography.print, { color: bar.ink, flex: 1 }]}>{hit.mine ? `You → ${hit.name}` : hit.name}</Text>
+                          <Text style={[typography.caption, { color: bar.muted, fontSize: 13 }]}>{formatDisplayDate(toLocalDate(new Date(hit.at)))}</Text>
+                        </View>
+                        <Text numberOfLines={2} style={[typography.hand, { color: bar.muted, fontSize: 17, lineHeight: 22 }]}>
+                          {marked(hit.excerpt, hit.ranges).map((part, i) => (
+                            <Text key={i} style={part.on ? { color: bar.ink, backgroundColor: withAlpha(colors.gilt, 0.35) } : undefined}>{part.text}</Text>
+                          ))}
+                        </Text>
+                      </BarCard>
+                    </PressableScale>
+                  ))}
+                </View>
+              ) : null}
+              {term && !shown.length && !messageHits.length ? <Text style={[typography.small, { color: colors.onDeskMuted, textAlign: 'center' }]}>Nothing by that name or in your chats.</Text> : null}
               {groups.length ? null : (
                 <Panel bar style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm }}>
                   <Ionicons name="person-add-outline" size={18} color={bar.ink} style={{ marginTop: 2 }} />
@@ -191,27 +253,25 @@ function SharedScreen() {
                 </Panel>
               )}
             </View>
-
-          </>
+          </View>
         )}
         {problem ? (
           <Text accessibilityRole="alert" style={[typography.print, { color: colors.onDesk }]}>
             {problem}
           </Text>
         ) : null}
-        <PageFooter label="shared · phone to phone" />
-        {/* Room for the Add friend and search buttons, under the footer so they never sit on it. */}
-        {account && me ? <View style={{ height: dialSpace + (groups.length >= FRIEND_SEARCH_FROM ? ADD_FRIEND_SIZE + spacing.md : 0) }} /> : null}
+        {/* Room for Search and Add friend, so the last friend rests just above them. */}
+        {account && me ? <View style={{ height: control.height + spacing.md + searchRoom }} /> : null}
       </Animated.ScrollView>
       {account && me && groups.length >= FRIEND_SEARCH_FROM ? (
-        <SearchCapsule bottom={PAPER_TABS_H + insets.bottom + spacing.md} label="Search friends" onOpenChange={setSearching}
+        <SearchCapsule bottom={actionsBottom} slot={searchSlot} label="Search friends and chats" onOpenChange={setSearching}
           panel={(from, at, onClosed) => (
             <SearchShell inline from={from} right={at} onClosed={() => { setTerm(''); onClosed(); }} input={term} onInput={setTerm}
-              scrollKey="" label="Search friends" placeholder="A name" headline="" subline="" />
+              scrollKey="" label="Search friends and chats" placeholder="A name or words" headline="" subline="" />
           )} />
       ) : null}
       {account && me && !searching ? (
-        <AddFriendDial bottom={PAPER_TABS_H + insets.bottom + spacing.md + (groups.length >= FRIEND_SEARCH_FROM ? ADD_FRIEND_SIZE + spacing.md : 0)} choices={[
+        <AddFriendDial bottom={actionsBottom} slot={addSlot(groups.length >= FRIEND_SEARCH_FROM)} choices={[
           { key: 'scan', label: 'Scan a friend’s code', detail: 'With the camera or from a photo', icon: 'scan-outline', onPress: () => setScanning(true) },
           { key: 'code', label: 'My code', detail: 'Show it, or share it', icon: 'qr-code-outline', onPress: () => setShowCard(true) },
         ]} />
@@ -260,5 +320,16 @@ function ChatPreloader({ id }: { id: string }) {
 
 export default memo(SharedScreen, () => true);
 
-/** The round search button's size (`SearchCapsule`), so Add friend stacks just above it. */
-const ADD_FRIEND_SIZE = 48;
+/** A piece of text cut into plain and highlighted parts at the given ranges. */
+function marked(text: string, ranges: readonly [number, number][]): { text: string; on: boolean }[] {
+  const parts: { text: string; on: boolean }[] = [];
+  let at = 0;
+  for (const [a, b] of ranges) {
+    if (a < at) continue;
+    if (a > at) parts.push({ text: text.slice(at, a), on: false });
+    parts.push({ text: text.slice(a, b), on: true });
+    at = b;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), on: false });
+  return parts;
+}

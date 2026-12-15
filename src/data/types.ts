@@ -32,6 +32,8 @@ export interface Entry {
   /** What you wrote back to your past self when this memory came back (sepia, under the original), and when. */
   /** Optional handwritten cassette label; older entries have none. */
   voiceTitle?: string | null;
+  /** The voice memory written out in words (on the phone, by Whisper), or null until it has been. */
+  voiceText?: string | null;
   /** Friends mentioned on this page ("with Anitha"). */
   mentions?: Mention[];
   reply: string | null;
@@ -83,4 +85,6 @@ export interface ReminderSettings {
   enabled: boolean;
   hour: number;
   minute: number;
+  /** Write reminder only: the day you said "Keep it" to a better time (it stays quiet a month after). */
+  keptTimeOn?: string | null;
 }

@@ -1,3 +1,5 @@
+import { CharmArt, CharmLayer } from '../CharmArt';
+import { useCharms } from '../../hooks/useCharms';
 import { memo, useEffect, useMemo } from 'react';
 import { PixelRatio, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useFrameCallback, useReducedMotion, useSharedValue, type SharedValue } from 'react-native-reanimated';
@@ -5,7 +7,7 @@ import { reelSpeedStep, reelTarget } from '../../lib/reelMotor';
 import { Canvas, Image, ImageSVG, Skia, type SkImage, type SkSVG } from '@shopify/react-native-skia';
 import { useTheme, type CassetteStyle } from '../../theme';
 import { cassetteArtwork, cassetteHub, cassetteSvgDocument } from '../../theme/cassetteArtwork';
-import { CASSETTE_HEIGHT, CASSETTE_HUB_X, CASSETTE_HUB_Y, CASSETTE_WIDTH, cassetteFace, reelPeriod } from '../../theme/cassetteFaces';
+import { CASSETTE_HEIGHT, CASSETTE_HUB_X, CASSETTE_HUB_Y, CASSETTE_WIDTH, cassetteBrand, cassetteFace, reelPeriod } from '../../theme/cassetteFaces';
 
 interface Props {
   width: number;
@@ -155,14 +157,19 @@ export const Cassette = memo(function Cassette({ width, title, detail, played = 
   const ownHubs = !!reels || (spinning !== undefined && !reduceMotion && (width >= 110 || spinning));
   // Tape wound in steps of 1%: a recording redraws 100 times a minute at most, and those drawings are kept.
   const wound = Math.round(played * 100) / 100;
-  const artworkXml = useMemo(() => cassetteSvgDocument(cassetteArtwork(look, wound, !ownHubs)).replace(FIXED_SIZE, ''), [look, wound, ownHubs]);
+  const { placed } = useCharms();
+  const personal = !style && !reels && (title !== 'LookBack' || detail !== 'C·365');
+  const hubs = personal ? placed.find((a) => a.design === 18) : undefined;
+  const branded = title === 'LookBack';
+  const artworkXml = useMemo(() => cassetteSvgDocument(cassetteArtwork(look, wound, !ownHubs, branded)).replace(FIXED_SIZE, ''), [look, wound, ownHubs, branded]);
   // While recording the tape winds in 1% steps: one new picture every ~0.6 s, no more work than drawing it live.
   const picture = useMemo(() => paintedFor(artworkXml, width, height), [artworkXml, width, height]);
   const hub = useMemo(() => svgFor(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${HUB_BOX} ${HUB_BOX}">${cassetteHub(look, HUB_BOX / 2, HUB_BOX / 2)}</svg>`), [look]);
   const label = face.label;
+  const brand = branded ? cassetteBrand(look.id) : null;
+  const titleStyle = brand ?? { handwriting: face.handwriting, size: face.handwriting ? 9 : 6.5 };
   const titleWidth = look.id === 'ivory' ? 60 : label.width - 7 - (detail ? 16 : 0);
-  // The blue cassette has no label: its words are cut into the cobalt shell.
-  const light = isLight(look.id === 'blue' ? look.shell[1] : look.label);
+  const light = isLight(look.label);
 
   return (
     <View style={{ width, height, borderRadius: face.corner * unit, boxShadow: `0px ${unit * 1.4}px ${unit * 3}px rgba(0,0,0,0.36)` }}>
@@ -171,23 +178,24 @@ export const Cassette = memo(function Cassette({ width, title, detail, played = 
           ? <Image image={picture} x={0} y={0} width={width} height={height} fit="fill" />
           : <ImageSVG svg={svgFor(artworkXml)} x={0} y={0} width={width} height={height} />}
       </Canvas>
-      {ownHubs ? CASSETTE_HUB_X.map((cx, i) => (
+      {ownHubs || hubs ? CASSETTE_HUB_X.map((cx, i) => (
         <Animated.View key={cx} pointerEvents="none" style={[{
-          position: 'absolute', left: (cx - HUB_BOX / 2) * unit, top: (CASSETTE_HUB_Y - HUB_BOX / 2) * unit,
+          position: 'absolute', left: (cx - (hubs ? 10 : HUB_BOX / 2)) * unit, top: (CASSETTE_HUB_Y - (hubs ? 10 : HUB_BOX / 2)) * unit,
         }, i === 0 ? leftTurn : rightTurn]}>
-          <Canvas style={{ width: HUB_BOX * unit, height: HUB_BOX * unit }}>
+          {hubs ? <CharmArt item={hubs} size={20 * unit} box="125 112 86 86" /> : <Canvas style={{ width: HUB_BOX * unit, height: HUB_BOX * unit }}>
             <ImageSVG svg={hub} x={0} y={0} width={HUB_BOX * unit} height={HUB_BOX * unit} />
-          </Canvas>
+          </Canvas>}
         </Animated.View>
       )) : null}
+      {personal && <CharmLayer category={3} width={width} height={height} excludeReels />}
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <View style={{
           position: 'absolute', left: (label.x + 3.2) * unit, top: label.y * unit,
           width: titleWidth * unit, height: 13.5 * unit, justifyContent: 'center',
         }}>
           <Engraved unit={unit} light={light} numberOfLines={1} adjust minimumFontScale={0.72} style={[
-            face.handwriting ? theme.typography.hand : theme.typography.stamp,
-            { color: look.ink, fontSize: (face.handwriting ? 9 : 6.5) * unit, lineHeight: 11.5 * unit, letterSpacing: 0, paddingRight: unit },
+            titleStyle.handwriting ? theme.typography.hand : theme.typography.stamp,
+            { color: look.ink, fontSize: titleStyle.size * unit, lineHeight: 11.5 * unit, letterSpacing: 0, paddingRight: unit },
           ]}>{title}</Engraved>
         </View>
         {detail ? (

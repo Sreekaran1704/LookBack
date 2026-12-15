@@ -1,23 +1,24 @@
 import { portraitTarget } from './keepsakeTargets';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { useMemo, useRef, type ComponentRef } from 'react';
+import { useMemo, useRef, type ComponentProps, type ComponentRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Entry } from '../data';
 import { useCapsules } from '../hooks/useCapsules';
 import { recentDays, streaks } from '../lib/calendar';
 import { atLocalTime, formatDayMonth, formatDisplayDate, greetingFor, parseLocalDate } from '../lib/dates';
-import { monthlyKeepsake } from '../lib/memoryKeepsakes';
+import { useCharms } from '../hooks/useCharms';
 import { monthName } from '../lib/yearSpread';
 import { useTheme, withAlpha } from '../theme';
 import { GOLD, GOLD_DARK, GOLD_LIGHT, WALNUT_DARK } from '../theme/keepsake';
-import { MemoryKeepsake } from './MemoryKeepsake';
+import { CharmInPlace } from './KeepsakeReveal';
 import { holdPager } from './pagerPosition';
 import { PersonSeal } from './PersonSeal';
 import { useFriendNumber } from '../hooks/useSharing';
 import { PressableScale } from './PressableScale';
 import type { IconName } from './Buttons';
 import { BarBadge, BarCard, DESK_RULE_INSET, HAND_TAIL, Panel, useInkCard } from './Screen';
+import { notchHaptic } from '../lib/haptics';
 
 /** The pieces of Home: the date and a hello at the top, the strip of days (with this month's charms), and the tiles. */
 
@@ -25,8 +26,9 @@ import { BarBadge, BarCard, DESK_RULE_INSET, HAND_TAIL, Panel, useInkCard } from
  * The top of Home: today's date big in gilt ("4 December"), "good morning, Sree" under it, and your portrait on the
  * right (it opens You).
  */
-export function HomeGreeting({ today, name, portrait, charms }: { today: string; name: string; portrait: string | null; charms?: readonly string[] }) {
+export function HomeGreeting({ today, name, portrait }: { today: string; name: string; portrait: string | null }) {
   const { colors, typography, spacing } = useTheme();
+  const worn = useCharms().placed.some((a) => a.category === 2);
   const hello = `${greetingFor(new Date().getHours())}${name ? `, ${name}` : ''}`;
   const friendNumber = useFriendNumber();
   return (
@@ -39,20 +41,20 @@ export function HomeGreeting({ today, name, portrait, charms }: { today: string;
         <Text numberOfLines={2} style={[typography.caption, { color: colors.onDeskMuted }]}>{hello}</Text>
       </View>
       <PressableScale onPress={() => router.push('/portrait')} accessibilityRole="button" accessibilityLabel="Your portrait">
-        <View ref={portraitTarget} collapsable={false} style={{ padding: 2, borderRadius: 6, borderWidth: 1, borderColor: charms?.length ? colors.gilt : 'transparent' }}>
-          <PersonSeal name={name || 'you'} portrait={portrait} size={72} charms={charms} frame={friendNumber} />
+        <View ref={portraitTarget} collapsable={false} style={{ padding: 2, borderRadius: 6, borderWidth: 1, borderColor: worn ? colors.gilt : 'transparent' }}>
+          <PersonSeal name={name || 'you'} portrait={portrait} size={72} personal frame={friendNumber} />
         </View>
       </PressableScale>
     </View>
   );
 }
 
-/** Each day tile in the strip, and the gap between them; the strip shows at least this many days back. */
-/** Each day's place in the strip, and its coin. */
-const DAY_W = 44;
+/** The strip shows exactly this many whole days (its width is shared out among them), and each day's coin. */
+const DAYS_SHOWN = 7;
+const DAY_W_GUESS = 44;
 const COIN = 32;
-/** This month's keepsake, at the streak card's top right. */
-const KEEPSAKE_SIZE = 64;
+/** This month's keepsake, at the streak card's top right: quieter than the run beside it and your portrait above. */
+const KEEPSAKE_SIZE = 50;
 const MIN_DAYS = 30;
 const MAX_DAYS = 730;
 const WEEKDAY = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -73,9 +75,17 @@ export function HomeDays({ entries, today }: { entries: readonly Entry[]; today:
     const since = first ? Math.round((atLocalTime(today, 12).getTime() - atLocalTime(first, 12).getTime()) / 86_400_000) + 1 : 0;
     return recentDays(dates, today, Math.min(MAX_DAYS, Math.max(MIN_DAYS, since)));
   }, [dates, today]);
-  const { year, month } = parseLocalDate(today);
-  const keepsake = useMemo(() => monthlyKeepsake(dates, year, month, today), [dates, year, month, today]);
+  const { month } = parseLocalDate(today);
+  const keepsake = useCharms().items.find((a) => a.key === today.slice(0, 7));
   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
+  const notch = useRef<number | null>(null);
+  // Seven whole days, never a sliver: the strip's width (less its side padding) is shared out among them, and it
+  // stops on a whole day (the review found the first day cut off).
+  const [stripW, setStripW] = useState(0);
+  const pad = spacing.lg - DESK_RULE_INSET - 1;
+  // The padding sits outside the scrolling window, so the window is exactly seven days wide (padding inside it showed
+  // a sliver of an eighth day at the left edge).
+  const DAY_W = stripW > 0 ? stripW / DAYS_SHOWN : DAY_W_GUESS;
   // Where the run ends: today once it's written, otherwise yesterday (the run still stands until today is over).
   const runEnd = current === 0 ? null : byDate.has(today) ? today : days[days.length - 2]?.date ?? null;
   const best = Math.max(longest, current);
@@ -96,19 +106,23 @@ export function HomeDays({ entries, today }: { entries: readonly Entry[]; today:
         </View>
         {/* This month's keepsake, standing free on the leather; it opens Keepsakes. */}
         <PressableScale onPress={() => router.navigate('/keepsakes')} accessibilityRole="button" hitSlop={8}
-          accessibilityLabel={`${monthName(month)}'s ${keepsake.title}, ${keepsake.progress} of ${keepsake.goal}. See your charms`}
+          accessibilityLabel={`${monthName(month)}'s ${keepsake?.title ?? 'mystery charm'}. See your charms`}
           style={{ alignItems: 'center', gap: 2 }}>
-          <MemoryKeepsake item={keepsake} size={KEEPSAKE_SIZE} />
-          <Text style={[typography.stamp, { color: card.gilt, fontSize: 10, lineHeight: 13, fontVariant: ['lining-nums'] }]}>{`${keepsake.progress} OF ${keepsake.goal}`}</Text>
+          {keepsake ? <CharmInPlace item={keepsake} size={KEEPSAKE_SIZE} alone /> : <Text style={[typography.title,{color:card.gilt}]}>?</Text>}
+          <Text style={[typography.stamp, { color: card.inkMuted, fontSize: 10, lineHeight: 13, fontVariant: ['lining-nums'] }]}>{keepsake ? `${keepsake.progress} OF ${keepsake.goal}` : 'MYSTERY'}</Text>
         </PressableScale>
       </View>
       <ScrollView
         ref={strip}
         // A new length (pages from an earlier start restored or removed) builds the strip afresh: Android keeps the old
         // scroll position when the content shrinks, which left the strip scrolled past its end, blank.
-        key={days.length}
+        // …and so does a new day width (known once the strip is measured), for the same reason.
+        key={`${days.length}:${Math.round(DAY_W * 10)}`}
         horizontal
-        style={{ marginHorizontal: DESK_RULE_INSET + 1, overflow: 'hidden' }}
+        style={{ marginHorizontal: DESK_RULE_INSET + 1 + pad, overflow: 'hidden' }}
+        onLayout={(e) => { const w = e.nativeEvent.layout.width; if (Math.abs(w - stripW) > 0.5) setStripW(w); }}
+        snapToInterval={DAY_W}
+        decelerationRate="fast"
         showsHorizontalScrollIndicator={false}
         onContentSizeChange={() => strip.current?.scrollToEnd({ animated: false })}
         // A sideways drag here moves the days, not the page: hold the page slider while a finger is down.
@@ -116,7 +130,14 @@ export function HomeDays({ entries, today }: { entries: readonly Entry[]; today:
         onTouchEnd={() => holdPager(false)}
         onTouchCancel={() => holdPager(false)}
         onMomentumScrollEnd={() => holdPager(false)}
-        contentContainerStyle={{ paddingHorizontal: spacing.lg - DESK_RULE_INSET - 1, paddingTop: 2, paddingBottom: 4 }}
+        // A notch for each day passing under the finger, like a dial (none on the first layout's jump to the end).
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          const at = Math.round(e.nativeEvent.contentOffset.x / DAY_W);
+          if (notch.current !== null && at !== notch.current) notchHaptic();
+          notch.current = at;
+        }}
+        contentContainerStyle={{ paddingTop: 2, paddingBottom: 4 }}
       >
         {days.map((day, i) => {
           const entry = byDate.get(day.date);
@@ -190,11 +211,14 @@ function Tile({ icon, title, line, label, onPress }: { icon: IconName; title: st
  * For later: a letter to your future self, and (only once the year is bound, at wrapped time) your year as a little
  * book. Each tile is a full-width row.
  */
-export function HomeTiles({ today, reviewYear }: { today: string; reviewYear: number | undefined }) {
+export type LookbackTile = { key: string; icon: ComponentProps<typeof Ionicons>['name']; title: string; line: string; label: string; onPress: () => void };
+
+export function HomeTiles({ today, reviewYear, lookbacks = [] }: { today: string; reviewYear: number | undefined; lookbacks?: readonly LookbackTile[] }) {
   const { spacing } = useTheme();
   const sealed = useCapsules().filter((c) => c.opensOn > today).length;
   return (
     <View style={{ gap: spacing.md }}>
+      {lookbacks.map((t) => <Tile key={t.key} icon={t.icon} title={t.title} line={t.line} label={t.label} onPress={t.onPress} />)}
       <Tile icon="mail-outline" title="Future me" line={sealed ? `${sealed} sealed · write another` : 'Seal a letter for a day to come'}
         label="Write a letter to your future self" onPress={() => router.push('/capsule/new')} />
       {reviewYear !== undefined ? (

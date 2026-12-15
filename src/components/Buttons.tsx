@@ -5,6 +5,7 @@ import { control, useTheme } from '../theme';
 import { Stitches, WashIn } from './PaperTabs';
 import { Texture } from './scrapbook/Texture';
 import { PressableScale } from './PressableScale';
+import { HAND_TAIL } from './Screen';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -77,8 +78,9 @@ export function PillButton({ label, icon, tone = 'paper', large = false, onPress
       <Stitches />
       {wash ? <WashIn color={wash} /> : null}
       {icon ? <Ionicons name={icon} size={large ? sizes.icon - 2 : sizes.iconSmall + 1} color={ink} /> : null}
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[typography.small, { color: ink, fontSize: large ? 16 : 15, lineHeight: large ? 20 : 19, fontWeight: '700', flexShrink: 1, paddingRight: 0 }]}>
-        {label}
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[typography.small, { color: ink, fontSize: large ? 16 : 15, lineHeight: large ? 20 : 19, fontWeight: '700', flexShrink: 1, paddingRight: 0 }, (large || grow) && !icon ? styles.fill : null]}>
+        {/* The tail: Android under-measures the hand and would drop the last word ("Reply to your past"). */}
+        {label}{HAND_TAIL}
       </Text>
     </>
   );
@@ -114,5 +116,7 @@ const styles = StyleSheet.create({
   pill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   hug: { alignSelf: 'flex-start' },
   stretch: { alignSelf: 'stretch' },
+  // A shrink-wrapped label in a wide pill loses its last word on Android ("Wear on" for "Wear on portrait").
+  fill: { flex: 1, textAlign: 'center' },
   grow: { flex: 1, paddingHorizontal: 12 },
 });

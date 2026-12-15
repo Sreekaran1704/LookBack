@@ -26,6 +26,11 @@ export interface EntriesRepository {
   /** Writes back to your past self on a memory that came back (empty text takes the reply away). */
   writeBack(id: string, reply: string): Promise<Entry>;
   labelVoice(id: string, title: string): Promise<void>;
+  /**
+   * Saves a voice memory's words ('' = listened to, nothing to write; null = not yet); ignored when the recording has
+   * changed since `voicePath`.
+   */
+  setVoiceText(id: string, voicePath: string, text: string | null): Promise<void>;
   /** Inserts an entry as-is (used by the dev seeder and, later, restore). */
   insertRaw(entry: Entry): Promise<void>;
   /**
@@ -59,10 +64,11 @@ interface EntryRow {
   replied_at: string | null;
   voice_title: string | null;
   mentions: string | null;
+  voice_text: string | null;
 }
 
-const COLUMNS = 'id, local_date, text, photo_uri, created_at, updated_at, object_type, tape_pattern, sticker, sticker_color, tape_color, voice_uri, voice_wave, voice_ms, reply, replied_at, voice_title, mentions';
-const PLACEHOLDERS = '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+const COLUMNS = 'id, local_date, text, photo_uri, created_at, updated_at, object_type, tape_pattern, sticker, sticker_color, tape_color, voice_uri, voice_wave, voice_ms, reply, replied_at, voice_title, mentions, voice_text';
+const PLACEHOLDERS = '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
 
 function toEntry(row: EntryRow): Entry {
   return {
@@ -84,11 +90,12 @@ function toEntry(row: EntryRow): Entry {
     repliedAt: row.replied_at,
     voiceTitle: row.voice_title ?? null,
     mentions: parseMentions(row.mentions),
+    voiceText: row.voice_text ?? null,
   };
 }
 
 function rowValues(e: Entry) {
-  return [e.id, e.localDate, e.text, e.photoPath, e.createdAt, e.updatedAt, e.objectType, e.tapePattern, e.sticker, e.stickerColor, e.tapeColor, e.voicePath, encodeWave(e.voiceWave), e.voiceMs, e.reply, e.repliedAt, e.voiceTitle ?? null, encodeMentions(e.mentions)] as const;
+  return [e.id, e.localDate, e.text, e.photoPath, e.createdAt, e.updatedAt, e.objectType, e.tapePattern, e.sticker, e.stickerColor, e.tapeColor, e.voicePath, encodeWave(e.voiceWave), e.voiceMs, e.reply, e.repliedAt, e.voiceTitle ?? null, encodeMentions(e.mentions), e.voiceText ?? null] as const;
 }
 
 function createSqliteEntriesRepository(): EntriesRepository {
@@ -162,6 +169,8 @@ function createSqliteEntriesRepository(): EntriesRepository {
       let voiceWave = existing?.voiceWave ?? null;
       let voiceMs = existing?.voiceMs ?? null;
       let voiceToDelete: string | null = null;
+      // New or removed recording: its old words no longer belong to it.
+      const voiceText = voice.kind === 'keep' ? (existing?.voiceText ?? null) : null;
       if (voice.kind === 'set') {
         voiceToDelete = voicePath;
         voicePath = await importVoice(voice.sourceUri);
@@ -186,7 +195,7 @@ function createSqliteEntriesRepository(): EntriesRepository {
       const mentions = mentionsIn ?? existing?.mentions ?? [];
       if (existing) {
         await db.runAsync(
-          'UPDATE entries SET text = ?, photo_uri = ?, updated_at = ?, object_type = ?, tape_pattern = ?, sticker = ?, sticker_color = ?, tape_color = ?, voice_uri = ?, voice_wave = ?, voice_ms = ?, mentions = ? WHERE id = ?',
+          'UPDATE entries SET text = ?, photo_uri = ?, updated_at = ?, object_type = ?, tape_pattern = ?, sticker = ?, sticker_color = ?, tape_color = ?, voice_uri = ?, voice_wave = ?, voice_ms = ?, mentions = ?, voice_text = ? WHERE id = ?',
           trimmed,
           photoPath,
           now,
@@ -199,9 +208,10 @@ function createSqliteEntriesRepository(): EntriesRepository {
           encodeWave(voiceWave),
           voiceMs,
           encodeMentions(mentions),
+          voiceText,
           existing.id,
         );
-        saved = { ...existing, text: trimmed, photoPath, voicePath, voiceWave, voiceMs, mentions, updatedAt: now, ...nextStyle };
+        saved = { ...existing, text: trimmed, photoPath, voicePath, voiceWave, voiceMs, voiceText, mentions, updatedAt: now, ...nextStyle };
       } else {
         saved = {
           id: id ?? Crypto.randomUUID(),
@@ -233,6 +243,14 @@ function createSqliteEntriesRepository(): EntriesRepository {
       const db = await getDb();
       await db.runAsync('UPDATE entries SET voice_title = ?, updated_at = ? WHERE id = ?', title.trim().slice(0, 60) || null, new Date().toISOString(), id);
       changes.emit();
+    },
+
+    async setVoiceText(id, voicePath, text) {
+      const db = await getDb();
+      const words = text === null ? null : text.trim();
+      // updated_at moves so the words travel to Drive (the latest copy of a page wins a merge).
+      const result = await db.runAsync('UPDATE entries SET voice_text = ?, updated_at = ? WHERE id = ? AND voice_uri = ?', words, new Date().toISOString(), id, voicePath);
+      if (result.changes) changes.emit();
     },
 
     async writeBack(id, reply) {

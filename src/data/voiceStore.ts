@@ -30,6 +30,15 @@ export function resolveVoiceUri(relativePath: string): string {
   return new File(Paths.document, relativePath).uri;
 }
 
+/** When the recording's file was written (ms), or null. */
+export function voiceFileTime(relativePath: string): number | null {
+  try {
+    return new File(Paths.document, relativePath).info().modificationTime ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function deleteVoice(relativePath: string): void {
   try {
     const file = new File(Paths.document, relativePath);

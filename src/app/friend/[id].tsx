@@ -10,7 +10,7 @@ import { DiaryDock } from '../../components/DiaryDock';
 import { PersonSeal } from '../../components/PersonSeal';
 import { PressableScale } from '../../components/PressableScale';
 import { ReportSheet } from '../../components/ReportSheet';
-import { ActionRow, PageFooter, PageHeader, Panel, usePageContentStyle, useInkCard } from '../../components/Screen';
+import { ActionRow, PageHeader, Panel, usePageContentStyle, useInkCard } from '../../components/Screen';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { settingsRepository } from '../../data';
 import { sharingRepository } from '../../data/sharingRepository';
@@ -121,7 +121,6 @@ export default function FriendScreen() {
             )}
           </Panel>
         ) : null}
-        <PageFooter label={`friends · ${name}`} />
       </ScrollView>
       <DiaryDock actions={[{ key: 'back', label: 'Back', icon: 'chevron-back', onPress: open.close }]} />
       <ConfirmSheet

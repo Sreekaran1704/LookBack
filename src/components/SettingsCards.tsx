@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, Linking, View } from 'react-native';
 import { capsulesRepository, DEFAULT_REMINDER, DEFAULT_WRITING_REMINDER, settingsRepository } from '../data';
-import { useReminderSettings, useWritingReminderSettings } from '../hooks/useData';
-import { hasPermission, previewWritingReminder, refreshReminders, requestPermission } from '../notifications/scheduler';
+import { useAllEntries, useReminderSettings, useToday, useWritingReminderSettings } from '../hooks/useData';
+import { suggestReminderTime, usualWritingTime } from '../lib/writingTime';
+import { ConfirmSheet } from './ConfirmSheet';
+import { hasPermission, refreshReminders, requestPermission } from '../notifications/scheduler';
 import { useLook, useTheme, type PaperTone, type YearPalette } from '../theme';
-import { CardTitle } from './CardParts';
-import { ListGroup, ListRow } from './ListParts';
+import { ListGroup, ListRow, SectionLabel } from './ListParts';
 import { SlideSwitch } from './Hardware';
 import { usePageActive } from './PageActive';
 import { CassettePicker, PaperPicker } from './Pickers';
@@ -30,20 +31,33 @@ export function LookCard({ palette }: { palette: YearPalette }) {
   const { look, setLook } = useLook();
   // The knob slides at once; the look itself changes a moment later, under a cover (ThemeProvider).
   const [tone, setTone] = useState<PaperTone | null>(null);
+  // The card is a still texture except while the picked cassette's reels are turning.
+  const [playing, setPlaying] = useState(false);
+  // Three sections, each its own card under a small heading (they were one card): the paper, its lighting, the cassette.
   return (
-    <Panel seed="look" accent={palette.secondary} accent2={palette.primary}>
-      <CardTitle icon="color-palette-outline" title="Look" color={palette.secondary} />
-      <View style={{ gap: spacing.lg, paddingVertical: spacing.sm }}>
-        <PaperPicker nudge={false} value={look.paper} tone={look.tone} onChange={(paper) => setLook({ ...look, paper })} />
-        <SlideSwitch<PaperTone> options={TONES} value={tone ?? look.tone} onChange={(next) => { setTone(next); setLook({ ...look, tone: next }); }} />
-      </View>
-      <View style={{ paddingTop: spacing.md }}>
-        <CassettePicker value={look.cassette} onChange={(cassette) => {
+    <View style={{ gap: spacing.sm }}>
+      <SectionLabel title="Paper" />
+      <Panel seed="look-paper" accent={palette.secondary} accent2={palette.primary}>
+        <View style={{ paddingVertical: spacing.sm }}>
+          <PaperPicker nudge={false} value={look.paper} tone={look.tone} onChange={(paper) => setLook({ ...look, paper })} />
+        </View>
+      </Panel>
+      <View style={{ height: spacing.lg }} />
+      <SectionLabel title="Lighting" />
+      <Panel seed="look-light" accent={palette.primary} accent2={palette.secondary}>
+        <View style={{ paddingVertical: spacing.sm }}>
+          <SlideSwitch<PaperTone> options={TONES} value={tone ?? look.tone} onChange={(next) => { setTone(next); setLook({ ...look, tone: next }); }} />
+        </View>
+      </Panel>
+      <View style={{ height: spacing.lg }} />
+      <SectionLabel title="Cassette" />
+      <Panel seed="look-cassette" accent={palette.secondary} accent2={palette.primary} raster={!playing}>
+        <CassettePicker value={look.cassette} onPlaying={setPlaying} onChange={(cassette) => {
           setLook({ ...look, cassette, cassetteChosen: true });
           void applyChosenIcon(cassette);
         }} />
-      </View>
-    </Panel>
+      </Panel>
+    </View>
   );
 }
 
@@ -60,14 +74,21 @@ export function ReminderGroup() {
   const { data: savedWriting } = useWritingReminderSettings();
   const writing = savedWriting ?? DEFAULT_WRITING_REMINDER;
   const [writingTime, setWritingTime] = useState(false);
-  const [pending, setPending] = useState<{ kind: 'memory' | 'writing'; enabled: boolean } | null>(null);
+  const [pending, setPending] = useState<{ enabled: boolean } | null>(null);
   const busy = useRef(false);
-  const [previewing, setPreviewing] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const { data: entries } = useAllEntries();
+  const today = useToday();
+  // When you really write (feature 7): offer to move the reminder there, never move it by itself.
+  const better = useMemo(() => writing.enabled && entries
+    ? suggestReminderTime(usualWritingTime(entries, today), writing, { today, keptOn: writing.keptTimeOn })
+    : null, [entries, today, writing]);
 
-  async function changeReminder(kind: 'memory' | 'writing', enabled: boolean) {
+  // One switch for both (2026-12-14, the user's ask): the letters from your past self and the nudge to write.
+  async function changeReminder(enabled: boolean) {
     if (busy.current) return;
     busy.current = true;
-    setPending({ kind, enabled });
+    setPending({ enabled });
     try {
       if (enabled) {
         const allowed = await requestPermission();
@@ -82,26 +103,13 @@ export function ReminderGroup() {
           return;
         }
       }
-      if (kind === 'writing') await settingsRepository.setWritingReminder({ enabled });
-      else await settingsRepository.setReminder({ enabled });
+      await settingsRepository.setReminder({ enabled });
+      await settingsRepository.setWritingReminder({ enabled });
     } catch {
       Alert.alert('Couldn’t change the reminder', 'Try again in a moment.');
     } finally {
       busy.current = false;
       setPending(null);
-    }
-  }
-
-  async function previewWriting() {
-    if (previewing) return;
-    setPreviewing(true);
-    try {
-      if (await previewWritingReminder()) return;
-      Alert.alert('Notifications are off', 'Allow LookBack notifications in your phone settings to see the preview.');
-    } catch {
-      Alert.alert('Couldn’t send the preview', 'Try again in a moment.');
-    } finally {
-      setPreviewing(false);
     }
   }
 
@@ -126,33 +134,39 @@ export function ReminderGroup() {
 
   const pendingNote = pending?.enabled ? 'Turning on reminders…' : 'Turning off reminders…';
   const time = formatTime(reminder.hour, reminder.minute);
-  const note = reminder.enabled && permitted === false
+  const on = reminder.enabled || writing.enabled;
+  const note = on && permitted === false
     ? 'Notifications are turned off for LookBack in your phone settings.'
     : undefined;
 
   return (
     <>
-      <ListGroup title="Reminders" note={pending?.kind === 'memory' ? pendingNote : note}>
+      <ListGroup title="Reminders" note={pending ? pendingNote : note}>
         <ListRow icon="notifications-outline" label="Remind me" toggle={{
-            checked: reminder.enabled, busy: pending?.kind === 'memory', disabled: pending !== null || !savedReminder,
-            onChange: (value) => void changeReminder('memory', value),
+            checked: on, busy: pending !== null, disabled: pending !== null || !savedReminder || !savedWriting,
+            onChange: (value) => void changeReminder(value),
           }} />
-        {reminder.enabled ? <ListRow icon="time-outline" label="Arrive at" value={time} onPress={() => setPicking(true)} /> : null}
-      </ListGroup>
-      <ListGroup title="Writing reminders" note={pending?.kind === 'writing' ? pendingNote : writing.enabled && permitted === false
-        ? 'Allow LookBack notifications in your phone settings to get writing reminders.'
-        : undefined}>
-        <ListRow icon="pencil-outline" label="Remind me to write"
-          toggle={{
-            checked: writing.enabled, busy: pending?.kind === 'writing', disabled: pending !== null || !savedWriting,
-            onChange: (value) => void changeReminder('writing', value),
-          }} />
-        {writing.enabled ? <>
-          <ListRow icon="time-outline" label="Check in at" value={formatTime(writing.hour, writing.minute)} onPress={() => setWritingTime(true)} />
-          <ListRow icon="sparkles-outline" label="Preview reminder" onPress={() => void previewWriting()} />
+        {on ? <>
+          <ListRow icon="mail-outline" label="Letters at" value={time} onPress={() => setPicking(true)} />
+          <ListRow icon="pencil-outline" label="Write at" value={formatTime(writing.hour, writing.minute)} onPress={() => setWritingTime(true)} />
+          {better ? <ListRow icon="bulb-outline" label={`You write around ${formatTime(Math.floor(better.usual / 60), better.usual % 60)}`}
+            value="Move it?" onPress={() => setMoving(true)} /> : null}
         </> : null}
       </ListGroup>
-      <TimeSheet visible={writingTime} title="Remind me to write at" hour={writing.hour} minute={writing.minute} onClose={() => setWritingTime(false)}
+      {better ? <ConfirmSheet visible={moving} mood="happy"
+        title={`Move it to ${formatTime(better.hour, better.minute)}?`}
+        message={`You usually write around ${formatTime(Math.floor(better.usual / 60), better.usual % 60)}.`}
+        confirmLabel="Move it" confirmIcon="time-outline"
+        onConfirm={() => {
+          setMoving(false);
+          void settingsRepository.setWritingReminder({ hour: better.hour, minute: better.minute });
+        }}
+        onCancel={() => {
+          setMoving(false);
+          void settingsRepository.setWritingReminder({ keptTimeOn: today });
+        }}
+        onDismiss={() => setMoving(false)} /> : null}
+      <TimeSheet visible={writingTime} title="Write at" hour={writing.hour} minute={writing.minute} onClose={() => setWritingTime(false)}
         onSet={(hour, minute) => {
           setWritingTime(false);
           void settingsRepository.setWritingReminder({ hour, minute });

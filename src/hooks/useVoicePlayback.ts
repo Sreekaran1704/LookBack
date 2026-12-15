@@ -1,5 +1,6 @@
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, type AudioSource } from 'expo-audio';
 import { useEffect } from 'react';
+import { hideNowPlaying, showNowPlaying, type NowPlaying } from '../device/nowPlaying';
 import { useSharedValue, withTiming } from 'react-native-reanimated';
 import type { VoicePlayer } from '../components/scrapbook/Waveform';
 
@@ -12,9 +13,12 @@ const REWIND_MS = 600;
  * Plays one voice note (a file:// URI, or null for none). Returns what the waveform needs: how far
  * along it is (a shared value, so only the waveform's clip moves), whether it is playing, and a toggle.
  * At the end it rewinds, ready to be heard again.
+ * `nowPlaying`: what the lock screen and notification controls show while it plays (device/nowPlaying.ts); they go
+ * when it ends, is stopped or the page closes. Without it, no controls.
  */
-export function useVoicePlayback(uri: AudioSource): VoicePlayer | undefined {
+export function useVoicePlayback(uri: AudioSource, nowPlaying?: () => NowPlaying | Promise<NowPlaying>): VoicePlayer | undefined {
   const player = useAudioPlayer(uri, { updateInterval: UPDATE_MS });
+  useEffect(() => () => hideNowPlaying(player), [player]);
   const status = useAudioPlayerStatus(player);
   const progress = useSharedValue(0);
 
@@ -31,6 +35,7 @@ export function useVoicePlayback(uri: AudioSource): VoicePlayer | undefined {
 
   useEffect(() => {
     if (!status.didJustFinish) return;
+    hideNowPlaying(player);
     player.pause();
     player.seekTo(0).catch(() => undefined);
     progress.set(0);
@@ -44,6 +49,7 @@ export function useVoicePlayback(uri: AudioSource): VoicePlayer | undefined {
     positionMs: status.currentTime * 1000,
     durationMs: status.duration * 1000,
     stop: () => {
+      hideNowPlaying(player);
       player.pause();
       player.seekTo(0).catch(() => undefined);
       progress.set(withTiming(0, { duration: REWIND_MS }));
@@ -56,6 +62,8 @@ export function useVoicePlayback(uri: AudioSource): VoicePlayer | undefined {
       // Finished (or nearly): start again from the top.
       if (status.duration > 0 && status.currentTime >= status.duration - 0.05) player.seekTo(0).catch(() => undefined);
       player.play();
+      const what = nowPlaying;
+      if (what) void Promise.resolve(what()).then((np) => showNowPlaying(player, np), () => undefined);
     },
   };
 }

@@ -13,7 +13,11 @@ import { useAfterTransition } from '../hooks/useAfterTransition';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { PillButton } from '../components/Buttons';
 import { ConfirmSheet } from '../components/ConfirmSheet';
-import { ActionBar, PageHeader, usePageContentStyle, type BarAction } from '../components/Screen';
+import { useVoiceTextOffer } from '../components/VoiceTextOffer';
+import { openTranscriber } from '../ml/transcribe';
+import { voiceWords } from '../ml/voiceWords';
+import { cleanTranscript } from '../lib/transcript';
+import { ActionBar, ActionRow, PageHeader, usePageContentStyle, type BarAction } from '../components/Screen';
 import { useStatusPill } from '../components/StatusPill';
 import { ReturnStamp } from '../components/ReturnStamp';
 import { PaperBackground } from '../components/scrapbook/PaperBackground';
@@ -29,6 +33,9 @@ import { formatDisplayDate, resurfaceDate } from '../lib/dates';
 import { rejectHaptic, successHaptic } from '../lib/haptics';
 import { useTheme } from '../theme';
 import { overOurApp } from '../device/away';
+import { addScannedWords } from '../lib/scanText';
+import { useScanPage } from '../hooks/useScanPage';
+import { ScanReview } from '../components/ScanReview';
 
 // No compression here (quality 1, the default): the picker re-encoding a full-size photo held the page up before it
 // showed, and `photoStore.importPhoto` shrinks it to 1600 px once, when the page is kept.
@@ -72,6 +79,27 @@ export default function EntryScreen() {
   const [photoSheet, setPhotoSheet] = useState(mode === 'photo');
   // Friends mentioned on the page, and the ones to send it to when it's sealed.
   const [friendSheet, setFriendSheet] = useState(false);
+  // The bar is Close · Add · Update · More: Add holds Photo / Scan / Voice / With, More the things that take something
+  // away (each asks first). One sheet open at a time.
+  const [addSheet, setAddSheet] = useState(false);
+  const [moreSheet, setMoreSheet] = useState(false);
+  const [askRemovePhoto, setAskRemovePhoto] = useState(false);
+  const closeSheets = () => {
+    setPhotoSheet(false);
+    setFriendSheet(false);
+    setAddSheet(false);
+    setMoreSheet(false);
+  };
+  // While the keyboard is up, the cassette folds down to one line so the words stay in sight.
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardUp(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
   const [mentions, setMentions] = useState<Mention[]>([]);
   const [notify, setNotify] = useState<string[]>([]);
   const friends = usePeople().filter((p) => p.friends);
@@ -99,7 +127,29 @@ export default function EntryScreen() {
   const [voice, setVoice] = useState<VoiceChange>({ kind: 'keep' });
   const [voiceDraft, setVoiceDraft] = useState<VoiceDraft | null>(null);
   const voicePlayer = useVoicePlayback(voiceDraft?.uri ?? null);
-  const rec = useVoiceRecording((draft) => changeVoice(draft));
+  // One recorder for both: a voice note on the page, or (Speak) your words written out onto the page to fix.
+  const dictating = useRef(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [writingOut, setWritingOut] = useState(false);
+  const rec = useVoiceRecording((draft) => {
+    if (!dictating.current) return changeVoice(draft);
+    dictating.current = false;
+    setSpeaking(false);
+    setWritingOut(true);
+    void (async () => {
+      const transcriber = await openTranscriber();
+      try {
+        const words = cleanTranscript(await transcriber.transcribeUri(draft.uri), draft.ms);
+        if (words) setText((now) => (now.trim() ? now.trimEnd() + ' ' : '') + words);
+      } finally {
+        transcriber.dispose();
+      }
+    })()
+      .catch(() => Alert.alert('Couldn’t write that out', 'Try again, or type it.'))
+      .finally(() => setWritingOut(false));
+  });
+  // While "Turn voice into text" is off, Voice offers it first (until it has been turned down twice).
+  const voiceText = useVoiceTextOffer();
 
   useEffect(() => {
     let active = true;
@@ -161,6 +211,18 @@ export default function EntryScreen() {
     setPhotoSheet(false);
   }
 
+  // Scan a paper page (feature 4, the bar's Scan): reviewed first (`ScanReview`), then kept as photo and / or words.
+  const { scan, scanning, review: scanReview } = useScanPage({
+    onKeep: ({ photo: uri, words }) => {
+      if (uri) {
+        setPhoto({ kind: 'set', sourceUri: uri });
+        setPreviewUri(uri);
+      }
+      if (words) setText((now) => addScannedWords(now, words));
+    },
+  });
+
+
   function removePhoto() {
     setPhoto(existingEntry?.photoPath ? { kind: 'remove' } : { kind: 'keep' });
     setPreviewUri(null);
@@ -177,7 +239,7 @@ export default function EntryScreen() {
   const comesBack = formatDisplayDate(resurfaceDate(today));
 
   async function save() {
-    if (!canSave || rec.recording || saveInProgress.current) return;
+    if (!canSave || rec.recording || writingOut || saveInProgress.current) return;
     saveInProgress.current = true;
     setSaving(true);
     try {
@@ -186,7 +248,8 @@ export default function EntryScreen() {
       void clearEntryDraft(today).catch(() => undefined);
       Keyboard.dismiss();
       if (reduceMotion) successHaptic();
-      // A new page earns this month's keepsake a piece: show it arriving once the writing page has gone.
+      // A new page shows this month's charm and its countdown once the writing page has gone, a day written again
+      // after deleting it too (it was already counted, but the person still expects to see where they stand).
       const earned = existingEntry === null;
       const reveal = () => earned && setTimeout(() => revealKeepsake(today), REVEAL_DELAY_MS);
       // Friends you chose to send it to get it in your chat with them (straight to their phone, or sealed in the mailbox).
@@ -240,51 +303,62 @@ export default function EntryScreen() {
     voiceMs: voiceDraft?.ms ?? null,
   };
 
+  const recording = rec.recording;
+  const startVoice = () => {
+    closeSheets();
+    if (voicePlayer?.playing) voicePlayer.toggle();
+    dictating.current = false;
+    setSpeaking(false);
+    void voiceText.offer(() => void rec.start());
+  };
+  // Speak: say it and it's written onto the page (needs "Turn voice into text"; offered every time while it's off).
+  const speak = () => {
+    closeSheets();
+    if (rec.recording || writingOut) return;
+    if (voicePlayer?.playing) voicePlayer.toggle();
+    void voiceText.offer(async () => {
+      if (!(await voiceWords.ready().catch(() => false))) {
+        if (voiceWords.getState().downloading !== null)
+          Alert.alert('Still downloading', 'The voice reader is on its way. Try again once it’s done (You → Turn voice into text).');
+        return;
+      }
+      dictating.current = true;
+      setSpeaking(true);
+      void rec.start();
+    }, true);
+  };
+  // Add: everything that puts something on the page.
+  const addActions: BarAction[] = [
+    { key: 'photo', icon: 'image-outline', label: 'Photo', accessibilityLabel: 'Add a photo', onPress: () => { closeSheets(); setPhotoSheet(true); } },
+    // Scan a handwritten page: the scan becomes the photo, its words are typed onto the page.
+    { key: 'scan', icon: 'scan-outline', label: 'Scan', disabled: scanning, accessibilityLabel: 'Scan a handwritten page', onPress: () => { closeSheets(); void scan(); } },
+    { key: 'speak', icon: 'waveform', label: 'Speak', disabled: writingOut, accessibilityLabel: 'Speak to type: your words are written onto the page', onPress: speak },
+    ...(voiceDraft ? [] : [{ key: 'voice', icon: 'mic-outline' as const, label: 'Voice', accessibilityLabel: 'Record a voice note', onPress: startVoice }]),
+    { key: 'with', icon: 'people-outline', label: 'With', active: mentions.length > 0, accessibilityLabel: 'Mention friends who were with you', onPress: () => { closeSheets(); setFriendSheet(true); } },
+  ];
+  // More: changing or taking away what's there. Each one that takes something away asks first.
+  const moreActions: BarAction[] = [
+    ...(voiceDraft ? [
+      { key: 'again', icon: 'mic-outline' as const, label: 'Re-record', accessibilityLabel: 'Record the voice note again', onPress: startVoice },
+      { key: 'voice-out', icon: 'mic-off-outline' as const, label: 'No voice', accessibilityLabel: 'Take the voice note out', onPress: () => { closeSheets(); setAskRemoveVoice(true); } },
+    ] : []),
+    ...(previewUri ? [{ key: 'photo-out', icon: 'image-outline' as const, label: 'No photo', accessibilityLabel: 'Take the photo out', onPress: () => { closeSheets(); setAskRemovePhoto(true); } }] : []),
+    ...(existingEntry ? [{ key: 'delete', icon: 'trash-outline' as const, label: 'Delete', tint: colors.wax, accessibilityLabel: "Delete today's page", onPress: () => { closeSheets(); setAskDelete(true); } }] : []),
+  ];
+  const adding = addSheet || photoSheet || friendSheet;
   const actions: BarAction[] = [
     { key: 'close', icon: 'close', label: 'Close', onPress: () => router.back() },
     {
-      key: 'photo',
-      icon: 'image-outline',
-      label: 'Photo',
-      tint: colors.giltBright,
-      active: photoSheet,
-      onPress: () => {
-        setFriendSheet(false);
-        setPhotoSheet((open) => !open);
-      },
+      key: 'add', icon: 'add-circle-outline', label: 'Add', active: adding, disabled: recording || scanning,
+      accessibilityLabel: 'Add a photo, a scan, your voice or friends',
+      onPress: () => { const open = !adding; closeSheets(); setAddSheet(open); },
     },
-    {
-      key: 'with',
-      icon: 'people-outline',
-      label: 'With',
-      tint: colors.giltBright,
-      active: friendSheet || mentions.length > 0,
-      accessibilityLabel: 'Mention friends who were with you',
-      onPress: () => {
-        setPhotoSheet(false);
-        setFriendSheet((open) => !open);
-      },
-    },
-    // Voice starts a recording (and stops it). Once there is a tape, the strip above has Listen / Re-record / Remove.
-    ...(voiceDraft && !rec.recording
-      ? []
-      : [
-          {
-            key: 'voice',
-            icon: rec.recording ? ('stop' as const) : ('mic-outline' as const),
-            label: rec.recording ? 'Stop' : 'Voice',
-            tint: colors.giltBright,
-            active: rec.recording,
-            accessibilityLabel: rec.recording ? 'Stop recording' : 'Record a voice note',
-            onPress: () => {
-              setPhotoSheet(false);
-              setFriendSheet(false);
-              void (rec.recording ? rec.stop() : rec.start());
-            },
-          },
-        ]),
-    ...(existingEntry ? [{ key: 'delete', icon: 'trash-outline' as const, label: 'Delete', accessibilityLabel: "Delete today's page", onPress: () => setAskDelete(true) }] : []),
-    { key: 'save', icon: 'checkmark', label: isEdit ? 'Update' : 'Seal', primary: colors.primary, disabled: !canSave || rec.recording, onPress: save },
+    { key: 'save', icon: 'checkmark', label: isEdit ? 'Update' : 'Seal', primary: colors.primary, disabled: !canSave || recording || writingOut, onPress: save },
+    ...(moreActions.length ? [{
+      key: 'more', icon: 'ellipsis-horizontal' as const, label: 'More', active: moreSheet, disabled: recording,
+      accessibilityLabel: 'More: re-record, take things out, delete',
+      onPress: () => { const open = !moreSheet; closeSheets(); setMoreSheet(open); },
+    }] : []),
   ];
 
   if (!loaded) return (
@@ -321,17 +395,15 @@ export default function EntryScreen() {
               width={pageW}
               raster={false}
               voicePlayer={voicePlayer}
+              voiceCompact={keyboardUp && !!voiceDraft}
               editor={
                 loaded
                   ? {
                       value: text,
                       onChangeText: onWords,
-                      placeholder: 'What is weighing on you today?',
+                      placeholder: 'What would you like to remember?',
                       focusWhen: arrived && !mode && !isEdit && !voiceDraft,
-                      onFocus: () => {
-                        setPhotoSheet(false);
-                        setFriendSheet(false);
-                      },
+                      onFocus: closeSheets,
                       accessibilityLabel: "Today's page",
                     }
                   : undefined
@@ -348,7 +420,8 @@ export default function EntryScreen() {
             ) : null}
             {sealing ? <ReturnStamp until={comesBack} /> : (
               <Text style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
-              {notify.length
+              {writingOut ? 'Writing out what you said…'
+                : notify.length
                 ? `Goes to ${mentions.filter((m) => notify.includes(m.id)).map((m) => m.name).join(', ')} when sealed`
                 : canSave ? `Comes back on ${comesBack}` : 'Only you will read this, a year from now'}
             </Text>
@@ -381,8 +454,20 @@ export default function EntryScreen() {
           />
         ) : null}
         {friendSheet ? <MentionSheet friends={friends} mentions={mentions} notify={notify} onChange={setMentions} onNotify={setNotify} /> : null}
-        {/* The page's buttons at the foot, where a thumb reaches them; they ride up with the keyboard. */}
-        <VoiceStrip rec={rec} value={rec.recording ? null : voiceDraft} player={voicePlayer} onRemove={() => setAskRemoveVoice(true)} accent={colors.giltBright} />
+        {/* Add's and More's choices, on a slip just above the bar (the same make as the bar's own places). */}
+        {addSheet && !recording ? (
+          <Animated.View entering={sheetIn(reduceMotion)} exiting={sheetOut(reduceMotion)} style={{ marginHorizontal: spacing.gutter, marginBottom: spacing.sm }}>
+            <ActionRow actions={addActions} />
+          </Animated.View>
+        ) : null}
+        {moreSheet && !recording ? (
+          <Animated.View entering={sheetIn(reduceMotion)} exiting={sheetOut(reduceMotion)} style={{ marginHorizontal: spacing.gutter, marginBottom: spacing.sm }}>
+            <ActionRow actions={moreActions} />
+          </Animated.View>
+        ) : null}
+        {/* The page's buttons at the foot, where a thumb reaches them; they ride up with the keyboard. The voice strip
+            only shows while recording (Done); listening is the cassette on the page, re-recording and removing are in More. */}
+        <VoiceStrip rec={rec} value={null} player={voicePlayer} onRemove={() => setAskRemoveVoice(true)} accent={colors.giltBright} dictation={speaking} />
         <ActionBar withNavBar={false} actions={actions} />
       </KeyboardAvoidingView>
 
@@ -391,11 +476,12 @@ export default function EntryScreen() {
           cancelLabel="Edit" confirmLabel="Try again" confirmIcon="refresh"
           onCancel={() => setSaveFailed(false)} onConfirm={() => { setSaveFailed(false); void save(); }} />
       ) : null}
+      {voiceText.sheet}
       <ConfirmSheet
         visible={askRemoveVoice}
         title="Take the tape out?"
         message={`Only the voice note goes; your words${previewUri ? ' and photo stay' : ' stay'}.${existingEntry?.voicePath ? " It's gone for good once you tap Update." : ''}`}
-        confirmLabel="Take it out"
+        confirmLabel="Remove audio"
         confirmIcon="mic-off-outline"
         onConfirm={() => {
           setAskRemoveVoice(false);
@@ -404,12 +490,24 @@ export default function EntryScreen() {
         }}
         onCancel={() => setAskRemoveVoice(false)}
       />
+      <ConfirmSheet
+        visible={askRemovePhoto}
+        title="Take the photo out?"
+        message={`Only the photo goes; your words stay.${existingEntry?.photoPath ? " It's gone for good once you tap Update." : ''}`}
+        confirmLabel="Remove photo"
+        confirmIcon="image-outline"
+        onConfirm={() => {
+          setAskRemovePhoto(false);
+          removePhoto();
+        }}
+        onCancel={() => setAskRemovePhoto(false)}
+      />
       {existingEntry ? (
         <ConfirmSheet
           visible={askDelete}
           title="Tear out today's page?"
           message={`Today's page${existingEntry.photoPath ? ', photo and all,' : existingEntry.voicePath ? ', voice and all,' : ''} is gone for good, here and in your backup.`}
-          confirmLabel="Tear it out"
+          confirmLabel="Delete page"
           confirmIcon="trash-outline"
           onConfirm={() => {
             setAskDelete(false);
@@ -419,6 +517,7 @@ export default function EntryScreen() {
           onCancel={() => setAskDelete(false)}
         />
       ) : null}
+      <ScanReview {...scanReview} />
       {shredding ? (
         <ShredAway
           entry={shredding}

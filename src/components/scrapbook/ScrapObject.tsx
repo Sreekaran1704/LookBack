@@ -55,6 +55,8 @@ interface Props {
   replyEditor?: NoteEditor;
   /** Listen to the voice note on it (the memory page). Its reels turn as it plays, so it isn't a texture then. */
   voicePlayer?: VoicePlayer;
+  /** The voice note as one slim line instead of the cassette (the writing page, while typing). */
+  voiceCompact?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -78,6 +80,7 @@ export const ScrapObject = memo(function ScrapObject({
   editor,
   replyEditor,
   voicePlayer,
+  voiceCompact = false,
   style,
 }: Props) {
   const theme = useTheme();
@@ -124,7 +127,7 @@ export const ScrapObject = memo(function ScrapObject({
         uri={uri}
         date={formatDiaryDate(entry.localDate)}
         shortDate={formatDiaryDateShort(entry.localDate)}
-        voice={hasVoice ? { ms: entry.voiceMs, player: voicePlayer } : undefined}
+        voice={hasVoice ? { ms: entry.voiceMs, title: entry.voiceTitle, player: voicePlayer, compact: voiceCompact } : undefined}
         numberOfLines={numberOfLines}
         lift={lift}
         editor={editor}

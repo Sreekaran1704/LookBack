@@ -80,6 +80,27 @@ export function useMessages(personId: string): ChatRow[] {
   }, [personId]);
   return value;
 }
+/**
+ * Every text message with these people, for the chat search: read only while `on` (the search is open), again when
+ * anything changes. Voice messages and songs have no words to find.
+ */
+export function useAllMessages(personIds: readonly string[], on: boolean): ChatRow[] {
+  const [value, setValue] = useState<ChatRow[]>(EMPTY);
+  const key = personIds.join(',');
+  useEffect(() => {
+    if (!on || !key) return undefined;
+    let live = true;
+    const load = () => void Promise.all(key.split(',').map((id) => readMessages(id).catch(() => EMPTY)))
+      .then((all) => live && setValue(all.flat().filter((m) => m.kind === 'text')), () => undefined);
+    load();
+    const unsubscribe = sharingRepository.subscribe(load);
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, [key, on]);
+  return on ? value : EMPTY;
+}
 /** The pages you gave one person, newest first, again whenever anything changes. */
 export function useGivenPages(personId: string): GivenPage[] {
   const [value, setValue] = useState<GivenPage[]>(() => givenCache.get(personId) ?? EMPTY);

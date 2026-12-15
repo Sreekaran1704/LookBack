@@ -22,7 +22,7 @@ const SWIPE_VELOCITY = 800;
  * Opens a page the way a chat app does: it slides in from the right edge as one GPU texture (already built, so nothing
  * pops in afterwards) while the page behind dims; Back slides it out again. `origin` is kept for callers.
  */
-export function useAppOpen(_origin: { x?: string | string[]; y?: string | string[] }, contentReady = true) {
+export function useAppOpen(_origin: { x?: string | string[]; y?: string | string[] }, contentReady = true, swipeable = true) {
   const { width } = useWindowDimensions();
   const reduced = useReducedMotion();
   const progress = useSharedValue(0);
@@ -79,7 +79,8 @@ export function useAppOpen(_origin: { x?: string | string[]; y?: string | string
     router.back();
   };
   const swipe = usePanGesture({
-    enabled: ready && !reduced,
+    // Off while typing (`swipeable`): dragging the cursor to the right in a text box would start it and lose the box.
+    enabled: ready && !reduced && swipeable,
     activeOffsetX: 16,
     failOffsetX: -12,
     failOffsetY: [-16, 16],

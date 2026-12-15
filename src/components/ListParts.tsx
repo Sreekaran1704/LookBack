@@ -89,8 +89,9 @@ export function ListRow({ icon, label, sub, value, onPress, right, toggle }: {
   const { colors, typography, spacing, sizes } = useTheme();
   const body = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: sizes.rowHeight + 6, paddingVertical: spacing.sm }}>
-      <View style={{ width: ICON_BADGE, height: ICON_BADGE, borderRadius: ICON_BADGE / 2, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' }}>
-        <Ionicons name={icon} size={sizes.iconSmall + 1} color={colors.panel} />
+      {/* A light disc: a soft wash of ink with an ink icon (solid ink discs made every row heavy). */}
+      <View style={{ width: ICON_BADGE, height: ICON_BADGE, borderRadius: ICON_BADGE / 2, backgroundColor: withAlpha(colors.ink, 0.07), alignItems: 'center', justifyContent: 'center' }}>
+        <Ionicons name={icon} size={sizes.iconSmall + 2} color={colors.ink} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={[typography.print, { color: colors.ink }]}>{label}</Text>
@@ -134,12 +135,21 @@ function ToggleMark({ value }: { value: boolean }) {
   useEffect(() => {
     on.set(reduce ? (value ? 1 : 0) : withTiming(value ? 1 : 0, { duration: 220, easing: EASE_OUT }));
   }, [value, reduce, on]);
-  const off = withAlpha(colors.ink, 0.18);
-  const track = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(on.get(), [0, 1], [off, colors.ink]) }));
+  // In the diary's gilt, like its other controls (an ink-brown track didn't belong): off a pale gilt wash with a gilt
+  // rim, on solid gilt. No check in the knob (the user's call).
+  // Colours worked out here, not inside the animated style (a plain JS call there crashes on the UI thread).
+  const off = withAlpha(colors.gilt, 0.16);
+  const offEdge = withAlpha(colors.gilt, 0.6);
+  const gilt = colors.gilt;
+  const track = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(on.get(), [0, 1], [off, gilt]),
+    borderColor: interpolateColor(on.get(), [0, 1], [offEdge, gilt]),
+  }));
   const knob = useAnimatedStyle(() => ({ transform: [{ translateX: on.get() * (TRACK_W - KNOB - 6) }] }));
   return (
-    <Animated.View style={[{ width: TRACK_W, height: KNOB + 6, borderRadius: KNOB, padding: 3 }, track]}>
-      <Animated.View style={[{ width: KNOB, height: KNOB, borderRadius: KNOB / 2, backgroundColor: colors.paperWhite, boxShadow: `0px 1px 2px ${withAlpha(colors.ink, 0.35)}` }, knob]} />
+    <Animated.View style={[{ width: TRACK_W, height: KNOB + 6, borderRadius: KNOB, padding: 1.5, borderWidth: 1.5 }, track]}>
+      <Animated.View style={[{ width: KNOB, height: KNOB, borderRadius: KNOB / 2, backgroundColor: colors.paperWhite,
+        boxShadow: `0px 1px 2px ${withAlpha(colors.ink, 0.35)}` }, knob]} />
     </Animated.View>
   );
 }

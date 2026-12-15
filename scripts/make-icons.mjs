@@ -30,12 +30,8 @@ import { CASSETTE_STYLES, DEFAULT_CASSETTE, cassetteStyle, iconNameFor } from '.
 const { PAPERS } = await import('../src/theme/papers.ts');
 import {
   CASSETTE_HUB_RADIUS, CASSETTE_HUB_X, CASSETTE_HUB_Y,
-  cassetteFace as cassetteLayout, cassetteScrews, cassetteWindowPanels, reelRadii,
+  cassetteBrand, cassetteFace as cassetteLayout, cassetteScrews, cassetteWindowPanels, reelRadii,
 } from '../src/theme/cassetteFaces.ts';
-import {
-  BRUSHED_GRAIN, CASSETTE_FINISHES, CASSETTE_FOOT, CASSETTE_PRESSURE_PAD, LABEL_GRAIN,
-} from '../src/theme/cassetteFinishes.ts';
-
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CanvasKitInit = require('canvaskit-wasm');
@@ -546,6 +542,9 @@ const L = {
   white: '#FFFFFF',
   black: '#000000',
 };
+const diaryScript = CK.Typeface.MakeTypefaceFromData(
+  readFileSync(path.join(root, 'node_modules/@expo-google-fonts/caveat/600SemiBold/Caveat_600SemiBold.ttf')).buffer,
+);
 const cormorant = CK.Typeface.MakeTypefaceFromData(
   readFileSync(path.join(root, 'node_modules/@expo-google-fonts/cormorant-garamond/600SemiBold/CormorantGaramond_600SemiBold.ttf')).buffer,
 );
@@ -1281,7 +1280,7 @@ const artCache = new Map();
 function cassetteArt(style) {
   if (artCache.has(style.id)) return artCache.get(style.id);
   const dir = mkdtempSync(path.join(tmpdir(), 'lookback-cassette-'));
-  const art = cassetteSvgDocument(cassetteArtwork(style, 0.3))
+  const art = cassetteSvgDocument(cassetteArtwork(style, 0.3, true, true))
     .replace(/viewBox="[^"]*" width="400" height="252">/, `viewBox="0 -18.5 100 100" width="${ART_PX}" height="${ART_PX}">`);
   // Quick Look paints on white. Painted once on white and once on black, the difference between the two is how
   // see-through each pixel is (white − black = 1 − alpha), so the soft and clear parts keep their exact transparency.
@@ -1332,14 +1331,14 @@ function styledCassette(c, x, y, w, style, { shadow = true } = {}) {
   const art = cassetteArt(style);
   c.drawImageRectOptions(art, CK.XYWHRect(0, 0, art.width(), art.height()), CK.LTRBRect(X(0), Y(-18.5), X(100), Y(81.5)), CK.FilterMode.Linear, CK.MipmapMode.Linear, paint());
 
-  const titleFont = new CK.Font(face.handwriting ? caveat : cormorant, (face.handwriting ? 10.2 : 7.3) * u);
   const detailFont = new CK.Font(cormorant, 4.4 * u);
-  const title = face.handwriting ? 'LookBack' : 'LOOKBACK';
   const detail = 'C·365';
-  const light = isLight(style.id === 'blue' ? style.shell[1] : style.label);
-  engrave(c, title, X(label.x + 3.2), Y(label.y + 10), titleFont, style.ink, light, u);
-  engrave(c, detail, X(label.x + label.width - 3) - textWidth(detailFont, detail), Y(label.y + 9), detailFont, style.ink, light, u);
+  const light = isLight(style.label);
+  const brand = cassetteBrand(style.id);
+  const titleFont = new CK.Font(brand.handwriting ? diaryScript : cormorant, brand.size * u);
+  engrave(c, 'LookBack', X(label.x + 3.2), Y(label.y + 10), titleFont, style.ink, light, u);
   titleFont.delete();
+  engrave(c, detail, X(label.x + label.width - 3) - textWidth(detailFont, detail), Y(label.y + 9), detailFont, style.ink, light, u);
   detailFont.delete();
 }
 

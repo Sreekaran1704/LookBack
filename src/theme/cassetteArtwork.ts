@@ -2,7 +2,7 @@ import {
   CASSETTE_HEIGHT, CASSETTE_HUB_RADIUS, CASSETTE_HUB_X, CASSETTE_HUB_Y, CASSETTE_WIDTH,
   cassetteFace, cassetteScrews, cassetteWindowPanels, reelRadii,
 } from './cassetteFaces';
-import { BRUSHED_GRAIN, BRUSHED_SHADE, CASSETTE_FINISHES, CASSETTE_FOOT, LABEL_GRAIN, SHELL_SPECKLE } from './cassetteFinishes';
+import { BRUSHED_GRAIN, BRUSHED_SHADE, CASSETTE_FOOT, CLEAR_BACK, CLEAR_GLASS, DOOR_TOOLING, FACE_PRINT, LABEL_GRAIN, SHELL_SPECKLE, SHELL_TOOLING } from './cassetteFinishes';
 import type { CassetteStyle } from './cassettes';
 
 type Panel = ReturnType<typeof cassetteFace>['label'];
@@ -43,7 +43,7 @@ export function cassetteSvgDocument(body: string) {
  */
 export function cassetteHub(style: CassetteStyle, x: number, y: number) {
   const face = cassetteFace(style.id);
-  const id = `hubFace_${style.id}`;
+  const id = `hubFace_${style.id}_${x}`;
   const r = CASSETTE_HUB_RADIUS;
   const teeth = Array.from({ length: 6 }, (_, i) =>
     `<path d="M${n(x - 0.55)} ${n(y - 3.55)}h1.1l-0.2 1.75h-0.7Z" fill="url(#${id})" transform="rotate(${i * 60 + 12} ${x} ${y})"/>`).join('');
@@ -56,6 +56,7 @@ export function cassetteHub(style: CassetteStyle, x: number, y: number) {
     <circle cx="${x}" cy="${y}" r="${r}" fill="url(#${id})" stroke="${face.hubEdge}" stroke-width="0.3"/>
     <circle cx="${x}" cy="${y}" r="${r - 1.05}" fill="none" stroke="${face.hubEdge}" stroke-width="0.22" opacity="0.8"/>
     <circle cx="${x}" cy="${y + 0.12}" r="${r - 1.05}" fill="none" stroke="#FFFFFF" stroke-width="0.16" opacity="0.6"/>
+    <circle cx="${x}" cy="${y}" r="4.05" fill="none" stroke="#462B14" stroke-opacity="0.52" stroke-width="0.22"/>
     ${spokes}
     <path d="M${n(x + r - 1.1)} ${n(y - 0.5)}h1.15v1h-1.15Z" fill="#141518" opacity="0.8"/>
     <circle cx="${x}" cy="${y}" r="3.55" fill="#121315"/>
@@ -69,16 +70,18 @@ export function cassetteHub(style: CassetteStyle, x: number, y: number) {
 function tapePack(style: CassetteStyle, x: number, y: number, r: number) {
   let fine = '';
   let dark = '';
-  for (let i = 0, rr = CASSETTE_HUB_RADIUS + 0.6; rr < r - 0.2; i++, rr += 0.42) {
-    if ((i * 7) % 5 === 0) dark += ring(x, y, rr);
-    else if ((i * 3) % 4 === 1) fine += ring(x, y, rr);
+  for (let i = 0, rr = CASSETTE_HUB_RADIUS + 0.6; rr < r - 0.2; i++, rr += 0.54) {
+    if (i % 2 === 0) dark += ring(x, y, rr);
+    else fine += ring(x, y, rr);
   }
   const sheen = [wedge(x, y, r, -2.55, -1.95), wedge(x, y, r, 0.59, 1.19)].join('');
   return `<circle cx="${x}" cy="${y}" r="${r + 0.15}" fill="#08090B"/>
     <circle cx="${x}" cy="${y}" r="${r}" fill="url(#tapePack)"/>
-    <path d="${fine}" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="0.16"/>
+    <path d="${fine}" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="0.19"/>
     <path d="${dark}" fill="none" stroke="#000000" stroke-opacity="0.32" stroke-width="0.2"/>
-    <path d="${sheen}" fill="url(#packSheen)" opacity="0.9"/>
+    <path d="${sheen}" fill="url(#packSheen)" opacity="0.75"/>
+    <circle cx="${x}" cy="${y}" r="6.55" fill="#0C0A09" stroke="#E2CBA6" stroke-opacity="0.55" stroke-width="0.26"/>
+    <circle cx="${x}" cy="${y}" r="7.1" fill="none" stroke="#E6D9C5" stroke-opacity="0.32" stroke-width="0.3"/>
     <circle cx="${x}" cy="${y}" r="${r - 0.15}" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="0.18"/>`;
 }
 
@@ -89,11 +92,11 @@ function windowScale(window: Panel, ink: string) {
   const right = window.x + window.width - window.radius - 2;
   const base = window.y + window.height - 1.1;
   let d = '';
-  for (let i = 0; i <= 10; i++) {
-    const tx = left + ((right - left) * i) / 10;
-    d += `M${n(tx)} ${n(base)}v${i % 5 === 0 ? -1.5 : -0.8}`;
+  for (let i = 0; i <= 40; i++) {
+    const tx = left + ((right - left) * i) / 40;
+    d += `M${n(tx)} ${n(base)}v${i % 20 === 0 ? -1.85 : i % 4 === 0 ? -1.2 : -0.5}`;
   }
-  return `<path d="${d}M${n(left)} ${n(base)}H${n(right)}" fill="none" stroke="${ink}" stroke-width="0.2" opacity="0.55"/>`;
+  return `<path d="${d}M${n(left)} ${n(base)}H${n(right)}" fill="none" stroke="${ink}" stroke-width="0.26" opacity="0.72"/>`;
 }
 
 /** The "A" side mark, a small engraved letter drawn as lines (no font needed). */
@@ -114,25 +117,22 @@ function microprint(x: number, y: number, width: number, color: string) {
   return `<path d="${d}" fill="none" stroke="${color}" stroke-width="0.42" opacity="0.5"/>`;
 }
 
-/** The label's printing: a coloured band with the side mark and small type, an inset rule, and a writing line. */
-function labelPrint(style: CassetteStyle, label: Panel, tall: boolean) {
+/** The label's printing: a coloured band with the side mark and small type, and an inset rule. */
+function labelPrint(style: CassetteStyle, label: Panel) {
   const band = `<path d="M${label.x} ${label.y + 2.15}H${label.x + label.width}" stroke="${style.side}" stroke-width="0.32" opacity="0.65"/>`;
   const inset = rect({ x: label.x + 0.7, y: label.y + 0.7, width: label.width - 1.4, height: label.height - 1.4, radius: Math.max(0, label.radius - 0.4) },
     `fill="none" stroke="${style.side}" stroke-opacity="0.28" stroke-width="0.18"`);
-  const writing = tall ? label.y + 12.8 : label.y + label.height - 1.6;
-  // Tall labels have their own printed lines already.
-  const rule = tall ? '' : `<path d="M${label.x + 3} ${n(writing)}H${label.x + label.width - 3}" stroke="${style.side}" stroke-width="0.18" stroke-dasharray="0.4 0.35" opacity="0.4"/>`;
-  return `${inset}${band}${sideA(label.x + 1.7, label.y + 0.35, style.side)}${microprint(label.x + 3.6, label.y + 1.05, Math.min(30, label.width * 0.4), style.side)}${rule}`;
+  return `${inset}${band}${sideA(label.x + 1.7, label.y + 0.35, style.side)}${microprint(label.x + 3.6, label.y + 1.05, Math.min(30, label.width * 0.4), style.side)}`;
 }
 
 /** The fixed face and wound tape. Animated callers supply the same hubs as separate rotating layers. */
-export function cassetteArtwork(style: CassetteStyle, played: number, showHubs = true) {
+export function cassetteArtwork(style: CassetteStyle, played: number, showHubs = true, branded = false) {
   const face = cassetteFace(style.id);
   const shell = { x: 0.5, y: 0.5, width: 99, height: 62, radius: face.corner };
   const windows = cassetteWindowPanels(face);
   const [lit, mid, dark] = style.shell;
   const packs = reelRadii(played);
-  const marks = [...face.marks, ...CASSETTE_FINISHES[style.id]].map(({ d, color, stroke, opacity = 1 }) =>
+  const marks = (face.marks ?? []).map(({ d, color, stroke, opacity = 1 }) =>
     `<path d="${d}" ${stroke ? `fill="none" stroke="${color}" stroke-width="${stroke}"` : `fill="${color}"`} opacity="${opacity}"/>`).join('');
   const tape = CASSETTE_HUB_X.map((x, i) => tapePack(style, x, CASSETTE_HUB_Y, packs[i] ?? 9)).join('');
   // The tape leaves each pack on its outer side and runs down to the guide rollers in the bottom corners.
@@ -141,15 +141,17 @@ export function cassetteArtwork(style: CassetteStyle, played: number, showHubs =
   const strands = `<path d="M${n(lx)} ${n(ly)}L12 55M${n(rx)} ${n(ry)}L88 55" stroke="${style.tape}" stroke-width="0.7"/><path d="M${n(lx)} ${n(ly)}L12 55M${n(rx)} ${n(ry)}L88 55" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="0.18"/>`;
   const metal = style.id === 'metal';
   const finish = metal
-    ? `<path d="${BRUSHED_GRAIN}" fill="none" stroke="#FFFFFF" stroke-width="0.12" opacity="0.4"/><path d="${BRUSHED_SHADE}" fill="none" stroke="#2C3238" stroke-width="0.1" opacity="0.28"/>`
-    : style.clear
-      ? ''
-      : `<path d="${SHELL_SPECKLE}" fill="none" stroke="${dark}" stroke-width="0.22" stroke-linecap="round" opacity="0.28"/><path d="${SHELL_SPECKLE}" fill="none" stroke="#FFFFFF" stroke-width="0.16" stroke-linecap="round" opacity="0.12" transform="translate(0.9 0.6)"/>`;
+    ? `<path d="${BRUSHED_GRAIN}" fill="none" stroke="#FFFFFF" stroke-width="0.16" opacity="0.22"/><path d="${BRUSHED_SHADE}" fill="none" stroke="#2C3238" stroke-width="0.14" opacity="0.18"/>`
+    : `<path d="${SHELL_SPECKLE}" fill="none" stroke="#151316" stroke-width="0.28" stroke-linecap="round" opacity="0.25"/>
+       <path d="${SHELL_SPECKLE}" fill="none" stroke="#FFF5D9" stroke-width="0.22" stroke-linecap="round" opacity="0.3" transform="translate(0 0.32)"/>`;
   const paper = face.handwriting
-    ? `<g clip-path="url(#label)"><path d="${LABEL_GRAIN}" fill="none" stroke="#412A21" stroke-width="0.12" opacity="0.3"/></g>`
+    ? `<g clip-path="url(#label)" fill="none" stroke-linecap="round">
+        <path d="${LABEL_GRAIN}" stroke="#452918" stroke-width="0.21" opacity="0.22"/>
+        <path d="${SHELL_SPECKLE}" stroke="#FFFDF1" stroke-width="0.22" opacity="0.26"/>
+      </g>`
     : '';
   const guide = style.id === 'clear'
-    ? `<path d="M${n(lx)} ${n(ly)}L11 53M${n(rx)} ${n(ry)}L89 53" stroke="${style.tape}" stroke-width="0.8"/><path d="M11 55.6H89" stroke="${style.tape}" stroke-width="0.8"/><path d="M11 55.3H89" stroke="#FFFFFF" stroke-opacity="0.15" stroke-width="0.2"/><circle cx="11" cy="53" r="2.6" fill="#DE463B"/><circle cx="11" cy="53" r="1.1" fill="#7E1D17"/><circle cx="89" cy="53" r="2.6" fill="#DE463B"/><circle cx="89" cy="53" r="1.1" fill="#7E1D17"/><path d="M9.6 51.6A2 2 0 0 1 12 51.2M87.6 51.6A2 2 0 0 1 90 51.2" fill="none" stroke="#FFDFBC" stroke-width="0.5"/>`
+    ? `<path d="M${n(lx)} ${n(ly)}L11 53M${n(rx)} ${n(ry)}L89 53" stroke="${style.tape}" stroke-width="0.8"/><path d="M11 55.6H89" stroke="${style.tape}" stroke-width="0.8"/><path d="M11 55.3H89" stroke="#FFFFFF" stroke-opacity="0.15" stroke-width="0.2"/><circle cx="11" cy="53" r="2.6" fill="${style.accent}"/><circle cx="11" cy="53" r="1.1" fill="#7E1D17"/><circle cx="89" cy="53" r="2.6" fill="${style.accent}"/><circle cx="89" cy="53" r="1.1" fill="#7E1D17"/><path d="M9.6 51.6A2 2 0 0 1 12 51.2M87.6 51.6A2 2 0 0 1 90 51.2" fill="none" stroke="#FFDFBC" stroke-width="0.5"/>`
     : '';
   const screw = cassetteScrews(style).map(([x = 0, y = 0], i) => {
     const turn = 14 + i * 27;
@@ -157,8 +159,9 @@ export function cassetteArtwork(style: CassetteStyle, played: number, showHubs =
       <circle cx="${x}" cy="${y}" r="1.4" fill="url(#screwMetal)" stroke="#2E3236" stroke-opacity="0.55" stroke-width="0.14"/>
       <g transform="rotate(${turn} ${x} ${y})"><path d="M${n(x - 0.8)} ${y}h1.6M${x} ${n(y - 0.8)}v1.6" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="0.3" transform="translate(0.1 0.12)"/><path d="M${n(x - 0.8)} ${y}h1.6M${x} ${n(y - 0.8)}v1.6" stroke="#25292D" stroke-width="0.3"/></g>`;
   }).join('');
-  const hasLabel = style.id !== 'blue';
-  const tall = face.label.height > 20;
+  const print = style.id === 'ivory' || style.id === 'retro'
+    ? marks + labelPrint(style, face.label) + paper
+    : metal ? FACE_PRINT.metal(branded, finish) : FACE_PRINT[style.id](branded) + paper;
 
   // The foot: the five openings the deck reaches into, with the tape running past them along the bottom edge and the
   // felt pressure pad on its spring in the middle.
@@ -166,7 +169,7 @@ export function cassetteArtwork(style: CassetteStyle, played: number, showHubs =
   const foot = `<path d="${CASSETTE_FOOT}" fill="${style.foot}" stroke="${style.edge}" stroke-opacity="0.64" stroke-width="0.48"/>
     <path d="${CASSETTE_FOOT}" fill="url(#footFace)"/>
     <path d="M21.4 52.3H78.6" stroke="#FFFFFF" stroke-opacity="0.38" stroke-width="0.3"/>
-    <path d="M22 54.2H78M22.8 55.4H77.2" stroke="#000000" stroke-opacity="0.16" stroke-width="0.2"/>
+    ${DOOR_TOOLING}
     <path d="${openings}" fill="#08090B"/>
     <path d="${openings}" fill="url(#openingDepth)"/>
     <circle cx="35.5" cy="58.6" r="1.55" fill="#08090B"/><circle cx="64.5" cy="58.6" r="1.55" fill="#08090B"/>
@@ -226,20 +229,21 @@ export function cassetteArtwork(style: CassetteStyle, played: number, showHubs =
   </defs>
   ${rect(shell, `fill="url(#shellPaint)" stroke="${style.edge}" stroke-width="0.78"`)}
   <g clip-path="url(#shell)">
-    ${finish}
+    ${metal ? '' : finish}
     ${rect({ x: 2.05, y: 2, width: 95.9, height: 58.9, radius: Math.max(1, face.corner - 1.25) }, 'fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="0.45"')}
     ${rect({ x: 2.5, y: 2.6, width: 95, height: 58.2, radius: Math.max(1, face.corner - 1.5) }, 'fill="none" stroke="#000000" stroke-opacity="0.16" stroke-width="0.3"')}
-    ${hasLabel ? rect({ ...face.label, y: face.label.y + 0.6 }, 'fill="#101214" opacity="0.5"') + rect({ ...face.label, x: face.label.x - 0.25, y: face.label.y + 0.25, width: face.label.width + 0.5 }, 'fill="#101214" opacity="0.18"') + rect(face.label, `fill="${style.label}" stroke="${style.side}" stroke-opacity="0.50" stroke-width="0.32"`) + rect(face.label, 'fill="url(#labelLight)"') : ''}
-    ${paper}
-    ${marks}
-    ${hasLabel ? labelPrint(style, face.label, tall) : ''}
+    ${rect({ ...face.label, y: face.label.y + 0.6 }, 'fill="#101214" opacity="0.5"') + rect({ ...face.label, x: face.label.x - 0.25, y: face.label.y + 0.25, width: face.label.width + 0.5 }, 'fill="#101214" opacity="0.18"') + rect(face.label, `fill="${style.label}" stroke="${style.side}" stroke-opacity="0.50" stroke-width="0.32"`) + rect(face.label, 'fill="url(#labelLight)"')}
+    ${print}
+    ${SHELL_TOOLING}
     ${windows.map((window) => rect({ ...window, x: window.x - 0.7, y: window.y - 0.8, width: window.width + 1.4, height: window.height + 1.7, radius: window.radius + 0.55 }, 'fill="none" stroke="url(#bevel)" stroke-width="0.74"')).join('')}
     ${windows.map((window) => rect(window, `fill="${style.window}" stroke="#141619" stroke-width="0.85"`)).join('')}
     <g clip-path="url(#windows)">
+      ${style.id === 'clear' ? CLEAR_BACK : ''}
       ${tape}
-      ${strands}
+      ${style.id === 'clear' ? '' : strands}
       ${windows.map((window) => rect(window, 'fill="url(#windowDepth)"') + rect(window, 'fill="url(#windowLight)"') + windowScale(window, style.clear ? '#F4F4F0' : '#E8E4DA')).join('')}
       <path d="M${windows[0]?.x ?? 14} ${(windows[0]?.y ?? 22) + 7}L${(windows[0]?.x ?? 14) + 14} ${windows[0]?.y ?? 22}H${(windows[0]?.x ?? 14) + 20}L${(windows[0]?.x ?? 14) + 2} ${(windows[0]?.y ?? 22) + 11}Z" fill="url(#glint)"/>
+      ${style.id === 'clear' ? CLEAR_GLASS : ''}
     </g>
     ${windows.map((window) => rect(window, `fill="none" stroke="${style.edge}" stroke-opacity="0.58" stroke-width="0.42"`)).join('')}
     ${windows.map((window) => `<path d="M${window.x + window.radius} ${window.y + 0.45}H${window.x + window.width - window.radius}" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="0.25"/>`).join('')}

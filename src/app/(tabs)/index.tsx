@@ -3,18 +3,18 @@ import { useReceivedLetters } from '../../hooks/useSharing';
 import { sameDayPairs } from '../../lib/sameDay';
 import { reviewAvailable } from '../../lib/yearReview';
 import { CapsuleArrival } from '../../components/CapsuleLetters';
-import { useWornCharms } from '../../components/Keepsake';
 import { HomeDays, HomeGreeting, HomeTiles } from '../../components/HomeParts';
 import { SectionLabel } from '../../components/ListParts';
 import { useCapsules } from '../../hooks/useCapsules';
 import { router } from 'expo-router';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, Platform, View, useWindowDimensions } from 'react-native';
+import { memo, useCallback, useRef, useState, type ComponentRef } from 'react';
+import { View, useWindowDimensions } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { useHomeTopRequest, useNavScroll } from '../../components/NavBar';
-import { PageFooter, usePageContentStyle } from '../../components/Screen';
-import { TodaySpread } from '../../components/TodaySpread';
-import { LookbackLetter, MemoryLetters } from '../../components/scrapbook/MemoryLetters';
+import { usePageContentStyle } from '../../components/Screen';
+import { SPREAD_RATIO, TodaySpread } from '../../components/TodaySpread';
+import { TodayWriter, type Rect } from '../../components/TodayWriter';
+import { MemoryLetters } from '../../components/scrapbook/MemoryLetters';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { useAllEntries, useProfile, useToday } from '../../hooks/useData';
 import { formatMonthDay, parseLocalDate } from '../../lib/dates';
@@ -32,19 +32,20 @@ function MemoriesScreen() {
   const capsules = useCapsules().filter((capsule) => capsule.opensOn <= today && !capsule.openedAt);
   // Tapping Home while on home scrolls back to the top.
   const scroll = homeScroll;
-  // Where "Today" sits on the page, so writing can bring it up above the keyboard.
-  const todayY = useRef(0);
+  // Writing lifts today's page off the diary into a sheet over the whole page (`TodayWriter`), and settles it back.
+  const root = useRef<ComponentRef<typeof View>>(null);
+  const rightPage = useRef<ComponentRef<typeof View>>(null);
   const [writing, setWriting] = useState(false);
+  const [kept, setKept] = useState<{ at: number; first: boolean } | null>(null);
+  const measurePage = useCallback(() => new Promise<Rect | null>((resolve) => {
+    const page = rightPage.current;
+    const host = root.current;
+    if (!page || !host) return resolve(null);
+    host.measureInWindow((hx, hy) => {
+      page.measureInWindow((x, y, width, height) => resolve(width > 0 ? { x: x - hx, y: y - hy, width, height } : null));
+    });
+  }), []);
   const reduced = useReducedMotion();
-  const alignDiary = useCallback(() => {
-    scroll.current?.scrollTo({ y: Math.max(0, todayY.current - spacing.md), animated: !reduced });
-  }, [reduced, spacing.md, scroll]);
-  useEffect(() => {
-    if (!writing) return;
-    const frame = requestAnimationFrame(alignDiary);
-    const keyboard = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', alignDiary);
-    return () => { cancelAnimationFrame(frame); keyboard.remove(); };
-  }, [alignDiary, writing]);
   const onScroll = useNavScroll();
   useHomeTopRequest(useCallback(() => scroll.current?.scrollTo({ y: 0, animated: !reduced }), [reduced, scroll]));
 
@@ -58,18 +59,18 @@ function MemoriesScreen() {
     && entries.some((entry) => entry.localDate.startsWith(`${year}-`)));
   const contentW = width - spacing.gutter * 2;
   const pageContent = usePageContentStyle();
-  // This month's charms, worn on your portrait.
-  const charms = useWornCharms(entries, today);
 
   const comesBack = years.length > 0 || capsules.length > 0;
-  const extras = (
-    <>
-      {halfYear ? <LookbackLetter label={`Half a year ago · ${formatMonthDay(halfYear.localDate)}`} onPress={() => openMemory(halfYear.id)} /> : null}
-      {firstPage ? <LookbackLetter label={`${firstPage.days} days ago you wrote your first page`} onPress={() => openMemory(firstPage.entry.id)} /> : null}
-    </>
-  );
+  // Pages to look back on (half a year ago, your first page) are tiles with Future me at the foot of Home, not a slip
+  // under the diary (the review found it looked out of place there).
+  const lookbacks = [
+    ...(halfYear ? [{ key: 'half', icon: 'time-outline' as const, title: 'Half a year ago', line: `${formatMonthDay(halfYear.localDate)} · read it again`,
+      label: `Open your page from half a year ago, ${formatMonthDay(halfYear.localDate)}`, onPress: () => openMemory(halfYear.id) }] : []),
+    ...(firstPage ? [{ key: 'first', icon: 'bookmark-outline' as const, title: 'Your first page', line: `${firstPage.days} days ago · read it again`,
+      label: `Open your first page, written ${firstPage.days} days ago`, onPress: () => openMemory(firstPage.entry.id) }] : []),
+  ];
   const todayPage = (
-    <View onLayout={(e) => (todayY.current = e.nativeEvent.layout.y)}>
+    <View>
       <SectionLabel title={todayEntry ? 'Today’s memory' : 'Today’s page'} note={writing || todayEntry || comesBack ? undefined : 'What would you like to remember?'} />
       {/* The diary lying open at today's page: you write on it right here. */}
       <TodaySpread
@@ -78,20 +79,22 @@ function MemoriesScreen() {
         width={contentW}
         onOpen={() => todayEntry && router.push(`/memory/${todayEntry.id}`)}
         onWrite={(mode) => router.push({ pathname: '/entry', params: { mode } })}
-        onWritingChange={setWriting}
+        onStartWriting={() => setWriting(true)}
+        writing={writing}
+        pageRef={rightPage}
+        kept={kept}
       />
-      {comesBack ? null : extras}
     </View>
   );
 
   return (
-    <View style={{ flex: 1 }}>
+    <View ref={root} collapsable={false} style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
-      <Animated.ScrollView ref={scroll} automaticallyAdjustKeyboardInsets directionalLockEnabled contentContainerStyle={[pageContent, writing && Platform.OS === 'android' && { paddingBottom: 132 }]} keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={16}>
+      <Animated.ScrollView ref={scroll} automaticallyAdjustKeyboardInsets directionalLockEnabled contentContainerStyle={pageContent} keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={16}>
         {/* The day, a hello, and you. Writing and settings live in the bar at the bottom. */}
         {/* Above the letters: the room an open letter rises into reaches up under the portrait and caught its taps. */}
         <View style={{ zIndex: 1 }}>
-          <HomeGreeting today={today} name={profile?.name ?? ''} portrait={profile?.portrait ?? null} charms={charms} />
+          <HomeGreeting today={today} name={profile?.name ?? ''} portrait={profile?.portrait ?? null} />
         </View>
 
         {/* The heart of it: on a day something comes back, the letters lead; otherwise today's page does. */}
@@ -101,19 +104,30 @@ function MemoriesScreen() {
             <SectionLabel title="From your past self" detail={lettersLabel(years.length + capsules.length)} />
             {capsules.map((capsule) => <CapsuleArrival key={capsule.id} capsule={capsule} />)}
             {years.length > 0 ? <MemoryLetters entries={years} today={today} paired={paired} onOpen={openMemory} /> : null}
-            {extras}
           </View>
         ) : todayPage}
 
         {comesBack ? todayPage : null}
 
-        {!writing && entries.length > 0 ? <HomeDays entries={entries} today={today} /> : null}
+        {entries.length > 0 ? <HomeDays entries={entries} today={today} /> : null}
 
         {/* No "For later" heading over one tile, and no "Your years · Open" row: the tile says what it is, and Years is
             in the bar. */}
-        {!writing ? <HomeTiles today={today} reviewYear={reviewYear} /> : null}
-        <PageFooter label="page 1 · the cover" />
+        <HomeTiles today={today} reviewYear={reviewYear} lookbacks={lookbacks} />
       </Animated.ScrollView>
+      {writing ? (
+        <TodayWriter
+          entry={todayEntry ?? null}
+          today={today}
+          measurePage={measurePage}
+          restingHeight={contentW * SPREAD_RATIO}
+          onWrite={(mode) => router.push(mode === 'full' ? '/entry' : { pathname: '/entry', params: { mode } })}
+          onDone={(done) => {
+            setWriting(false);
+            if (done) setKept({ at: Date.now(), first: done.first });
+          }}
+        />
+      ) : null}
     </View>
   );
 }

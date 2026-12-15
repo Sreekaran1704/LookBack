@@ -14,6 +14,7 @@ import { PressableScale } from './PressableScale';
 import { Texture } from './scrapbook/Texture';
 import { EASE_IN, EASE_OUT, sheetIn } from './transitions';
 import { overOurApp } from '../device/away';
+import { hideNowPlaying, showNowPlaying } from '../device/nowPlaying';
 
 /** Wait this long after typing stops before asking the catalog. */
 const SEARCH_DEBOUNCE_MS = 350;
@@ -36,7 +37,7 @@ const GROOVES = [0.92, 0.86, 0.8, 0.74, 0.68, 0.62, 0.56, 0.5, 0.45];
  * Plays one song's clip: from its start inside the preview, stopping by itself when the clip ends. `progress` is
  * 0–1 through the clip.
  */
-export function useClip(song: Song | null) {
+export function useClip(song: Song | null, controls = false) {
   // The same source object while the preview stays the same, so typing a line doesn't reload the song.
   const uri = song?.preview ?? null;
   const source = useMemo(() => (uri ? { uri } : null), [uri]);
@@ -46,8 +47,12 @@ export function useClip(song: Song | null) {
   const length = (song?.clipMs ?? CLIP_MS) / 1000;
   const end = start + length;
   useEffect(() => {
-    if (status.playing && status.currentTime >= end) player.pause();
+    if (status.playing && status.currentTime >= end) {
+      player.pause();
+      hideNowPlaying(player);
+    }
   }, [status.playing, status.currentTime, end, player]);
+  useEffect(() => () => hideNowPlaying(player), [player]);
   const progress = status.playing || status.currentTime > start ? Math.min(1, Math.max(0, (status.currentTime - start) / length)) : 0;
   return {
     playing: status.playing,
@@ -62,8 +67,13 @@ export function useClip(song: Song | null) {
       // Plays through the speaker even on silent: you tapped play.
       setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => undefined);
       void player.seekTo(start).then(() => player.play(), () => player.play());
+      // A song sent in a chat: its cover, title and artist on the lock screen while the clip plays.
+      if (controls) void showNowPlaying(player, { title: song.title, artist: song.line ? `${song.artist} · “${song.line}”` : song.artist, artworkUrl: song.art || null });
     },
-    stop: () => player.pause(),
+    stop: () => {
+      player.pause();
+      hideNowPlaying(player);
+    },
   };
 }
 
@@ -190,7 +200,7 @@ export function SongCard({ song, bare = false }: { song: Song; bare?: boolean })
   const ink = bare ? colors.onDesk : colors.ink;
   const muted = bare ? colors.onDeskMuted : colors.inkMuted;
   const hand = bare ? colors.giltBright : colors.inkBlue;
-  const clip = useClip(song);
+  const clip = useClip(song, true);
   const cover = 150;
   return (
     <View style={{ gap: spacing.sm, width: 240 }}>
@@ -199,8 +209,8 @@ export function SongCard({ song, bare = false }: { song: Song; bare?: boolean })
         <Cover song={song} size={cover} playing={clip.playing} />
         {/* Play / pause on the sleeve. */}
         <View pointerEvents="none" style={{ position: 'absolute', top: spacing.xs, left: 0, width: cover, height: cover, alignItems: 'center', justifyContent: 'center' }}>
-          <View style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: withAlpha(colors.ink, 0.6), borderWidth: 1, borderColor: withAlpha(colors.paperWhite, 0.35) }}>
-            {clip.loading ? <ActivityIndicator size="small" color={colors.paperWhite} /> : <Ionicons name={clip.playing ? 'pause' : 'play'} size={22} color={colors.paperWhite} style={{ marginLeft: clip.playing ? 0 : 2 }} />}
+          <View style={{ width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', backgroundColor: withAlpha(colors.ink, 0.6), borderWidth: 1.5, borderColor: withAlpha(colors.paperWhite, 0.45) }}>
+            {clip.loading ? <ActivityIndicator size="small" color={colors.paperWhite} /> : <Ionicons name={clip.playing ? 'pause' : 'play'} size={28} color={colors.paperWhite} style={{ marginLeft: clip.playing ? 0 : 3 }} />}
           </View>
         </View>
       </PressableScale>
@@ -209,15 +219,17 @@ export function SongCard({ song, bare = false }: { song: Song; bare?: boolean })
         <Text numberOfLines={1} style={[typography.small, { color: muted, textAlign: 'center' }]}>{song.artist}</Text>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-        <Text style={[typography.small, { color: bare ? muted : colors.sepia, fontSize: 13 }]}>{`♪ ${clipLabel(song.startMs, song.clipMs)}`}</Text>
+        <Text style={[typography.small, { color: bare ? muted : colors.sepia, fontSize: 15, lineHeight: 19 }]}>{`♪ ${clipLabel(song.startMs, song.clipMs)} `}</Text>
         <View style={{ flex: 1 }}><ClipBar progress={clip.progress} color={hand} track={withAlpha(ink, 0.15)} /></View>
       </View>
       {song.line ? <Text style={[typography.hand, { color: hand, fontSize: 20, lineHeight: 24, textAlign: 'center' }]}>{song.line}</Text> : null}
       <Pressable accessibilityRole="link" accessibilityLabel={`Hear all of ${song.title} in YouTube Music`} onPress={() => void overOurApp(() => Linking.openURL(fullSongUrl(song)))}
-        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-        <Ionicons name="logo-youtube" size={sizes.iconSmall} color={muted} />
-        <Text style={[typography.small, { color: muted, fontSize: 13 }]}>Full song</Text>
-        <Ionicons name="arrow-forward" size={12} color={muted} />
+        hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, alignSelf: 'center', minHeight: 44,
+          paddingHorizontal: spacing.md, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(muted, 0.5) }}>
+        {/* A real button (it was a 13 pt line of text): the whole song in YouTube Music. */}
+        <Ionicons name="logo-youtube" size={sizes.iconSmall + 4} color={ink} />
+        <Text style={[typography.small, { color: ink, fontSize: 16, lineHeight: 20, fontWeight: '700' }]}>{'Full song '}</Text>
+        <Ionicons name="arrow-forward" size={16} color={ink} />
       </Pressable>
     </View>
   );
@@ -445,8 +457,8 @@ function SongRow({ song, playing, onListen, onPick }: { song: Song; playing: boo
           <Text numberOfLines={1} style={[typography.small, { color: colors.inkMuted }]}>{song.artist}</Text>
         </View>
         <PressableScale onPress={onListen} accessibilityRole="button" accessibilityLabel={playing ? 'Stop' : `Listen to ${song.title}`}>
-          <View style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: playing ? colors.ink : withAlpha(colors.ink, 0.07) }}>
-            <Ionicons name={playing ? 'pause' : 'play'} size={18} color={playing ? colors.paperWhite : colors.ink} />
+          <View style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: playing ? colors.ink : withAlpha(colors.ink, 0.07) }}>
+            <Ionicons name={playing ? 'pause' : 'play'} size={22} color={playing ? colors.paperWhite : colors.ink} />
           </View>
         </PressableScale>
       </View>
@@ -513,7 +525,7 @@ function ClipLength({ value, onChange }: { value: number; onChange: (ms: number)
         const on = ms === value;
         return (
           <Pressable key={ms} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`${ms / 1000} seconds`} onPress={() => onChange(ms)}
-            style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 36, borderRadius: radii.pill, backgroundColor: on ? colors.ink : 'transparent' }}>
+            style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, borderRadius: radii.pill, backgroundColor: on ? colors.ink : 'transparent' }}>
             <Text style={[typography.label, { width: '100%', textAlign: 'center', fontSize: 17, color: on ? colors.paperWhite : colors.ink }]}>{`${ms / 1000}s `}</Text>
           </Pressable>
         );

@@ -2,7 +2,7 @@
   "expo": {
     "name": "LookBack",
     "slug": "yearbook",
-    "version": "1.7.0",
+    "version": "2.0.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -26,7 +26,7 @@
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
       "package": "com.yearbook.app",
-      "versionCode": 15,
+      "versionCode": 18,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW"
       ],
@@ -36,12 +36,26 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true
+          }
+        }
+      ],
       "expo-router",
       "expo-sqlite",
       "expo-background-task",
       "expo-font",
       "@react-native-community/datetimepicker",
       "expo-image",
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false
+        }
+      ],
       [
         "expo-image-picker",
         {
@@ -346,7 +360,7 @@
         {
           "microphonePermission": "LookBack uses the microphone so you can save a little voice note as today’s moment, or send a friend a voice message.",
           "enableBackgroundRecording": false,
-          "enableBackgroundPlayback": false
+          "enableBackgroundPlayback": true
         }
       ],
       "expo-secure-store",

@@ -1,4 +1,5 @@
 import { useRef, useState, type ComponentRef } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { tapHaptic } from '../lib/haptics';
@@ -16,7 +17,7 @@ const HALVES = ['am', 'pm'];
 
 /**
  * Choosing a time the diary's way: a paper card with three wheels in the diary's numerals (hour, minute, am/pm), the
- * chosen row under a gilt band, and "Keep it" / "Set". Stands in for the phone's own clock, which didn't match the app.
+ * chosen row under a gilt band, and Cancel / Set, low on the screen. Stands in for the phone's own clock, which didn't match the app.
  */
 export function TimeSheet({ visible, title = 'Letters arrive at', hour, minute, onSet, onClose }: {
   visible: boolean; title?: string; hour: number; minute: number; onSet: (hour: number, minute: number) => void; onClose: () => void;
@@ -33,14 +34,16 @@ function TimeCard({ title, hour, minute, onSet, onClose }: { title: string; hour
   const theme = useTheme();
   const { colors, spacing, typography } = theme;
   const reduceMotion = useReducedMotion();
+  const insets = useSafeAreaInsets();
   const [h, setH] = useState(hour % 12);
   const [m, setM] = useState(minute);
   const [pm, setPm] = useState(hour >= 12 ? 1 : 0);
   return (
     <>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.55) }]}>
-        <Pressable accessibilityLabel="Keep it" onPress={onClose} style={StyleSheet.absoluteFill} />
-        <View pointerEvents="box-none" style={[styles.center, { padding: spacing.gutter }]}>
+        <Pressable accessibilityLabel="Cancel" onPress={onClose} style={StyleSheet.absoluteFill} />
+        {/* Low on the screen, under the thumb (it sat in the middle). */}
+        <View pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end', paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.lg }}>
           <Animated.View entering={sheetIn(reduceMotion)} style={{ alignSelf: 'stretch' }}>
             <Panel seed="time" style={{ gap: spacing.md, paddingBottom: spacing.lg }}>
               <Text style={[typography.heading, { color: colors.ink, alignSelf: 'stretch', textAlign: 'center' }]}>
@@ -62,7 +65,7 @@ function TimeCard({ title, hour, minute, onSet, onClose }: { title: string; hour
                 <View pointerEvents="none" style={[styles.fade, { bottom: 0, backgroundImage: `linear-gradient(0deg, ${colors.panel}, ${withAlpha(colors.panel, 0)})` }]} />
               </View>
               <View style={{ flexDirection: 'row', gap: spacing.md }}>
-                <PillButton label="Keep it" icon="heart-outline" grow onPress={onClose} />
+                <PillButton label="Cancel" grow onPress={onClose} />
                 <PillButton label="Set" icon="checkmark" tone="dark" grow onPress={() => onSet(h + pm * 12, m)} />
               </View>
             </Panel>

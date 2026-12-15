@@ -1,54 +1,3 @@
-import type { CassetteStyleId } from './cassettes';
-
-interface Detail {
-  d: string;
-  color: string;
-  opacity: number;
-  stroke?: number;
-}
-
-/** Wear and tool marks are drawn in the same face coordinates for the widget, screen and launcher. */
-export const CASSETTE_FINISHES: Record<CassetteStyleId, readonly Detail[]> = {
-  clear: [
-    { d: 'M5.5 17V47L8 49H17 M94.5 17V47L92 49H83 M15 23V25M19 23V25 M81 23V25M85 23V25', color: '#DCECE8', opacity: 0.58, stroke: 0.45 },
-    { d: 'M7.5 51L12.8 47.4H88L93 51', color: '#9CBBB3', opacity: 0.4, stroke: 0.52 },
-    { d: 'M1.5 17Q7 10 16 4.2H31L1.5 33Z M67 62L98.5 34.5V41L76 62Z', color: '#DFF8F6', opacity: 0.13 },
-    { d: 'M43 47.8H57V50.4H43Z', color: '#A0AFAA', opacity: 0.83 },
-    { d: 'M45 48.4H55M46 49.5H54', color: '#252C2C', opacity: 0.61, stroke: 0.24 },
-  ],
-  retro: [
-    { d: 'M9 47H88', color: '#7A4B26', opacity: 0.32, stroke: 0.28 },
-    { d: 'M8 24H22L40 15.5H56', color: '#B6753D', opacity: 0.36, stroke: 0.42 },
-    { d: 'M8 50H39 M61 50H92', color: '#E2B283', opacity: 0.33, stroke: 0.42 },
-    { d: 'M12 53V58 M14.5 53V58 M85.5 53V58 M88 53V58', color: '#1B1110', opacity: 0.59, stroke: 0.85 },
-  ],
-  black: [
-    { d: 'M7 8V18 M8.8 8V18 M7 45V49 M9 45V49 M91 45V49 M93 45V49', color: '#91A1A3', opacity: 0.29, stroke: 0.38 },
-    { d: 'M17 24H83 M17 42H83', color: '#D0DAD9', opacity: 0.33, stroke: 0.39 },
-    { d: 'M37 47H63 M39 46V48M43.5 46.5V48M48 46V48M52 46.5V48M56.5 46V48M61 46.5V48', color: '#A8B9B6', opacity: 0.42, stroke: 0.31 },
-    { d: 'M11 53H16 M10 55H15 M9 57H14 M84 53H89 M85 55H90 M86 57H91', color: '#7B898C', opacity: 0.63, stroke: 0.5 },
-  ],
-  ivory: [
-    { d: 'M7.5 7H92.5V46.5H7.5Z', color: '#FAE0A2', opacity: 0.65, stroke: 0.38 },
-    { d: 'M11 15.7H69 M11 18.3H69 M76 8.2V18.5 M85 8.2V18.5', color: '#5F381D', opacity: 0.41, stroke: 0.35 },
-    { d: 'M7 49H36 M64 49H93', color: '#96764D', opacity: 0.61, stroke: 0.45 },
-    { d: 'M10 52H16V58H10Z M84 52H90V58H84Z', color: '#B39A73', opacity: 0.53, stroke: 0.45 },
-  ],
-  blue: [
-    { d: 'M4.5 13L19 3H29L3 24Z M71 58L98 31V37L79 60Z', color: '#B5DFFF', opacity: 0.21 },
-    { d: 'M7 28V41 M93 28V41 M11 22H88 M11 43.7H88', color: '#BCE6FF', opacity: 0.51, stroke: 0.41 },
-    { d: 'M11 48H24L29 52 M89 48H76L71 52 M7.5 50H10V58H7.5Z M90 50H92.5V58H90Z', color: '#82CFFF', opacity: 0.6, stroke: 0.39 },
-    { d: 'M46 57.1H54V59.9H46Z', color: '#B3D5F6', opacity: 0.67 },
-  ],
-  metal: [
-    { d: 'M3.5 12V5.5L6 3.2H94L96.5 5.5V12 M3.5 51V57.5L6 60H94L96.5 57.5V51', color: '#F1F5FD', opacity: 0.78, stroke: 0.68 },
-    { d: 'M11 7.3H89 M11 19.5H89', color: '#F5D59C', opacity: 0.68, stroke: 0.44 },
-    { d: 'M12 9V18 M88 9V18', color: '#5A3724', opacity: 0.61, stroke: 0.55 },
-    { d: 'M45.7 25.5V40.7 M54.3 25.5V40.7', color: '#EBF0F8', opacity: 0.65, stroke: 0.44 },
-    { d: 'M6 54H16 M7 55.7H15 M84 54H94 M85 55.7H93', color: '#273441', opacity: 0.55, stroke: 0.59 },
-  ],
-};
-
 export const CASSETTE_FOOT = 'M16.5 63L21 51.4H79L83.5 63Z';
 export const CASSETTE_PRESSURE_PAD = 'M45.7 56.7H54.3V61.1H45.7Z M28 57.3A1.6 1.6 0 1 1 28 60.5A1.6 1.6 0 1 1 28 57.3Z M72 57.3A1.6 1.6 0 1 1 72 60.5A1.6 1.6 0 1 1 72 57.3Z';
 
@@ -64,16 +13,132 @@ export const BRUSHED_SHADE = Array.from({ length: 110 }, (_, i) => {
   return `M${4 + (i * 23) % 60} ${y.toFixed(1)}h${12 + (i * 7) % 24}`;
 }).join(' ');
 
-/** The fine moulded texture of plastic shells: tiny flecks, deterministic and batched into one path. */
-export const SHELL_SPECKLE = Array.from({ length: 260 }, (_, i) => {
-  const x = ((i * 389) % 970) / 10 + 1.5;
-  const y = ((i * 211) % 600) / 10 + 1.5;
-  return `M${x.toFixed(1)} ${y.toFixed(1)}h0.01`;
-}).join(' ');
+/** Seeded once so the grain stays fixed while the tape winds. Each layer
+ * is one path. Short strokes avoid generating one SVG node per paper fibre. */
+function grain(seed: number, count: number, height: number) {
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  return cuts(count, () => {
+    const x = (10 + Math.round(random() * 980)) / 10;
+    const y = Math.round(random() * height * 10) / 10;
+    const length = Math.round(random() * 5 + 1) / 10;
+    return `M${x} ${y}l${length} ${Math.round(random() * 6 - 3) / 10}`;
+  });
+}
 
-/** Tiny paper fibres, deterministic and batched so only one path is parsed. */
-export const LABEL_GRAIN = Array.from({ length: 100 }, (_, i) => {
-  const x = ((i * 217) % 945) / 10 + 3;
-  const y = ((i * 79) % 460) / 10 + 3;
-  return `M${x.toFixed(1)} ${y.toFixed(1)}l${0.16 + (i % 7) * 0.08} ${i % 2 === 0 ? -0.17 : 0.14}`;
-}).join(' ');
+export const SHELL_SPECKLE = grain(937, 320, 62);
+export const LABEL_GRAIN = grain(365, 560, 48);
+
+/** Repeated cuts share a path, keeping the static print cheap to parse. */
+function cuts(count: number, segment: (i: number) => string) {
+  return Array.from({ length: count }, (_, i) => segment(i)).join(' ');
+}
+
+const mirror = (art: string) => art + `<g transform="translate(100 0) scale(-1 1)">${art}</g>`;
+const ribs = cuts(10, i => `M${8 + i} 52v5`);
+const grooves = cuts(8, i => `M8 ${27 + i * 1.7}h5`);
+const waves = cuts(6, i => {
+  const y = 22 + i * 1.4;
+  return `M5 ${y}C24 ${y - 10} 30 ${y + 19} 53 ${y + 10}S81 ${y - 6} 95 ${y - 3}`;
+});
+const index = cuts(17, i => `M${42 + i} 36v${i % 4 ? -1.5 : -3}`);
+
+/** Opposing edges of a groove catch light differently. */
+function tooling(d: string, depth: number) {
+  return `<g fill="none" stroke-linecap="round">
+    <path d="${d}" stroke="#FFF9E8" stroke-opacity="0.4" stroke-width="${depth}" transform="translate(0 ${depth})"/>
+    <path d="${d}" stroke="#08090C" stroke-opacity="0.48" stroke-width="${depth}"/>
+  </g>`;
+}
+
+const grip = cuts(24, i => `M3.35 ${12 + i * 1.5}h2.1`);
+const topSeam = cuts(15, i => `M${9 + i * 1.5} 3.2v0.85`);
+export const SHELL_TOOLING = mirror(tooling(grip + topSeam + 'M34 3.6H45', 0.32));
+
+// Shallow ribs, guide sleeves and the recessed side indicator on the tape door.
+const doorRibs = cuts(15, i => `M${23 + i * 1.25} 53.5v1.45`);
+export const DOOR_TOOLING = mirror(`
+  ${tooling(doorRibs + 'M21.2 56.5L19.7 60.6M31.4 57.5V60.4', 0.29)}
+  <circle cx="35.5" cy="58.6" r="2.15" fill="none" stroke="url(#bevel)" stroke-width="0.46"/>
+  <path d="M23 60V57H29.6V60" fill="none" stroke="#FFF7D9" stroke-opacity="0.48" stroke-width="0.3"/>`)
+  + tooling('M44 54.2H48M52 54.2H56M48.95 55.4L50 53L51.05 55.4M49.4 54.6H50.6', 0.32);
+
+/** Full-size label designs, in the same coordinate system as the window cutouts. */
+export const FACE_PRINT = {
+  black: (branded: boolean) => `<defs><linearGradient id="foil" x2="1" y2="0.15">
+      <stop offset="0" stop-color="#AA7847"/><stop offset="0.32" stop-color="#FCE2A1"/>
+      <stop offset="0.66" stop-color="#B88246"/><stop offset="1" stop-color="#E8C181"/>
+    </linearGradient></defs>
+    <g clip-path="url(#label)">
+      <path d="M6 20H94V47H6Z" fill="url(#foil)"/>
+      <path d="M6 21H94V45H6Z" fill="#161517"/>
+      ${branded ? `<path d="M61 5H65L50 21H46Z" fill="#903621"/>
+      <path d="M66 5H70L55 21H51Z" fill="#D46431"/>
+      <path d="M71 5H75L60 21H56Z" fill="url(#foil)"/>` : ''}
+    <path d="M6 22H94M6 44H94" stroke="#BA935A" stroke-width="0.3"/>
+      <path d="M10 18H45${branded ? 'M76 16H90M76 10H90' : ''}" stroke="#F9D49A" stroke-width="0.28" opacity="0.62"/>
+    </g>
+    ${mirror(`<path d="${ribs}" stroke="#91785B" stroke-opacity="0.6" stroke-width="0.42"/>
+      <path d="${grooves}" stroke="#B59664" stroke-width="0.58"/>
+      <path d="M8 48H40" stroke="#AD8959" stroke-width="0.32"/>`)}
+    <rect x="15.4" y="22.7" width="69.2" height="20.6" rx="5" fill="#080809" stroke="url(#foil)" stroke-width="0.42"/>`,
+  blue: (branded: boolean) => `<defs><linearGradient id="sea" x2="0" y2="1">
+      <stop offset="0" stop-color="#4190AA"/><stop offset="0.55" stop-color="#1F5780"/>
+      <stop offset="1" stop-color="#092240"/>
+    </linearGradient></defs>
+    <g clip-path="url(#label)">
+      ${branded ? `<circle cx="61" cy="18.6" r="7.1" fill="#D85632"/>
+      <path d="M48 18H62M57 20H72M52 22H72" stroke="#F7E6C6" stroke-width="0.42"/>` : ''}
+    <path d="M6 22Q18 17 36 22T74 20L95 16V47H6Z" fill="#88B5BE"/>
+      <path d="M6 21C24 11 30 40 53 31S81 15 95 18V48H6Z" fill="url(#sea)"/>
+      <path d="${waves}" fill="none" stroke="#E2EFDA" stroke-width="0.37"/>
+      <path d="M5 34Q15 28 30 34T68 36T95 29V47H5Z" fill="#102C53"/>
+      <path d="M5 37Q15 31 32 37T73 38T95 33M5 38Q15 32 32 38T73 39T95 34M5 40Q15 34 32 40T73 41T95 36" stroke="#699BBA" fill="none" stroke-width="0.38"/>
+      <path d="M8 45H92${branded ? 'M71 8H90M71 16H90' : ''}" stroke="#80A3A7" stroke-width="0.33"/>
+    </g>
+    ${mirror(`<path d="M9 49H36M10 53H17M10 54.4H16M10 55.8H15" stroke="#96B5D9" stroke-width="0.4"/>`)}`,
+  metal: (branded: boolean, brushing = '') => `<defs><linearGradient id="alloy" x2="1" y2="0.18">
+      <stop offset="0" stop-color="#847E73"/><stop offset="0.23" stop-color="#E2DED0"/>
+      <stop offset="0.5" stop-color="#AAA596"/><stop offset="0.77" stop-color="#F1EEE4"/>
+      <stop offset="1" stop-color="#999588"/>
+    </linearGradient></defs>
+    <rect x="7" y="6" width="86" height="40" rx="2" fill="url(#alloy)" stroke="#514E4A" stroke-width="0.38"/>
+    ${brushing}
+    <path d="M9 6.5H91M9 19.7H91M9 45.4H91" stroke="#FFFEF7" stroke-width="0.36"/>
+    <path d="M9 19.3H91${branded ? 'M73 7V18' : ''}" stroke="#534F48" stroke-width="0.3"/>
+    ${branded ? `<path d="M56 14H70" stroke="#A22F1D" stroke-width="1.5"/>
+    <path d="${cuts(10, i => `M${56 + i * 1.5} 12v-2`)}" stroke="#3D3A37" stroke-width="0.7"/>` : ''}
+    <rect x="8.6" y="21" width="82.8" height="23.6" rx="1.7" fill="#27282A" stroke="#FAF7EA" stroke-width="0.32"/>
+    ${mirror(`<circle cx="29" cy="33" r="11.2" fill="url(#alloy)"/>
+      <circle cx="29" cy="33" r="10.6" fill="#161618" stroke="#6F6554" stroke-width="0.42"/>
+      <path d="${grooves}" stroke="#C4BFB2" stroke-width="0.54"/>
+      <path d="M9 48H40M10 54H17M10 56H16" stroke="#504F4D" stroke-width="0.5"/>`)}
+    <rect x="41" y="28" width="18" height="10" rx="0.7" fill="#0D1011" stroke="#63605B" stroke-width="0.4"/>
+    <path d="${index}M42 36.3H58" stroke="#E7DCC3" stroke-width="0.38"/>
+    <path d="M48.6 29H51.4L50 32Z" fill="#FF502F"/>`,
+  clear: (branded: boolean) => `<path d="M5 16V47L9 50H40M95 16V47L91 50H60" stroke="#BCD0D4" stroke-width="0.36" fill="none"/>
+    <rect x="8" y="5.5" width="84" height="14.6" rx="1" fill="none" stroke="#FFF9EA" stroke-width="0.3"/>
+    <path d="M8 17.9H92V20H8Z" fill="#BE3922"/>
+    <path d="M8 18H92" stroke="#F2983A" stroke-width="0.85"/>
+    ${branded ? `<path d="M57 6V17M59 6V17M61 6V17" stroke="#CA4124" stroke-width="1"/>
+    <path d="M63 6V17" stroke="#D6882D" stroke-width="1"/>
+    <path d="M65 6V17" stroke="#E2AF4E" stroke-width="1"/>
+    <path d="M69 9H90M69 16H90" stroke="#69655A" stroke-width="0.22"/>` : ''}
+    ${mirror(`<path d="M8 51L15 46H25L17 58H8Z" fill="#182624" opacity="0.55"/>
+      <path d="M15 57L19 51H42M16 59L19.5 54" fill="none" stroke="#BEDBD4" stroke-width="0.4"/>`)}`,
+};
+
+/** Smoked shell internals sit behind the moving packs. Scale and reflections sit on the glass. */
+export const CLEAR_BACK = mirror(`
+  <path d="M8 23H46L49 26V40L44 45H19L14 40V29Z" fill="#192B2C" stroke="#94ADA6" stroke-width="0.4"/>
+  <path d="M9 24H45L48 27V39L43 44H19" fill="none" stroke="#080F10" stroke-width="0.65"/>
+  <circle cx="29" cy="33" r="17.8" fill="none" stroke="#91AAA3" stroke-width="0.32"/>
+  <circle cx="10.5" cy="33" r="2.3" fill="#162829" stroke="#B3C8BC" stroke-width="0.42"/>
+  <circle cx="10.5" cy="33" r="0.95" fill="#91A6A1"/>`);
+
+export const CLEAR_GLASS = `<path d="M5 40L23 21H29L6 46ZM69 48L93 22V31L77 48Z" fill="#C5F2F5" opacity="0.09"/>
+  <rect x="45" y="26" width="10" height="14" rx="2" fill="#142926" fill-opacity="0.55" stroke="#C5DBD0" stroke-width="0.3"/>
+  <path d="${cuts(9, i => `M47 ${28 + i * 1.25}h${i % 4 ? 2 : 6}`)}" stroke="#F3F0DE" stroke-width="0.38"/>
+  <path d="M51 31.6L48.5 33L51 34.4Z" fill="#FF6336"/>`;

@@ -1,11 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { usePhotoUsable } from '../../hooks/usePhotoUsable';
 import { mentionLine } from '../../lib/mentions';
 import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { GiveSheet } from '../../components/GiveSheet';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
-import { PageFooter, PageHeader, usePageContentStyle, type BarAction } from '../../components/Screen';
+import { ActionRow, PageHeader, usePageContentStyle, type BarAction } from '../../components/Screen';
+import { PillButton } from '../../components/Buttons';
+import { sheetIn, sheetOut } from '../../components/transitions';
+import { memoryCardSides } from '../../lib/polaroid';
 import { BuddySays } from '../../components/scrapbook/Buddy';
 import { DropIn } from '../../components/scrapbook/DropIn';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
@@ -23,24 +27,27 @@ import { Texture } from '../../components/scrapbook/Texture';
 import { DiaryDock } from '../../components/DiaryDock';
 import { ShredAway } from '../../components/scrapbook/ShredAway';
 import { LiftedCassette, TapeRecorder, useCassetteLift } from '../../components/scrapbook/TapeRecorder';
-import { entriesRepository, resolveVoiceUri, type Entry } from '../../data';
+import { entriesRepository, resolveVoiceUri, voiceFileTime, type Entry } from '../../data';
+import { canEditWords } from '../../lib/transcript';
 import { useTapeDeck } from '../../hooks/useTapeDeck';
 import { useVoicePlayback } from '../../hooks/useVoicePlayback';
 import { afterCalmFrames } from '../../components/calmFrames';
 import { useAfterTransition } from '../../hooks/useAfterTransition';
-import { arriveHaptic, rejectHaptic, successHaptic } from '../../lib/haptics';
+import { arriveHaptic, rejectHaptic, setDownHaptic, successHaptic } from '../../lib/haptics';
 import { useEntry, useToday } from '../../hooks/useData';
+import { myPortraitArtwork } from '../../device/nowPlaying';
+import { voiceNowPlaying } from '../../lib/notices';
 import { formatDisplayDate, formatMonthDay, memoryKicker, parseLocalDate, toLocalDate } from '../../lib/dates';
 import { SAMPLE_AUDIO, SAMPLE_MEMORY_ID, SAMPLE_PHOTO, sampleMemory } from '../../lib/sampleMemory';
 import { useTheme } from '../../theme';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** First-screen fit: the header's height, the page's bar, the deck row, the prompt lines, and a polaroid's height for its width. */
 const HEADER_H = 150;
 const BAR_H = 90;
 const DECK_H = 76;
-const PROMPT_H = 52;
+/** "sealed on …" under the memory. */
+const SEALED_H = 24;
 const CARD_RATIO = 1.28;
 const MIN_CARD_W = 200;
 /** The memory waits at most this long for calm frames before it drops in. */
@@ -63,7 +70,8 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
   const flightProgress = useSharedValue(0);
   const flightBackdrop = useAnimatedStyle(() => ({ opacity: Math.min(1, flightProgress.get() * 1.35) }));
   const chrome = useAnimatedStyle(() => ({ opacity: origin ? Math.max(0, (flightProgress.get() - 0.58) / 0.42) : 1 }));
-  const { colors, spacing, typography } = theme;
+  const { colors, spacing, typography, control } = theme;
+  const reduceMotion = useReducedMotion();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const today = useToday();
@@ -71,6 +79,8 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
   const isSample = sample === '1' && id === SAMPLE_MEMORY_ID;
   const [sampleReply, setSampleReply] = useState('');
   const entry = isSample ? { ...sampleMemory(today), reply: sampleReply } : storedEntry;
+  // The flight's miniature: a polaroid only when its photo can be read (else the diary page, with its cassette).
+  const printPhoto = usePhotoUsable(entry?.photoPath);
   const pageContent = usePageContentStyle({ thumbBar: true });
 
   const palette = theme.year(parseLocalDate(entry?.localDate ?? today).year);
@@ -79,7 +89,33 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
 
   const [asking, setAsking] = useState(false);
   const [giving, setGiving] = useState(false);
+  // More: the slip above the bar with the page's rarer actions (Delete).
+  const [more, setMore] = useState(false);
   const [labeling, setLabeling] = useState(false);
+  // Correcting what Voice in words wrote (it keeps slips: "I had did this, sorry, I want to…").
+  const [editingSaid, setEditingSaid] = useState(false);
+  const [saidDraft, setSaidDraft] = useState('');
+  const [savingSaid, setSavingSaid] = useState(false);
+  const editSaid = useCallback(() => {
+    setSaidDraft(storedEntry?.voiceText?.trim() ?? '');
+    setEditingSaid(true);
+  }, [storedEntry?.voiceText]);
+  // The words can be corrected for 24 hours after the recording, then they are kept as they are.
+  const [openedAt] = useState(() => Date.now());
+  const saidEditable = !!storedEntry?.voicePath && canEditWords(storedEntry.localDate, voiceFileTime(storedEntry.voicePath), openedAt);
+  const saveSaid = async () => {
+    if (!entry?.voicePath) return;
+    setSavingSaid(true);
+    try {
+      await entriesRepository.setVoiceText(entry.id, entry.voicePath, saidDraft.trim());
+      setEditingSaid(false);
+      successHaptic();
+    } catch (error) {
+      Alert.alert("Couldn't keep the words", error instanceof Error ? error.message : String(error));
+    } finally {
+      setSavingSaid(false);
+    }
+  };
   const [labelDraft, setLabelDraft] = useState('');
   const [savingLabel, setSavingLabel] = useState(false);
   const voiceTitle = entry?.voiceTitle || 'A little of me';
@@ -97,11 +133,17 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
     }
   };
   const hasVoice = isSample || entry?.voicePath != null;
-  const hasPage = entry != null && (entry.text.trim().length > 0 || entry.photoPath != null);
-  // Everything you'd reach for sits on the first screen: the memory is sized so that its tape deck, "what would you
-  // tell yourself now?" and when it was sealed all fit under it, above the page's buttons.
-  const below = (hasVoice ? DECK_H : 0) + PROMPT_H + spacing.xl * 2;
+  // A voice-only page has a card once its words are written out (Voice in words): the card shows them, the cassette
+  // under it plays the voice.
+  const hasPage = entry != null && (entry.text.trim().length > 0 || entry.photoPath != null || !!entry.voiceText?.trim());
+  // Writing back to your past self: any page from before today can be answered, right on the page, in sepia.
+  const canWriteBack = entry != null && entry.localDate < today;
+  // Everything you'd reach for sits on the first screen: the memory is sized so that its tape deck and when it was
+  // sealed fit under it, above Reply and the page's buttons.
+  const below = (hasVoice ? DECK_H : 0) + SEALED_H + (canWriteBack ? control.height + spacing.md : 0) + spacing.xl * 2;
   const cardW = Math.max(MIN_CARD_W, Math.min(width - 56, (height - insets.top - HEADER_H - BAR_H - insets.bottom - below) / CARD_RATIO));
+  // Turn is offered only when the card's back shows something the front doesn't (a short note would repeat itself).
+  const hasBack = !!entry && hasPage && memoryCardSides(entry.text, entry.voiceText, isSample || printPhoto.usable, cardW).hasBack;
   const [back, setBack] = useState(false);
   const turnCard = useCallback(() => setBack((b) => !b), []);
   // The page slides in light (paper, title, buttons); the memory itself (photo decode, polaroid, audio player) is built
@@ -111,11 +153,14 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
   // The memory is built (drawn, but not yet visible) and drops in only once frames come on time again: building it in
   // the drop's first frames cost a 46 ms frame. The soft tick goes with the drop, the way a card clicks onto the desk.
   const [dropping, setDropping] = useState(false);
+  const flown = !!origin;
   useEffect(() => {
     if (!arrived) return;
-    return afterCalmFrames(() => { setDropping(true); arriveHaptic(); }, DROP_CALM_MAX_MS);
-  }, [arrived]);
-  const voicePlayer = useVoicePlayback(arrived ? (isSample ? SAMPLE_AUDIO : entry?.voicePath ? resolveVoiceUri(entry.voicePath) : null) : null);
+    // A memory flown from the pile arrives as the flight lands (a soft tick); one that drops in is felt as it lands.
+    return afterCalmFrames(() => { setDropping(true); if (flown) arriveHaptic(); }, DROP_CALM_MAX_MS);
+  }, [arrived, flown]);
+  const voicePlayer = useVoicePlayback(arrived ? (isSample ? SAMPLE_AUDIO : entry?.voicePath ? resolveVoiceUri(entry.voicePath) : null) : null,
+    async () => ({ ...voiceNowPlaying({ day: entry ? formatDisplayDate(entry.localDate) : 'a memory' }), artworkUrl: await myPortraitArtwork() }));
   const deck = useTapeDeck(voicePlayer);
   const cassetteLift = useCassetteLift(deck);
   // The big cassette is built a moment after the page has settled (not in the same frame as the memory), or at once if
@@ -126,8 +171,6 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
     const timer = setTimeout(() => setLiftReady(true), LIFT_BUILD_AFTER_MS);
     return () => clearTimeout(timer);
   }, [arrived, liftReady]);
-  // Writing back to your past self: any page from before today can be answered, right on the page, in sepia.
-  const canWriteBack = entry != null && entry.localDate < today;
   const [writing, setWriting] = useState(false);
   // Swipe right to go back (SwipeBackLayout, from the root stack): once a swipe took the page away, no flight back.
   const swiped = useSwipedBack();
@@ -136,6 +179,7 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const startWriting = () => {
     setLabeling(false);
+    setMore(false);
     setDraft(entry?.reply ?? '');
     setWriting(true);
   };
@@ -184,19 +228,34 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
       });
   };
 
-  const card = entry && hasPage ? <MemoryCard key={entry.id} entry={entry} width={cardW} back={back} onTurn={turnCard} samplePhoto={isSample ? SAMPLE_PHOTO : undefined} /> : null;
+  const card = entry && hasPage ? (editingSaid ? (
+    // Correcting what you said: the words on paper where the card was, close to the top (above the keyboard).
+    <View style={{ width: cardW, backgroundColor: colors.paper, padding: spacing.lg, gap: spacing.sm, boxShadow: theme.shadow() }}>
+      <Texture kind="paper" opacity={0.7} />
+      <Text style={[typography.caption, { color: colors.sepia }]}>what you said</Text>
+      <TextInput value={saidDraft} onChangeText={setSaidDraft} multiline autoFocus editable={!savingSaid} accessibilityLabel="What you said"
+        style={[typography.hand, { color: colors.inkBlue, minHeight: 120, textAlignVertical: 'top' }]} />
+      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.lg }}>
+        <Pressable disabled={savingSaid} onPress={() => setEditingSaid(false)} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center' }}><Text style={[typography.label, { color: colors.inkMuted }]}>Cancel</Text></Pressable>
+        <Pressable disabled={savingSaid} onPress={() => void saveSaid()} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center' }}><Text style={[typography.label, { color: colors.ink }]}>{savingSaid ? 'Keeping…' : 'Keep'}</Text></Pressable>
+      </View>
+    </View>
+  ) : <MemoryCard key={entry.id} entry={entry} width={cardW} back={back} onTurn={turnCard} samplePhoto={isSample ? SAMPLE_PHOTO : undefined}
+    onEditSaid={!isSample && !writing && saidEditable ? editSaid : undefined} />) : null;
   const actions: BarAction[] = writing
     ? [
         { key: 'cancel', icon: 'close', label: 'Cancel', onPress: () => setWriting(false) },
         { key: 'seal', icon: 'checkmark', label: entry?.reply && draft.trim().length === 0 ? 'Remove' : 'Seal it', primary: colors.primary, disabled: sealing, onPress: seal },
       ]
     : [{ key: 'back', icon: 'chevron-back', label: 'Back', onPress: () => router.back() }];
-  if (!writing && entry && hasPage) actions.push({ key: 'turn', icon: 'sync-outline', label: back ? 'Front' : 'Turn', accessibilityLabel: back ? 'Turn to the front of the memory' : 'Turn over and read the back', onPress: turnCard });
-  if (!writing && canWriteBack) {
-    actions.push({ key: 'reply', icon: 'create-outline', label: 'Reply', tint: colors.giltBright, accessibilityLabel: entry?.reply ? 'Change your reply to your past self' : 'Write back to your past self', onPress: startWriting });
-  }
-  if (!isSample && !writing && entry) actions.push({ key: 'give', icon: 'gift-outline', label: 'Give', accessibilityLabel: 'Give this page to someone', active: giving, onPress: () => setGiving(true) });
-  if (!isSample && !writing && entry) actions.push({ key: 'delete', icon: 'trash-outline', label: 'Delete', accessibilityLabel: 'Delete this memory', onPress: () => setAsking(true) });
+  // Back · Turn · Give · More. Reply has its own big button above the bar; Delete waits in More.
+  if (!writing && !editingSaid && hasBack) actions.push({ key: 'turn', icon: 'sync-outline', label: back ? 'Front' : 'Turn', accessibilityLabel: back ? 'Turn to the front of the memory' : 'Turn over and read the back', onPress: turnCard });
+  if (!isSample && !writing && entry) actions.push({ key: 'give', icon: 'gift-outline', label: 'Give', accessibilityLabel: 'Give this page to someone', active: giving, onPress: () => { setMore(false); setGiving(true); } });
+  if (!isSample && !writing && entry) actions.push({ key: 'more', icon: 'ellipsis-horizontal', label: 'More', accessibilityLabel: 'More for this memory', active: more, onPress: () => setMore((m) => !m) });
+  const moreActions: BarAction[] = [
+    { key: 'delete', icon: 'trash-outline', label: 'Delete', accessibilityLabel: 'Delete this memory', onPress: () => { setMore(false); setAsking(true); } },
+  ];
+  const replying = !writing && !editingSaid && !labeling && canWriteBack && !!entry;
   if (isSample && !writing) actions.push({ key: 'write', icon: 'create-outline', label: 'My page', onPress: () => router.replace('/entry') });
   const replyEditor = writing
     ? { value: draft, onChangeText: setDraft, placeholder: 'How does this feel now? What would you tell yourself that day?', autoFocus: true, accessibilityLabel: 'Your reply to your past self' }
@@ -228,19 +287,20 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
           <BuddySays mood="sleepy" accent={palette.primary} text="This memory isn't here anymore." />
         ) : entry ? (
           <>
-            <DropIn ready={dropping} index={origin ? theme.motion.dropMaxAnimated : 0} style={{ alignItems: 'center', paddingVertical: spacing.lg, gap: spacing.xl }}>
+            <DropIn ready={dropping} onLand={setDownHaptic} index={origin ? theme.motion.dropMaxAnimated : 0} style={{ alignItems: 'center', paddingVertical: spacing.lg, gap: spacing.xl }}>
               {origin && card ? (
                 // Grows out of its own card in the pile (the same polaroid or note), and flies back to it.
                 <MemoryFlightCard id={entry.id} origin={origin} progress={flightProgress} readingWidth={cardW} skip={swiped}
-                  print={entry.photoPath
-                    ? <Polaroid frontOnly width={origin.printWidth} uri={resolvePhotoUri(entry.photoPath)} tint={colors.sepia} words={entry.text} date={formatMonthDay(entry.localDate)} />
-                    : <ScrapObject entry={entry} look={{ ...lookForEntry(entry, theme.scrap.maxTilt, theme.scrap.maxOffset), tilt: 0 }} raster={false} width={origin.printWidth} numberOfLines={PILE_NOTE_LINES} />}>
+                  print={printPhoto.usable
+                    ? <Polaroid frontOnly width={origin.printWidth} uri={resolvePhotoUri(entry.photoPath!)} tint={colors.sepia} words={entry.text} date={formatMonthDay(entry.localDate)} onFail={printPhoto.fail} />
+                    : <ScrapObject photoUri={null} entry={entry} look={{ ...lookForEntry(entry, theme.scrap.maxTilt, theme.scrap.maxOffset), tilt: 0 }} raster={false} width={origin.printWidth} numberOfLines={PILE_NOTE_LINES} />}>
                   {card}
                 </MemoryFlightCard>
               ) : arrived ? card : null}
               <Animated.View style={[{ alignSelf: 'stretch', gap: spacing.xl }, reveal]}>
               {/* The voice, on the page under the memory (not over the page's words). */}
               {!writing && arrived && hasVoice && voicePlayer && hasPage ? <TapeRecorder width={width - spacing.gutter * 2} player={voicePlayer} label={voiceTitle} deck={deck} lift={cassetteLift} /> : null}
+              {/* What you said (Voice in words) is on the card: its front for a voice-only page, else its back. */}
               {!isSample && hasVoice && !writing ? (
                 <View style={{ alignSelf: 'stretch', gap: spacing.sm }}>
                   {labeling ? (
@@ -273,22 +333,30 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
             {/* Right under it: an answer to write, and when it was sealed. */}
             <Animated.View style={reveal}>
             <View style={{ alignItems: 'center', gap: 2, marginTop: -spacing.lg }}>
-              {canWriteBack && !entry.reply && !writing ? (
-                <Pressable onPress={startWriting} accessibilityRole="button" accessibilityLabel="Write back to your past self" hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderBottomWidth: 1, borderBottomColor: colors.onDeskMuted, paddingBottom: 1 }}>
-                  <Ionicons name="pencil" size={15} color={colors.onDesk} />
-                  <Text style={[typography.caption, { color: colors.onDesk, paddingRight: 0 }]}>What would you tell yourself now? </Text>
-                </Pressable>
-              ) : null}
               <Text style={[typography.caption, { color: colors.onDeskMuted, fontSize: 14, alignSelf: 'stretch', textAlign: 'center' }]}>sealed on {savedOn} </Text>
             </View>
             {!isSample && arrived && !writing && !labeling ? <SameDayPages date={entry.localDate} /> : null}
-            <PageFooter label={`a page from ${parseLocalDate(entry.localDate).year}`} />
             </Animated.View>
           </>
         ) : null}
       </ScrollView>
       {/* The page's buttons at the foot, in reach of a thumb. Today's page is edited from the bar's + (it turns into a pencil), so no Edit here. */}
-      <Animated.View style={reveal}><DiaryDock actions={actions} /></Animated.View>
+      <Animated.View style={reveal}>
+        {/* The one thing this page asks of you, big and in reach of the thumb. */}
+        {replying && !more ? (
+          <View style={{ marginHorizontal: spacing.gutter, marginBottom: spacing.md }}>
+            <PillButton large tone="dark" icon="create-outline" label={entry?.reply ? 'Change your reply' : 'Reply to your past self'}
+              accessibilityLabel={entry?.reply ? 'Change your reply to your past self' : 'Write back to your past self'} onPress={startWriting} />
+          </View>
+        ) : null}
+        {/* More's choices, on a slip just above the bar (the same make as the bar's own places, as on the writing page). */}
+        {more && !writing ? (
+          <Animated.View entering={sheetIn(reduceMotion)} exiting={sheetOut(reduceMotion)} style={{ marginHorizontal: spacing.gutter, marginBottom: spacing.sm }}>
+            <ActionRow actions={moreActions} />
+          </Animated.View>
+        ) : null}
+        <DiaryDock actions={actions} />
+      </Animated.View>
       </View>
       {/* The voice's cassette, lifted up over the page when it plays (built once the memory has arrived). */}
       {!writing && arrived && hasVoice && voicePlayer && entry && (liftReady || cassetteLift.held) ? <LiftedCassette lift={cassetteLift} label={voiceTitle} player={voicePlayer} deck={deck} /> : null}
@@ -298,7 +366,7 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
           visible={asking}
           title="Tear out this page?"
           message={`The page from ${formatDisplayDate(entry.localDate)}${entry.photoPath ? ', photo and all' : entry.voicePath ? ', voice and all' : ''} is gone for good, here and in your backup.`}
-          confirmLabel="Tear it out"
+          confirmLabel="Delete page"
           confirmIcon="trash-outline"
           onConfirm={shred}
           onCancel={() => setAsking(false)}

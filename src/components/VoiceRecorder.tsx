@@ -148,7 +148,9 @@ export function useVoiceRecording(onDone: (draft: VoiceDraft) => void): VoiceRec
  * recorded, its length, then Listen, Re-record and Remove. Nothing otherwise (Voice in the bar below
  * starts a recording). It eases up into place and away again.
  */
-export function VoiceStrip({ rec, value, player, onRemove, accent }: { rec: VoiceRecording; value: VoiceDraft | null; player?: VoicePlayer; onRemove: () => void; accent: string }) {
+export function VoiceStrip({ rec, value, player, onRemove, accent, dictation }: { rec: VoiceRecording; value: VoiceDraft | null; player?: VoicePlayer; onRemove: () => void; accent: string;
+  /** Speak to type: the words go on the page, so no cassette deck (that's a voice note), and Done writes them out. */
+  dictation?: boolean }) {
   const theme = useTheme();
   const { colors, spacing, sizes, typography } = theme;
   const reduceMotion = useReducedMotion();
@@ -180,18 +182,19 @@ export function VoiceStrip({ rec, value, player, onRemove, accent }: { rec: Voic
     </View>
   ) : value ? (
     <View style={{ flex: 1, alignItems: 'center', gap: 1 }}>
-      <Ionicons name="mic" size={sizes.icon} color={accent} />
-      <Text numberOfLines={1} style={[typography.small, { color: colors.inkMuted, alignSelf: 'stretch', textAlign: 'center' }]}>
+      {/* In ink, like the strip's other buttons: gilt on its cream paper was too faint to read. */}
+      <Ionicons name="mic" size={sizes.icon} color={colors.ink} />
+      <Text numberOfLines={1} style={[typography.small, { color: colors.ink, alignSelf: 'stretch', textAlign: 'center' }]}>
         {formatVoiceMs(value.ms)}
       </Text>
     </View>
   ) : null;
 
   const actions: BarAction[] = rec.recording
-    ? [{ key: 'done', icon: 'stop', label: 'Done', primary: accent, accessibilityLabel: 'Stop recording', onPress: () => void rec.stop() }]
+    ? [{ key: 'done', icon: 'stop', label: 'Done', primary: accent, accessibilityLabel: dictation ? 'Stop and write it out' : 'Stop recording', onPress: () => void rec.stop() }]
     : [
         ...(player
-          ? [{ key: 'listen', icon: player.playing ? ('pause' as const) : ('play' as const), label: player.playing ? 'Pause' : 'Listen', tint: accent, active: player.playing, onPress: player.toggle }]
+          ? [{ key: 'listen', icon: player.playing ? ('pause' as const) : ('play' as const), label: player.playing ? 'Pause' : 'Listen', active: player.playing, onPress: player.toggle }]
           : []),
         {
           key: 'again',
@@ -208,7 +211,7 @@ export function VoiceStrip({ rec, value, player, onRemove, accent }: { rec: Voic
 
   return (
     <Animated.View entering={sheetIn(reduceMotion)} exiting={sheetOut(reduceMotion)} style={{ marginHorizontal: spacing.gutter, gap: spacing.sm }} onLayout={(e) => setDeckW(e.nativeEvent.layout.width)}>
-      {rec.recording && deckW > 0 ? <LiveDeck rec={rec} width={deckW} /> : null}
+      {rec.recording && deckW > 0 && !dictation ? <LiveDeck rec={rec} width={deckW} /> : null}
       <ActionRow lead={lead} actions={actions} tapes={false} />
     </Animated.View>
   );

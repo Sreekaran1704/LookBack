@@ -16,6 +16,8 @@ interface Props {
   /** Which shelf the decor stands on (top = 0); the bottom one unless given. */
   decorShelf?: number;
   width: number;
+  /** Each shelf's least room above its board, top shelf first (an empty shelf for years to come keeps some height). */
+  rowMins?: readonly number[];
 }
 
 /** Gap between books standing side by side on a shelf. */
@@ -27,9 +29,13 @@ export const SHELF_INSET = 12;
 export const CUPBOARD_FRAME = 14;
 const CROWN = 20;
 const SHELF = 15;
+/** For laying out: the crown on top, a shelf board, and the feet. */
+export const CROWN_H = CROWN;
+export const SHELF_BOARD = SHELF;
 const PLANKS = 4;
 const FOOT_W = 26;
 const FOOT_H = 12;
+export const CUPBOARD_FOOT = FOOT_H;
 const GRAIN_LIGHT = '#FFFFFF';
 const GRAIN_DARK = '#000000';
 
@@ -39,7 +45,7 @@ const GRAIN_DARK = '#000000';
  * edges catch the light and cast a soft shadow below, and two feet. The wood is drawn once and kept
  * as a texture, so it costs nothing while scrolling.
  */
-export const Cupboard = memo(function Cupboard({ shelves, decor, decorShelf, width }: Props) {
+export const Cupboard = memo(function Cupboard({ shelves, decor, decorShelf, width, rowMins }: Props) {
   const theme = useTheme();
   const { colors, spacing, radii } = theme;
   const [height, setHeight] = useState(0);
@@ -160,7 +166,7 @@ export const Cupboard = memo(function Cupboard({ shelves, decor, decorShelf, wid
       <View onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ paddingTop: CROWN, paddingHorizontal: CUPBOARD_FRAME }}>
         {shelves.map((row, r) => (
           <View key={r}>
-            <View style={[styles.row, { paddingTop: spacing.xl, paddingHorizontal: SHELF_INSET, gap: BOOK_GAP }]}>
+            <View style={[styles.row, { paddingTop: spacing.xl, paddingHorizontal: SHELF_INSET, gap: BOOK_GAP, minHeight: rowMins?.[r] }]}>
               {row}
               {r === Math.min(decorShelf ?? shelves.length - 1, shelves.length - 1) && decor ? <View style={styles.decor}>{decor}</View> : null}
             </View>

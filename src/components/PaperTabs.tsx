@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { WaveformIcon } from './WaveformIcon';
 import { Fragment, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
@@ -9,7 +10,8 @@ import { Texture } from './scrapbook/Texture';
 
 export interface PaperTab {
   key: string;
-  icon: IconName;
+  /** An Ionicons name, or 'waveform' (Speak to type's own icon). */
+  icon: IconName | 'waveform';
   label: string;
   onPress: () => void;
   /** The page you're on (or a switched-on action): it sits on the highlighter wash. */
@@ -33,7 +35,7 @@ const BAR_H = 60;
 const ICON = 21;
 /** The thread's thickness. */
 /** How strong the ink is on the places you're not on (the one you're on is full ink, bold, on the wash). */
-const MUTED_INK = 0.74;
+const MUTED_INK = 0.82;
 
 /**
  * What the bar is made of: cream card paper by day; at night a deep lamp-lit strip in the paper's own dark shade with
@@ -170,7 +172,7 @@ export function Stitches({ radius = control.radius, inset = control.stitchInset,
   return (
     <View
       pointerEvents="none"
-      style={{ position: 'absolute', left: inset, right: inset, top: inset, bottom: inset, borderRadius: Math.max(0, radius - inset), borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(line, 0.45) }}
+      style={{ position: 'absolute', left: inset, right: inset, top: inset, bottom: inset, borderRadius: Math.max(0, radius - inset), borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(line, 0.28) }}
     />
   );
 }
@@ -240,7 +242,9 @@ function BarItem({ tab, index, slide, barH }: { tab: PaperTab; index: number; sl
             {overlay ? null : <View style={{ marginTop: iconSize - tab.picture.height }}>{tab.picture.node}</View>}
           </View>
         ) : (
-          <Ionicons name={tab.icon} size={iconSize} color={tab.tint && !tab.primary ? tab.tint : color} />
+          tab.icon === 'waveform'
+            ? <View style={{ height: iconSize, justifyContent: 'center' }}><WaveformIcon color={tab.tint && !tab.primary ? tab.tint : color} size={iconSize - 4} /></View>
+            : <Ionicons name={tab.icon} size={iconSize} color={tab.tint && !tab.primary ? tab.tint : color} />
         )}
         {tab.badge ? (
           <View style={{ position: 'absolute', top: -5, right: -11, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: colors.sepia, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: bg }}>

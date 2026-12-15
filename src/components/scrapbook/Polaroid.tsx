@@ -27,6 +27,8 @@ interface PolaroidProps {
   /** Collage previews never turn over; avoid mounting their hidden text and celebration layers. */
   frontOnly?: boolean;
   uri: string | null;
+  /** The photo couldn't be read: the caller draws the memory another way (`usePhotoUsable`). */
+  onFail?: () => void;
   /** The memory's words: on the bottom strip when they fit, else on the back with "P.T.O" on the front. */
   words?: string;
   /** The day, written on the strip when there are no words, and at the foot of the back. */
@@ -80,6 +82,7 @@ export const Polaroid = memo(function Polaroid({
   width,
   frontOnly = false,
   uri,
+  onFail,
   words = '',
   date,
   tint,
@@ -269,7 +272,7 @@ export const Polaroid = memo(function Polaroid({
             {voice && voiceInPrint ? <SoundPrint size={photo} tint={tint} wave={voice.wave} ms={voice.ms} player={voice.player} /> : null}
             {uri ? (
               <View style={[{ width: photo, height: photo }, vintageFilm(theme)]}>
-                <MemoryPhoto key={uri} source={{ uri }} recyclingKey={uri} cachePolicy="memory" size={photo} transition={reduceMotion || theme.lite ? 0 : motion.imageFadeMs} />
+                <MemoryPhoto key={uri} source={{ uri }} recyclingKey={uri} cachePolicy="memory" size={photo} onFail={onFail} transition={reduceMotion || theme.lite ? 0 : motion.imageFadeMs} />
               </View>
             ) : null}
             {uri && film ? (

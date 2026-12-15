@@ -156,6 +156,14 @@ function OptionRow({ part, label, zoom, swatch, portrait, value, onPick, ready }
   const items = useRef<{ x: number; w: number }[]>([]);
   const view = useRef({ x: 0, w: 0 });
   const placed = useRef(false);
+  // Whether more options wait off either side: the row's edge fades there, so the ones you can't see yet are hinted at.
+  const [more, setMore] = useState({ left: false, right: false });
+  const content = useRef(0);
+  const edges = () => {
+    const { x, w } = view.current;
+    const next = { left: x > 4, right: x + w < content.current - 4 };
+    setMore((was) => (was.left === next.left && was.right === next.right ? was : next));
+  };
   const options = offeredOptions(part);
   const selected = options.indexOf(value);
   const longRow = options.length > (swatch ? 6 : 4);
@@ -186,7 +194,7 @@ function OptionRow({ part, label, zoom, swatch, portrait, value, onPick, ready }
               <Ionicons name="chevron-back" size={18} color={NAVY} />
             </PressableScale>
             <Text accessibilityLiveRegion="polite" style={[typography.caption, styles.count, { color: colors.inkMuted }]}>
-              {selected + 1} / {options.length}
+              {`${selected + 1} of ${options.length}`}
             </Text>
             <PressableScale accessibilityRole="button" accessibilityLabel={`Next ${label}`} haptic={false}
               onPress={() => step(1)} style={styles.step}>
@@ -195,6 +203,7 @@ function OptionRow({ part, label, zoom, swatch, portrait, value, onPick, ready }
           </>
         )}
       </View>
+      <View>
       <ScrollView
         ref={scroller}
         horizontal
@@ -202,10 +211,16 @@ function OptionRow({ part, label, zoom, swatch, portrait, value, onPick, ready }
         scrollEventThrottle={32}
         onScroll={(e) => {
           view.current.x = e.nativeEvent.contentOffset.x;
+          edges();
+        }}
+        onContentSizeChange={(w) => {
+          content.current = w;
+          edges();
         }}
         onLayout={(e) => {
           view.current.w = e.nativeEvent.layout.width;
           reveal(false);
+          edges();
         }}
         contentContainerStyle={{ gap: swatch ? 4 : 8, paddingVertical: 3, paddingRight: 4, flexGrow: 1, justifyContent: 'center' }}
       >
@@ -242,7 +257,7 @@ function OptionRow({ part, label, zoom, swatch, portrait, value, onPick, ready }
                       <Tile portrait={{ ...portrait, ...(part === 'hair' ? { cover: 0 } : {}), [part]: i }} zoom={part === 'hair' ? 'whole' : zoom} prio={Math.abs(n - selected)} ready={ready} />
                     </View>
                   </View>
-                  <Text numberOfLines={2} adjustsFontSizeToFit style={[typography.caption, styles.name, { color: chosen ? ACCENT : colors.ink }]}>
+                  <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[typography.caption, styles.name, { color: chosen ? ACCENT : colors.ink }]}>
                     {option.charAt(0).toUpperCase() + option.slice(1)}
                   </Text>
                 </>
@@ -251,6 +266,9 @@ function OptionRow({ part, label, zoom, swatch, portrait, value, onPick, ready }
           );
         })}
       </ScrollView>
+      {more.left ? <View pointerEvents="none" style={[styles.edge, { left: 0, backgroundImage: `linear-gradient(90deg, ${colors.panel}, ${withAlpha(colors.panel, 0)})` }]} /> : null}
+      {more.right ? <View pointerEvents="none" style={[styles.edge, { right: 0, backgroundImage: `linear-gradient(270deg, ${colors.panel}, ${withAlpha(colors.panel, 0)})` }]} /> : null}
+      </View>
     </View>
   );
 }
@@ -262,7 +280,8 @@ const styles = StyleSheet.create({
   toggle: { minHeight: 52, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
   rowHeader: { flexDirection: 'row', alignItems: 'center', minHeight: 32 },
   step: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
-  count: { minWidth: 48, textAlign: 'center', fontSize: 15, fontVariant: ['tabular-nums'] },
+  edge: { position: 'absolute', top: 0, bottom: 0, width: 36 },
+  count: { minWidth: 64, textAlign: 'center', fontSize: 15, fontVariant: ['tabular-nums'] },
   name: { width: TILE + 8, marginTop: 4, fontSize: 14, lineHeight: 17, textAlign: 'center' },
   tileRing: { padding: 2, borderRadius: 15, borderWidth: 2 },
   tile: { width: TILE, height: TILE, borderRadius: 11, overflow: 'hidden' },

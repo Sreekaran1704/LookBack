@@ -4,7 +4,7 @@ import { Alert, ScrollView, Text, View, useWindowDimensions } from 'react-native
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { CapsuleEnvelope } from '../../components/CapsuleLetters';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
-import { ActionBar, PageFooter, PageHeader, usePageContentStyle, type BarAction } from '../../components/Screen';
+import { ActionBar, PageHeader, usePageContentStyle, type BarAction } from '../../components/Screen';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { ScrapObject } from '../../components/scrapbook/ScrapObject';
 import { capsulesRepository, resolveVoiceUri } from '../../data';
@@ -63,7 +63,6 @@ export default function ReadCapsuleScreen() {
             {!due ? <Text style={[typography.caption, { color: colors.onDesk }]}>{sealedLabel(capsule, today)}</Text> : null}
           </View>
         ) : null}
-        <PageFooter label="a letter to yourself" />
       </ScrollView>
       <ActionBar withNavBar={false} actions={actions} />
       <ConfirmSheet visible={asking} title="Let this letter go?" message="This removes the letter and anything tucked inside."

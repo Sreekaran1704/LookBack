@@ -1,3 +1,5 @@
+import { charmRepository } from '../data/charmRepository';
+import { CharmProvider } from '../hooks/useCharms';
 import { Caveat_500Medium, Caveat_600SemiBold, Caveat_700Bold } from '@expo-google-fonts/caveat';
 import { CormorantGaramond_600SemiBold, CormorantGaramond_600SemiBold_Italic } from '@expo-google-fonts/cormorant-garamond';
 import { IMFellEnglish_400Regular, IMFellEnglish_400Regular_Italic } from '@expo-google-fonts/im-fell-english';
@@ -6,6 +8,7 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
 import { SwipeBackLayout } from '../components/SwipeBack';
+import { NavigationBar } from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import * as SystemUI from 'expo-system-ui';
@@ -13,7 +16,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookFlightProvider } from '../components/BookFlight';
 import { AddBackArrival } from '../components/AddBackArrival';
 import { GiftArrival } from '../components/GiftArrival';
@@ -32,7 +35,7 @@ import { startPostman } from '../data/social/postman';
 import { preloadEntries, preloadShowKeepsakes, useAllEntries, useToday } from '../hooks/useData';
 import { configureNotifications, isRequestingNotificationPermission, refreshReminders, refreshWritingReminders } from '../notifications/scheduler';
 import { WRITING_KIND } from '../notifications/writingPlanner';
-import { motion as motionTokens, useTheme } from '../theme';
+import { motion as motionTokens, useTheme, withAlpha } from '../theme';
 import { refreshPersonWidget, refreshWidget } from '../widget';
 import { sharingRepository } from '../data/sharingRepository';
 import { latestTour, whatsNewToShow, type WhatsNewCard } from '../lib/whatsNew';
@@ -86,6 +89,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     let cancelled = false;
+    let stopModels: (() => void) | null = null;
     (async () => {
       try {
         await entriesRepository.count(); // opens + migrates the database
@@ -100,6 +104,12 @@ export default function RootLayout() {
           void scheduleAppIconSync(); // the icon's mood keeps up while the app stays closed
           // Open your inbox, so people can give you pages (and pages waiting for them can go).
           startPostman().catch(() => undefined);
+          // The on-phone models, when turned on: voice memories in words (Whisper), search by meaning (mpnet).
+          Promise.all([import('../ml/voiceWords'), import('../ml/meaningIndex')]).then(([v, m]) => {
+            if (cancelled) return;
+            const stops = [v.voiceWords.startWorker(), m.meaningSearch.startWorker()];
+            stopModels = () => stops.forEach((stop) => stop());
+          }, () => undefined);
         }, DEFER_STARTUP_WORK_MS);
       } catch (error) {
         if (!cancelled) setStartupError(error instanceof Error ? error.message : String(error));
@@ -134,6 +144,7 @@ export default function RootLayout() {
     });
     const unsubWritingReminder = settingsRepository.subscribeWritingReminder(refreshWriting);
     // A new portrait or name goes up to Drive straight away (if connected), so a reinstall gets it back.
+    const unsubCharms = charmRepository.subscribeEdits(() => backupRepository.syncSoon());
     const unsubProfile = settingsRepository.subscribeProfileEdits(() => backupRepository.syncSoon());
     // Reminders and widgets (drawn on the chosen paper) catch up once things are quiet: done at the tap, they ran on the
     // JS thread just as the page was changing (a new paper or tone), and made the switch stutter.
@@ -164,12 +175,14 @@ export default function RootLayout() {
     const unsubSharing = sharingRepository.subscribe(refreshPersonWidget);
     return () => {
       cancelled = true;
+      stopModels?.();
       appState.remove();
       tapped.remove();
       unsubEntries();
       unsubSettings();
       unsubWritingReminder();
       unsubProfile();
+      unsubCharms();
       unsubCapsules();
       unsubSharing();
     };
@@ -229,7 +242,15 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
   const lastResponse = Notifications.useLastNotificationResponse();
   useEffect(() => {
     if (loading || showIntro || lastResponse?.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
-    if (lastResponse.notification.request.content.data?.kind !== WRITING_KIND) return;
+    const data = lastResponse.notification.request.content.data;
+    // A friend's message (or their wrapped gift being ready): their chat. (Android's message notifications are drawn
+    // by modules/lookback-notify and open the chat through its link instead.)
+    if (data?.kind === 'chat' && typeof data.person === 'string') {
+      Notifications.clearLastNotificationResponse();
+      router.push(`/person/${data.person}`);
+      return;
+    }
+    if (data?.kind !== WRITING_KIND) return;
     Notifications.clearLastNotificationResponse();
     router.navigate('/entry');
   }, [loading, showIntro, lastResponse]);
@@ -258,7 +279,7 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
   if (error) {
     return (
       <View style={[styles.center, { backgroundColor: colors.desk, padding: theme.spacing.gutter }]}>
-        <Text style={[theme.typography.body, { color: colors.onDesk }]}>
+        <Text style={[theme.typography.print, { color: colors.onDesk }]}>
           Something went wrong opening your memories.{'\n'}
           {error}
         </Text>
@@ -270,6 +291,7 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
 
   return (
     <StatusPillProvider>
+      <CharmProvider>
       <BookFlightProvider>
       <NavBarProvider>
       {/* Dark icons on the pale day cover, light ones at night. */}
@@ -277,6 +299,7 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
       {/* The desk behind every page (screens are transparent, so the navigator needn't know the look). */}
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.desk }]} />
       <RootStack />
+      <StatusShade />
       {!showIntro ? <WritingReminderPortraits /> : null}
       <NavBar />
       <KeepsakeRevealHost />
@@ -290,6 +313,7 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
       {/* The home screen renders underneath while the intro plays, so it is ready the moment the sheet lifts. */}
       {showIntro ? <Intro entries={entries} today={today} onDone={() => setShowIntro(false)} /> : null}
       </BookFlightProvider>
+      </CharmProvider>
     </StatusPillProvider>
   );
 }
@@ -345,7 +369,31 @@ const RootStack = memo(function RootStack() {
   );
 });
 
-/** The status bar follows the look just chosen, with the page in front (the rest of the app catches up after). */
+/**
+ * The status bar and Android's 3-button bar follow the look just chosen, with the page in front (the rest of the app
+ * catches up after). The 3-button bar is see-through (`enforceContrast: false` in app.json): without it Android drew
+ * a solid pale strip under every page, with near-invisible buttons by day.
+ */
+/**
+ * Under the clock and the system icons: the page's paper, fading out just below them, so a page scrolled up passes
+ * behind it instead of running into the clock. Over every page, under the bar, sheets, the intro and the diary flight.
+ */
+function StatusShade() {
+  const { colors } = useFrontTheme();
+  const { top } = useSafeAreaInsets();
+  if (!top) return null;
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: top + 14,
+      backgroundImage: `linear-gradient(180deg, ${colors.desk} 0%, ${colors.desk} ${Math.round((top / (top + 14)) * 70)}%, ${withAlpha(colors.desk, 0)} 100%)` }} />
+  );
+}
+
 function FrontStatusBar() {
-  return <StatusBar style={useFrontTheme().dark ? 'light' : 'dark'} />;
+  const dark = useFrontTheme().dark;
+  return (
+    <>
+      <StatusBar style={dark ? 'light' : 'dark'} />
+      <NavigationBar style={dark ? 'dark' : 'light'} />
+    </>
+  );
 }

@@ -1,6 +1,7 @@
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { sheetIn } from './transitions';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, withAlpha } from '../theme';
 import { PillButton, type IconName } from './Buttons';
 import { HAND_TAIL, Panel } from './Screen';
@@ -28,18 +29,20 @@ interface Props {
  * resting on its top edge, and two buttons (the quiet one keeps things as they are). Tapping outside or the back
  * button is the same as the quiet one.
  */
-export function ConfirmSheet({ visible, title, message, confirmLabel, confirmIcon, cancelLabel = 'Keep it', mood = 'peek', single = false, onConfirm, onCancel, onDismiss = onCancel, children }: Props) {
+export function ConfirmSheet({ visible, title, message, confirmLabel, confirmIcon, cancelLabel = 'Cancel', mood = 'peek', single = false, onConfirm, onCancel, onDismiss = onCancel, children }: Props) {
   const theme = useTheme();
   const { colors, spacing, sizes, typography } = theme;
   const reduceMotion = useReducedMotion();
   const stamp = sizes.buddy * 0.9;
+  const insets = useSafeAreaInsets();
 
   return (
     <Modal visible={visible} transparent animationType={reduceMotion ? 'none' : 'fade'} statusBarTranslucent navigationBarTranslucent onRequestClose={onDismiss}>
       {/* The dimmed page fades in and out with the dialog (the Modal's fade); the card eases up into place. */}
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.55) }]}>
         <Pressable accessibilityLabel={onDismiss === onCancel ? cancelLabel : 'Close'} onPress={onDismiss} style={StyleSheet.absoluteFill} />
-        <View pointerEvents="box-none" style={[styles.center, { padding: spacing.gutter }]}>
+        {/* At the foot like every other sheet, in reach of the thumb. */}
+        <View pointerEvents="box-none" style={[styles.foot, { paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.lg }]}>
           {/* Eases up a little and settles, no bounce: a springy zoom on a question felt jarring. */}
           <Animated.View
             entering={sheetIn(reduceMotion)}
@@ -57,7 +60,8 @@ export function ConfirmSheet({ visible, title, message, confirmLabel, confirmIco
               <Text style={[typography.caption, { color: colors.inkMuted, marginTop: spacing.sm, textAlign: 'center', alignSelf: 'stretch' }]}>{message}</Text>
               {children}
               <View style={[styles.row, { gap: spacing.md, marginTop: spacing.lg, marginBottom: spacing.sm }]}>
-                <PillButton label={cancelLabel} icon="heart-outline" grow onPress={onCancel} />
+                {/* The buttons say plainly what happens (the user's review): the warmth stays in the title and the words above. */}
+                <PillButton label={cancelLabel} grow onPress={onCancel} />
                 {single ? null : <PillButton label={confirmLabel} icon={confirmIcon} tone="dark" grow onPress={onConfirm} />}
               </View>
             </Panel>
@@ -69,6 +73,6 @@ export function ConfirmSheet({ visible, title, message, confirmLabel, confirmIco
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  foot: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
   row: { flexDirection: 'row' },
 });

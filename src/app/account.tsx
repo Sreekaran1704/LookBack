@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { DiaryDock } from '../components/DiaryDock';
-import { PageFooter, PageHeader, usePageContentStyle } from '../components/Screen';
+import { PageHeader, usePageContentStyle } from '../components/Screen';
 import { PaperBackground } from '../components/scrapbook/PaperBackground';
 import { AccountCard } from '../components/AccountCard';
 import { useToday } from '../hooks/useData';
@@ -18,9 +18,8 @@ export default function Screen() {
     <View style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
       <Animated.ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={pageContent}>
-        <PageHeader title="Google" accent={palette.secondary} />
+        <PageHeader title="Account" accent={palette.secondary} />
         <AccountCard />
-        <PageFooter label="you · your account" />
       </Animated.ScrollView>
       <DiaryDock actions={[{ key: 'back', label: 'Back', icon: 'chevron-back', onPress: () => router.back() }]} />
     </View>

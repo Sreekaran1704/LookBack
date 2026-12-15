@@ -6,7 +6,7 @@ import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { PressableScale } from '../../components/PressableScale';
 import { selectHaptic } from '../../lib/haptics';
-import { ActionBar, BarCard, PageFooter, PageHeader, usePageContentStyle, useInkCard } from '../../components/Screen';
+import { ActionBar, BarCard, PageHeader, usePageContentStyle, useInkCard } from '../../components/Screen';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { resolvePhotoUri } from '../../data/photoStore';
 import type { Entry } from '../../data/types';
@@ -84,7 +84,6 @@ export default function CalendarScreen() {
             {validYear ? <YearNumbers pages={stats.written} run={stats.longestStreak} best={best ? monthName(best[0]).slice(0, 3) : '—'} /> : null}
           </View>
         }
-        ListFooterComponent={<PageFooter label="a year of little marks" />}
         extraData={closed}
         renderItem={({ item }) => <Month year={year} month={item} today={today} byDate={byDate} count={perMonth.get(item) ?? 0} closed={closed.has(item)} onToggle={() => toggle(item)} />}
       />

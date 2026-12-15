@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useLeftHanded } from '../hooks/useHand';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
@@ -15,11 +16,13 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { resolvePhotoUri } from '../data';
+import { photoExists, resolvePhotoUri } from '../data';
 import { useAllEntries } from '../hooks/useData';
 import { useAllGivenPages, usePeople, useReceivedLetters } from '../hooks/useSharing';
 import { formatDisplayDate, parseLocalDate } from '../lib/dates';
 import { matchesFilter, searchPages, type SearchFilter, type SearchResult } from '../lib/search';
+import { blendResults } from '../lib/semanticSearch';
+import { useMeaningHits } from '../hooks/useMeaningHits';
 import { monthName } from '../lib/yearSpread';
 import { useTheme } from '../theme';
 import { withAlpha } from '../theme/yearColors';
@@ -30,7 +33,7 @@ import { holdPager } from './pagerPosition';
 import { Raster } from './scrapbook/Raster';
 import { Texture } from './scrapbook/Texture';
 import { EASE_IN, EASE_IN_OUT, EASE_OUT } from './transitions';
-import { BarButton, useInkCard } from './Screen';
+import { BarButton, BarCapsule, useInkCard, type BarSlot } from './Screen';
 
 /** The highlighter wash behind a matching word (a thin underline was too faint to find on the cream page). */
 const MATCH_WASH = 0.45;
@@ -83,10 +86,12 @@ export function PageSearch({ bottom, year }: { bottom: number; year?: number }) 
  * The round search button and the search it opens into, for any page: `panel` draws the open search (a `SearchShell`).
  * `right` moves the button in from the page's right edge (Chat keeps Add friend in the corner).
  */
-export function SearchCapsule({ bottom, right, label, panel, onOpenChange }: {
+export function SearchCapsule({ bottom, right, label, panel, onOpenChange, slot }: {
   bottom: number;
   right?: number;
   label: string;
+  /** Closed, a labelled "Search" capsule here instead of the round button (Chat, beside Add friend). */
+  slot?: BarSlot;
   /** Told when the search opens and once it has fully shrunk back (a page can put its other floating buttons away). */
   onOpenChange?: (open: boolean) => void;
   panel: (from: number, right: number, onClosed: () => void) => ReactNode;
@@ -110,7 +115,14 @@ export function SearchCapsule({ bottom, right, label, panel, onOpenChange }: {
   return (
     // Above the page's own dock (a diary's Back · Days · Tidy up), so the capsule stays on top with the keyboard down.
     <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 20 }]}>
-      {open ? panel(bottom, at, () => setOpen(false)) : <SearchButton label={label} bottom={bottom} right={at} onPress={() => setOpen(true)} />}
+      {open ? panel(bottom, at, () => setOpen(false))
+        : slot ? (
+          <PressableScale accessibilityRole="search" accessibilityLabel={label} onPress={() => setOpen(true)} style={{ position: 'absolute', left: slot.left, bottom }}>
+            {/* Still, so a texture (as the round button). */}
+            <Raster><BarCapsule width={slot.width} height={slot.height} icon="search" label="Search" /></Raster>
+          </PressableScale>
+        )
+        : <SearchButton label={label} bottom={bottom} right={at} onPress={() => setOpen(true)} />}
     </View>
   );
 }
@@ -142,8 +154,10 @@ function SearchButton({ label, bottom, right, onPress }: { label: string; bottom
   const { sizes } = theme;
   const size = useButtonSize();
   const ink = useInkCard().ink;
+  // Left-handed: the same distance in from the left edge.
+  const left = useLeftHanded();
   return (
-    <View style={{ position: 'absolute', right, bottom }}>
+    <View style={left ? { position: 'absolute', left: right, bottom } : { position: 'absolute', right, bottom }}>
       <PressableScale accessibilityRole="search" accessibilityLabel={label} onPress={onPress}>
         {/* Still, so a texture: the bunny bobs above it and would re-blur its shadow every frame. */}
         <Raster>
@@ -172,7 +186,12 @@ function SearchPanel({ year, from, right, onClosed }: { year?: number; from: num
   const query = useDebounced(input.trim());
   const [filter, setFilter] = useState<Filter>('all');
 
-  const all = useMemo(() => searchPages(query, { entries, letters, people, given }), [query, entries, letters, people, given]);
+  const byWords = useMemo(() => searchPages(query, { entries, letters, people, given }), [query, entries, letters, people, given]);
+  // Search by meaning (when turned on in You): pages that mean what you typed join after the word hits.
+  const entryIds = useMemo(() => new Set(entries.map((e) => e.id)), [entries]);
+  const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
+  const meaning = useMeaningHits(query, entryIds);
+  const all = useMemo(() => blendResults(byWords, meaning, byId), [byWords, meaning, byId]);
   const results = useMemo(() => all.filter((r) => keep(filter, r)), [all, filter]);
   const shown = results.slice(0, MAX_RESULTS);
   // Newest nearest the thumb: the list is read from the bottom up, so the newest page sits just above the filters.
@@ -188,10 +207,13 @@ function SearchPanel({ year, from, right, onClosed }: { year?: number; from: num
   }, [entries, letters, year]);
 
   const total = entries.length;
-  const headline = !query ? (year ? `Search ${year}` : 'Search') : results.length === 0 ? 'Nothing yet' : `${results.length} ${results.length === 1 ? 'page' : 'pages'}`;
+  // A filter can hide every match: say so, and how many the other filters hold, instead of "nothing".
+  const hiddenByFilter = query && filter !== 'all' && results.length === 0 ? all.length : 0;
+  const filterWord = FILTERS.find((f) => f.key === filter)?.label.toLowerCase() ?? '';
+  const headline = !query ? (year ? `Search ${year}` : 'Search') : results.length === 0 ? (hiddenByFilter ? `None in ${filterWord}` : 'Nothing yet') : `${results.length} ${results.length === 1 ? 'page' : 'pages'}`;
   const subline = !query
     ? `${total} ${total === 1 ? 'page' : 'pages'} to look through`
-    : results.length === 0 ? 'No page has that, yet.' : `for “${query}”`;
+    : results.length === 0 ? (hiddenByFilter ? `for “${query}”` : 'No page has that, yet.') : `for “${query}”`;
 
   return (
     <SearchShell from={from} right={right} onClosed={onClosed} input={input} onInput={setInput} scrollKey={`${query}|${filter}`}
@@ -211,6 +233,11 @@ function SearchPanel({ year, from, right, onClosed }: { year?: number; from: num
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
               {suggestions.map((s) => <Chip key={s.query} label={s.label} icon={s.icon} onPress={() => setInput(s.query)} />)}
             </View>
+          </Animated.View>
+        ) : null}
+        {hiddenByFilter ? (
+          <Animated.View entering={riseIn(reduce, 0)} exiting={riseOut(reduce)} style={{ alignItems: 'center', gap: spacing.sm }}>
+            <Chip label={`Show all ${hiddenByFilter}`} icon="albums-outline" onPress={() => setFilter('all')} />
           </Animated.View>
         ) : null}
         {results.length > MAX_RESULTS ? (
@@ -295,6 +322,9 @@ export function SearchShell({ from, right, onClosed, input, onInput, scrollKey, 
   const lift = Math.max(0, from - footPad);
   const inset = Math.max(0, right - spacing.gutter);
   const fullW = width - spacing.gutter * 2;
+  // Left-handed (not for Chat's inline search, which sits in its own slot): it grows from the left instead.
+  const leftHanded = useLeftHanded() && !inline;
+  const side = leftHanded ? 1 : -1;
   const grow = useSharedValue(reduce ? 1 : 0);
   const closing = useRef(false);
   // While it shrinks back it is the round search button again: the magnifier, not the clear ×.
@@ -325,7 +355,7 @@ export function SearchShell({ from, right, onClosed, input, onInput, scrollKey, 
   const capsuleStyle = useAnimatedStyle(() => {
     const g = grow.get();
     const h = btn + (size - btn) * g;
-    return { width: btn + (fullW - btn) * g, height: h, borderRadius: h / 2, transform: [{ translateX: -inset * (1 - g) }, { translateY: -lift * (1 - g) }] };
+    return { width: btn + (fullW - btn) * g, height: h, borderRadius: h / 2, transform: [{ translateX: side * inset * (1 - g) }, { translateY: -lift * (1 - g) }] };
   });
   // The field and the back chevron come in once there's room for them; the magnifier is what the button was.
   const fieldStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, (grow.get() - 0.45) / 0.45)) }));
@@ -370,14 +400,15 @@ export function SearchShell({ from, right, onClosed, input, onInput, scrollKey, 
         ) : null}
         </Animated.View>
         )}
-        <View style={{ paddingHorizontal: spacing.gutter, paddingBottom: footPad, paddingTop: foot ? 0 : spacing.sm, alignItems: 'flex-end' }}>
+        <View style={{ paddingHorizontal: spacing.gutter, paddingBottom: footPad, paddingTop: foot ? 0 : spacing.sm, alignItems: leftHanded ? 'flex-start' : 'flex-end' }}>
           <Animated.View style={[{
             backgroundColor: colors.panel, overflow: 'hidden', boxShadow: theme.shadow(undefined, 2),
           }, capsuleStyle]}>
             <CapsulePaper />
             {/* Laid out at the bar's full width and pinned right, so while it's still round only the magnifier shows. */}
-            <View style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: fullW, flexDirection: 'row', alignItems: 'center', padding: control.stitchInset }}>
-            <Animated.View style={[{ flex: 1, flexDirection: 'row', alignItems: 'center' }, fieldStyle]}>
+            {/* Left-handed: pinned left and mirrored, so the magnifier is again what shows while it's round. */}
+            <View style={{ position: 'absolute', [leftHanded ? 'left' : 'right']: 0, top: 0, bottom: 0, width: fullW, flexDirection: leftHanded ? 'row-reverse' : 'row', alignItems: 'center', padding: control.stitchInset }}>
+            <Animated.View style={[{ flex: 1, flexDirection: leftHanded ? 'row-reverse' : 'row', alignItems: 'center' }, fieldStyle]}>
             <PressableScale accessibilityRole="button" accessibilityLabel="Close the search" style={styles.roundSlot} onPress={close}>
               <Ionicons name="chevron-back" size={sizes.icon} color={colors.ink} />
             </PressableScale>
@@ -393,7 +424,7 @@ export function SearchShell({ from, right, onClosed, input, onInput, scrollKey, 
               returnKeyType="search"
               onSubmitEditing={() => Keyboard.dismiss()}
               placeholderTextColor={colors.inkMuted}
-              style={[typography.hand, { flex: 1, color: colors.inkBlue, paddingVertical: spacing.xs }]}
+              style={[typography.print, { flex: 1, color: colors.ink, paddingVertical: spacing.xs }]}
             />
             </Animated.View>
             {/* The magnifier sits where it sat in the round button (centred in the button's width). */}
@@ -439,7 +470,7 @@ function ResultCard({ item }: { item: SearchResult }) {
   const palette = theme.year(parseLocalDate(item.localDate).year);
   const date = formatDisplayDate(item.localDate);
   const person = item.person ? `${item.kind === 'letter' ? 'from' : 'given to'} ${item.person}` : '';
-  const photoPath = item.photo ? item.photoPath : null;
+  const photoPath = item.photo && item.photoPath && photoExists(item.photoPath) ? item.photoPath : null;
   return (
     <PressableScale
       accessibilityRole="button"
@@ -462,7 +493,7 @@ function ResultCard({ item }: { item: SearchResult }) {
           </View>
         )}
         <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={[typography.small, { color: colors.inkMuted }]}>{date}{person ? ` · ${person}` : ''}</Text>
+          <Text numberOfLines={1} style={[typography.small, { color: colors.inkMuted }]}>{date}{person ? ` · ${person}` : ''}{item.feels ? ' · feels like it' : ''}</Text>
           <Text numberOfLines={2} style={[typography.body, { color: colors.inkBlue }]}>
             {item.ranges.map(([start, end], index) => {
               const before = item.snippet.slice(item.ranges[index - 1]?.[1] ?? 0, start);

@@ -2,10 +2,16 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { makeImageFromView, ImageFormat, Skia, type SkImage } from '@shopify/react-native-skia';
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
-import { REACTIONS, TEXT_MAX } from '../lib/chat';
+import { REACTIONS, TEXT_MAX, deliveryOptions, laterEnough, type DeliveryMode } from '../lib/chat';
+import { useBarPaper } from './PaperTabs';
+import { barCardFace } from './Screen';
+import { toLocalDate } from '../lib/dates';
+import { ScheduleSheet, SheetActions } from './ScheduleSheet';
 import { snippetFrame } from '../lib/snippetFrame';
+import { myPortraitArtwork, portraitArtwork } from '../device/nowPlaying';
+import { voiceNowPlaying } from '../lib/notices';
 import { useVoicePlayback } from '../hooks/useVoicePlayback';
 import { mixHex, useTheme, withAlpha } from '../theme';
 import { PillButton } from './Buttons';
@@ -14,7 +20,14 @@ import { Cover } from './Songs';
 import { Texture } from './scrapbook/Texture';
 import { Waveform } from './scrapbook/Waveform';
 import { sheetIn } from './transitions';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useVoiceTextOffer } from './VoiceTextOffer';
+import { WaveformIcon } from './WaveformIcon';
+import { openTranscriber } from '../ml/transcribe';
+import { voiceWords } from '../ml/voiceWords';
+import { cleanTranscript } from '../lib/transcript';
 import { useVoiceMeter, useVoiceRecording, type VoiceDraft, type VoiceRecording } from './VoiceRecorder';
+import { holdHaptic, selectHaptic, sendHaptic } from '../lib/haptics';
 
 /**
  * The chat's pieces for the person page (lib/chat.ts holds the rules): the message box with its song and voice buttons, a voice
@@ -22,76 +35,273 @@ import { useVoiceMeter, useVoiceRecording, type VoiceDraft, type VoiceRecording 
  * quotes picked lines into today's page. Paper stays light, so words on it are ink.
  */
 
+/** The message box grows up to this share of the window's height, then scrolls inside. */
+const COMPOSER_MAX_SHARE = 0.3;
+
 const fmt = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
 
 /** Type a message (or hold nothing and tap the mic to record a voice message; tap again to send it). */
-export function Composer({ onSendText, onSendVoice, onSong, disabled }: { onSendText: (text: string) => Promise<boolean>; onSendVoice: (v: VoiceDraft) => void; onSong?: () => void; disabled?: boolean }) {
+/** How a message goes: at a later moment (`sendAt`, ISO), or now as a time bomb they can't open until `opensAt`. */
+export interface SendOptions { sendAt: string | null; opensAt: string | null }
+
+export function Composer({ onSendText, onSendVoice, onSong, disabled }: { onSendText: (text: string, options?: SendOptions) => Promise<boolean>; onSendVoice: (v: VoiceDraft) => void; onSong?: () => void; disabled?: boolean }) {
   const theme = useTheme();
   const { colors, spacing, typography, control } = theme;
+  const bar = useBarPaper();
+  // A long message grows the box (about 11 lines on the Nord 5) before it scrolls inside: reading back what you wrote
+  // through a 5-line slot was hard.
+  const { height: windowH } = useWindowDimensions();
+  const boxMax = Math.round(windowH * COMPOSER_MAX_SHARE);
   const [text, setText] = useState('');
-  const rec = useVoiceRecording(onSendVoice);
+  // One recorder for both: a voice message, or (dictating) your words written out into the box to fix and send.
+  const dictating = useRef(false);
+  const [writingOut, setWritingOut] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const voiceText = useVoiceTextOffer();
+  const rec = useVoiceRecording((draft) => {
+    if (!dictating.current) return onSendVoice(draft);
+    dictating.current = false;
+    setSpeaking(false);
+    setWritingOut(true);
+    void (async () => {
+      const transcriber = await openTranscriber();
+      try {
+        const words = cleanTranscript(await transcriber.transcribeUri(draft.uri), draft.ms);
+        if (words) setText((current) => (current.trim() ? current.trimEnd() + ' ' : '') + words);
+      } finally {
+        transcriber.dispose();
+      }
+    })()
+      .catch(() => Alert.alert('Couldn’t write that out', 'Try again, or type it.'))
+      .finally(() => setWritingOut(false));
+  });
+  const dictate = () => {
+    if (rec.recording || writingOut) return;
+    void voiceText.offer(async () => {
+      if (!(await voiceWords.ready().catch(() => false))) {
+        if (voiceWords.getState().downloading !== null)
+          Alert.alert('Still downloading', 'The voice reader is on its way. Try again once it’s done (You → Turn voice into text).');
+        return;
+      }
+      dictating.current = true;
+      setSpeaking(true);
+      void rec.start();
+    }, true);
+  };
+  // A dictation too short to be anything never reaches onDone: put the mic back to sending voice messages.
+  const stopRec = async () => {
+    await rec.stop();
+    dictating.current = false;
+    setSpeaking(false);
+  };
+  const startVoiceMessage = () => {
+    dictating.current = false;
+    setSpeaking(false);
+    void rec.start();
+  };
   const pending = useRef(false);
   const [sending, setSending] = useState(false);
-  const send = async () => {
+  // Send later (the clock beside the box, or a long press on Send): when it goes, then how it's delivered.
+  const [later, setLater] = useState(false);
+  const send = async (options?: SendOptions) => {
     const t = text.trim();
     if (!t || pending.current || disabled) return;
     pending.current = true;
     setSending(true);
     try {
-      if (await onSendText(t)) setText((current) => current === text ? '' : current);
+      if (await onSendText(t, options)) {
+        sendHaptic();
+        setText((current) => current === text ? '' : current);
+      }
     } finally {
       pending.current = false;
       setSending(false);
     }
   };
   return (
-    <View style={[styles.row, { gap: spacing.sm, marginHorizontal: spacing.gutter, marginBottom: spacing.sm, padding: spacing.xs, borderRadius: control.radius * 1.5, backgroundColor: colors.panel, boxShadow: theme.shadow(undefined, 1.4) }]}>
+    // The same card as Chat's friend rows (their name card): one bar-paper face, gilt rim and glow, no stitched inner rule.
+    // Buttons sit at the box's foot, beside the line being written, however tall it grows.
+    <View style={[styles.row, { alignItems: 'flex-end', gap: spacing.xs, marginHorizontal: spacing.gutter, marginBottom: spacing.sm, padding: spacing.xs, borderRadius: control.radius * 1.5 }, barCardFace(theme, bar.bg)]}>
+      <Texture kind="paper" opacity={bar.texture} radius={control.radius * 1.5} />
       {rec.recording ? (
         <View style={[styles.row, { flex: 1, gap: spacing.sm, paddingHorizontal: spacing.sm, minHeight: 44 }]}>
           <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.wax }} />
-          <RecordingClock rec={rec} />
+          <RecordingClock rec={rec} speaking={speaking} />
         </View>
       ) : (
         <>
         {/* Send a song (search it, pick ten seconds, send): like sending one on Snapchat. */}
         {onSong && !text.trim() ? <RoundButton icon="musical-notes-outline" label="Send a song" onPress={onSong} disabled={disabled} /> : null}
+        {/* With words in the box, the song's place is Send later: scheduling found without knowing to hold Send. */}
+        {text.trim() ? <RoundButton icon="alarm-outline" label="Send later" onPress={() => setLater(true)} disabled={disabled || sending} /> : null}
         <TextInput
           value={text}
           onChangeText={setText}
           placeholder="Write to them…"
-          placeholderTextColor={colors.inkMuted}
+          placeholderTextColor={bar.muted}
           multiline
           maxLength={TEXT_MAX}
           editable={!disabled}
-          style={[typography.hand, { flex: 1, color: colors.ink, maxHeight: 120, paddingHorizontal: spacing.sm, paddingVertical: 6, fontSize: 19, lineHeight: 24 }]}
+          style={[typography.hand, { flex: 1, color: bar.ink, minHeight: 44, maxHeight: boxMax, paddingHorizontal: spacing.sm, paddingVertical: 10, fontSize: 19, lineHeight: 24, textAlignVertical: 'top' }]}
           accessibilityLabel="Message"
         />
         </>
       )}
+      {/* Speak and it's written into the box (Turn voice into text), beside the mic; turning as it writes. */}
+      {!rec.recording ? (
+        <RoundButton icon={writingOut ? 'ellipsis-horizontal' : 'waveform'} label={writingOut ? 'Writing out what you said' : 'Speak to type'} onPress={dictate} disabled={disabled || writingOut} />
+      ) : null}
       {text.trim() && !rec.recording ? (
-        <RoundButton icon="send" label={sending ? "Sending" : "Send"} onPress={send} filled disabled={disabled || sending} />
+        <RoundButton icon="send" label={sending ? 'Sending' : 'Send · hold to send later'} onPress={() => void send()}
+          onLongPress={() => { holdHaptic(); setLater(true); }} filled disabled={disabled || sending} />
       ) : (
-        <RoundButton icon={rec.recording ? 'stop' : 'mic-outline'} label={rec.recording ? 'Stop and send' : 'Record a voice message'} onPress={() => void (rec.recording ? rec.stop() : rec.start())} filled={rec.recording} disabled={disabled} />
+        <RoundButton icon={rec.recording ? 'stop' : 'mic-outline'} label={rec.recording ? (speaking ? 'Stop and write it out' : 'Stop and send') : 'Record a voice message'} onPress={() => void (rec.recording ? stopRec() : startVoiceMessage())} filled={rec.recording} disabled={disabled} />
       )}
+      {voiceText.sheet}
+      <SendLaterSheet visible={later} onClose={() => setLater(false)} onChoose={(options) => { setLater(false); void send(options); }} />
     </View>
   );
 }
 
-function RoundButton({ icon, label, onPress, filled, disabled }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void; filled?: boolean; disabled?: boolean }) {
-  const { colors } = useTheme();
+/**
+ * Send later: a day and a time (`ScheduleSheet`; its Continue sends nothing), then Delivery, a sheet at the foot: the
+ * chosen moment ("Change date or time" goes back), two modes to pick from (Send later: it goes then; Send locked now: a
+ * wrapped gift that goes now and opens then, the time bomb), and only its last button sends. Cancel always backs out,
+ * leaving the words in the box. (It used to ask "Send it as a time bomb?" Yes / No, and both sent.)
+ */
+function SendLaterSheet({ visible, onChoose, onClose }: { visible: boolean; onChoose: (options: SendOptions) => void; onClose: () => void }) {
+  const [when, setWhen] = useState<Date | null>(null);
+  const [changing, setChanging] = useState(false);
+  const close = () => {
+    setWhen(null);
+    setChanging(false);
+    onClose();
+  };
+  const choose = (options: SendOptions) => {
+    setWhen(null);
+    setChanging(false);
+    onChoose(options);
+  };
   return (
-    <PressableScale onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}>
-      <View style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: filled ? colors.ink : withAlpha(colors.ink, 0.07) }}>
-        <Ionicons name={icon} size={20} color={filled ? colors.panel : colors.ink} />
+    <>
+      <ScheduleSheet visible={visible && (!when || changing)} initial={when} onClose={close} onSet={(at) => { setWhen(at); setChanging(false); }} />
+      <DeliverySheet visible={visible && !!when && !changing} when={when} onChange={() => setChanging(true)} onCancel={close}
+        onSend={(mode) => when && choose(deliveryOptions(mode, when))} />
+    </>
+  );
+}
+
+/** "Tue 15 Dec · 3:00 pm" (or "Today · …", "Tomorrow · …"). */
+function momentWords(at: Date): string {
+  const now = new Date();
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const day = toLocalDate(at) === toLocalDate(now) ? 'Today'
+    : toLocalDate(at) === toLocalDate(tomorrow) ? 'Tomorrow'
+      : at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${day} · ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+}
+
+const DELIVERY_MODES: readonly { mode: DeliveryMode; icon: React.ComponentProps<typeof Ionicons>['name']; title: string; detail: string }[] = [
+  { mode: 'later', icon: 'alarm-outline', title: 'Send later', detail: 'It goes from this phone at the chosen time. If LookBack is closed then, it goes the next time you open it.' },
+  { mode: 'locked', icon: 'gift-outline', title: 'Send locked now', detail: 'They get a wrapped gift now, counting down. It opens at the chosen time.' },
+];
+
+function DeliverySheet({ visible, when, onChange, onCancel, onSend }: { visible: boolean; when: Date | null; onChange: () => void; onCancel: () => void; onSend: (mode: DeliveryMode) => void }) {
+  const theme = useTheme();
+  const { colors, spacing, typography } = theme;
+  const bar = useBarPaper();
+  const reduceMotion = useReducedMotion();
+  const insets = useSafeAreaInsets();
+  const [mode, setMode] = useState<DeliveryMode>('later');
+  // Checked again while it stays open: a moment that slips too close (left open for minutes) asks for a new time.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!visible) return;
+    const tick = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(tick);
+  }, [visible]);
+  const stale = !!when && !laterEnough(when, new Date(now));
+  // Each time it opens, it starts on Send later (the plain one).
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (wasVisible !== visible) {
+    setWasVisible(visible);
+    if (visible) setMode('later');
+  }
+  return (
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onCancel}>
+      <Pressable accessibilityLabel="Cancel" onPress={onCancel} style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.55) }]} />
+      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end', paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.md }]}>
+        <Animated.View entering={sheetIn(reduceMotion)} style={{ gap: spacing.md, padding: spacing.lg, borderRadius: 22, backgroundColor: bar.bg,
+          borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(colors.gilt, 0.6), boxShadow: theme.shadow(undefined, 3) }}>
+          <Text accessibilityRole="header" style={[typography.label, { color: bar.muted, letterSpacing: 2, fontSize: 13 }]}>DELIVERY</Text>
+          {/* The chosen moment, and the way back to change it. */}
+          <View style={{ gap: 2 }}>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[typography.title, { color: colors.giltBright, fontSize: 26, lineHeight: 32, alignSelf: 'stretch' }]}>
+              {when ? `${momentWords(when)} ` : ''}
+            </Text>
+            <PressableScale onPress={onChange} accessibilityRole="button" accessibilityLabel="Change date or time" hitSlop={8} style={{ alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center' }}>
+              <Text style={[typography.caption, { color: colors.gilt, textDecorationLine: 'underline' }]}>{'Change date or time '}</Text>
+            </PressableScale>
+          </View>
+          {DELIVERY_MODES.map((m) => {
+            const on = m.mode === mode;
+            return (
+              <PressableScale key={m.mode} onPress={() => { setMode(m.mode); selectHaptic(); }} haptic={false} accessibilityRole="radio" accessibilityState={{ checked: on }}
+                accessibilityLabel={`${m.title}. ${m.detail}`}>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, padding: spacing.md, borderRadius: 16,
+                  borderWidth: on ? 1.5 : StyleSheet.hairlineWidth * 2, borderColor: on ? colors.giltBright : withAlpha(colors.gilt, 0.35),
+                  backgroundColor: on ? withAlpha(colors.gilt, 0.12) : 'transparent' }}>
+                  {/* A radio, then the mode's own icon. */}
+                  <View style={{ width: 22, height: 22, borderRadius: 11, marginTop: 4, borderWidth: 1.5, borderColor: on ? colors.giltBright : bar.muted, alignItems: 'center', justifyContent: 'center' }}>
+                    {on ? <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: colors.giltBright }} /> : null}
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                      <Ionicons name={m.icon} size={18} color={on ? colors.giltBright : bar.muted} />
+                      <Text style={[typography.heading, { color: bar.ink, flex: 1 }]}>{`${m.title} `}</Text>
+                    </View>
+                    <Text style={[typography.caption, { color: bar.muted }]}>{`${m.detail} `}</Text>
+                  </View>
+                </View>
+              </PressableScale>
+            );
+          })}
+          {stale ? <Text style={[typography.caption, { color: colors.warn }]}>{'That time is too close now. Pick a new one. '}</Text> : null}
+          <SheetActions onCancel={onCancel} label={stale ? 'Pick a new time' : mode === 'later' ? 'Schedule' : 'Send locked now'} icon={stale ? 'time-outline' : mode === 'later' ? 'alarm-outline' : 'gift-outline'} onPress={() => {
+            // Checked again as it goes: a moment that has slipped too close (or past) goes back to choosing the time.
+            if (when && laterEnough(when, new Date())) onSend(mode);
+            else onChange();
+          }} />
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+function RoundButton({ icon, label, onPress, onLongPress, filled, disabled }: { icon: React.ComponentProps<typeof Ionicons>['name'] | 'waveform'; label: string; onPress: () => void; onLongPress?: () => void; filled?: boolean; disabled?: boolean }) {
+  const { colors } = useTheme();
+  const bar = useBarPaper();
+  // Bare icons on the card, no discs (the user found the circles ugly); the main one (Send, Stop) in bright gilt.
+  const ink = filled ? colors.giltBright : bar.ink;
+  return (
+    <PressableScale onPress={onPress} onLongPress={onLongPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}>
+      <View style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.5 : 1 }}>
+        {icon === 'waveform' ? <WaveformIcon color={ink} /> : <Ionicons name={icon} size={filled ? 24 : 22} color={ink} />}
       </View>
     </PressableScale>
   );
 }
 
 /** A voice message: play / pause, its waveform filling as it plays, and its length. */
-export function VoiceBubble({ uri, wave, ms }: { uri: string | null; wave: number[] | null; ms: number | null }) {
+export function VoiceBubble({ uri, wave, ms, from = null, to = '' }: {
+  uri: string | null; wave: number[] | null; ms: number | null;
+  /** Their message (their name and portrait for the lock screen), or null for yours (to `to`). */
+  from?: { name: string; portrait: string | null } | null; to?: string;
+}) {
   const { colors, typography, spacing } = useTheme();
-  const player = useVoicePlayback(uri);
+  const player = useVoicePlayback(uri, async () => from
+    ? { ...voiceNowPlaying({ friend: from.name }), artworkUrl: await portraitArtwork(from.name, from.portrait) }
+    : { title: to ? `Your voice message to ${to}` : 'Your voice message', artist: 'LookBack', artworkUrl: await myPortraitArtwork() });
   return (
     <View style={[styles.row, { gap: spacing.sm }]}>
       <PressableScale onPress={() => player?.toggle()} accessibilityRole="button" accessibilityLabel={player?.playing ? 'Pause' : 'Play the voice message'}>
@@ -133,6 +343,7 @@ export function ReactionChips({ reactions, mine, onRemoveMine }: { reactions: re
  * The reaction bar (one tap on a message: tap a reaction, tap yours again to take it away) and the long-press options:
  * "Add to today's memory" (pick bubbles; a picture of them goes on today's page), Delete for me, and Delete for
  * everyone (your own message, only until they've seen it). Either part can be left out.
+ * A bottom sheet, where the thumb is, under a light veil: the message you held stays in sight (and outlined) above it.
  */
 export function MessageMenu({
   visible,
@@ -142,6 +353,7 @@ export function MessageMenu({
   onDeleteMe,
   onDeleteAll,
   onReport = null,
+  onSendNow = null,
   onClose,
 }: {
   visible: boolean;
@@ -152,16 +364,19 @@ export function MessageMenu({
   onDeleteAll: (() => void) | null;
   /** Their message or page: report it (and block them), App Store rule 1.2. */
   onReport?: (() => void) | null;
+  /** A message of yours waiting to be sent later: send it now. */
+  onSendNow?: (() => void) | null;
   onClose: () => void;
 }) {
   const theme = useTheme();
   const { colors, spacing } = theme;
   const reduceMotion = useReducedMotion();
+  const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.35) }]} />
-      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: spacing.gutter }]}>
-        <Animated.View entering={sheetIn(reduceMotion)} style={{ gap: spacing.sm, alignItems: 'stretch', minWidth: 280 }}>
+      <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.2) }]} />
+      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end', paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.md }]}>
+        <Animated.View entering={sheetIn(reduceMotion)} style={{ gap: spacing.sm, alignItems: 'stretch' }}>
           {onReact ? (
             <View style={[styles.row, { gap: 4, padding: spacing.sm, borderRadius: 30, backgroundColor: colors.panel, boxShadow: theme.shadow(undefined, 2), justifyContent: 'center' }]}>
               {REACTIONS.map((e) => (
@@ -173,8 +388,9 @@ export function MessageMenu({
               ))}
             </View>
           ) : null}
-          {onSelect || onDeleteMe || onDeleteAll || onReport ? (
+          {onSendNow || onSelect || onDeleteMe || onDeleteAll || onReport ? (
             <View style={{ borderRadius: 14, backgroundColor: colors.panel, boxShadow: theme.shadow(undefined, 2), overflow: 'hidden' }}>
+              {onSendNow ? <MenuRow icon="send-outline" label="Send it now" onPress={onSendNow} /> : null}
               {onSelect ? <MenuRow icon="bookmark-outline" label="Add to today's memory" onPress={onSelect} /> : null}
               {onDeleteMe ? <MenuRow icon="trash-outline" label="Delete for me" onPress={onDeleteMe} /> : null}
               {onDeleteAll ? <MenuRow icon="trash" label="Delete for everyone" onPress={onDeleteAll} danger /> : null}
@@ -234,7 +450,16 @@ const SNIPPET_SONG_W = 250;
  * the two names and the bubbles in order, theirs left and yours right. "Add to today's page" turns it into a picture
  * on today's page (it replaces a photo that's already there, after asking).
  */
-export function SnippetSheet({ visible, title, bubbles, onAdd, onClose }: { visible: boolean; title: string; bubbles: readonly SnippetBubble[]; onAdd: (base64: string) => void; onClose: () => void }) {
+export function SnippetSheet({ visible, title, bubbles, replaces, onAdd, onClose }: {
+  visible: boolean;
+  title: string;
+  bubbles: readonly SnippetBubble[];
+  /** Today's page already has a photo: say plainly that this picture takes its place. */
+  replaces: boolean;
+  onAdd: (base64: string) => void;
+  /** Back to picking (the picks are kept). */
+  onClose: () => void;
+}) {
   const theme = useTheme();
   const { colors, spacing, typography } = theme;
   const reduceMotion = useReducedMotion();
@@ -323,14 +548,17 @@ export function SnippetSheet({ visible, title, bubbles, onAdd, onClose }: { visi
                     </View>
                   )}
                 </View>
-                <Text style={[typography.caption, { color: colors.inkMuted, fontSize: 11, lineHeight: 14, textAlign: b.mine ? 'right' : 'left', alignSelf: 'stretch', paddingHorizontal: 4 }]}>{`${b.who} · ${b.time}`}</Text>
+                <Text style={[typography.caption, { color: colors.inkMuted, fontSize: 13, lineHeight: 16, textAlign: b.mine ? 'right' : 'left', alignSelf: 'stretch', paddingHorizontal: 4 }]}>{`${b.who} · ${b.time}`}</Text>
               </View>
             ))}
             <Text style={[typography.caption, { color: withAlpha(colors.inkMuted, 0.8), fontSize: 12, lineHeight: 16, textAlign: 'right', alignSelf: 'stretch' }]}>{'kept in LookBack '}</Text>
           </View>
+          <Text style={[typography.caption, { color: colors.onDesk, textAlign: 'center', alignSelf: 'stretch' }]}>
+            {replaces ? "Saved as today's photo, in place of the one there now. Your words stay. " : "Saved as today's photo, beside your words. "}
+          </Text>
           <View style={[styles.row, { gap: spacing.md }]}>
-            <PillButton label="Keep it" grow onPress={onClose} />
-            <PillButton label={busy ? 'Saving…' : ready ? "Add to today's memory" : 'Loading…'} icon="bookmark-outline" tone="dark" grow disabled={busy || !ready} onPress={() => void snap()} />
+            <PillButton label="Back to selection" icon="chevron-back" grow onPress={onClose} />
+            <PillButton label={busy ? 'Saving…' : ready ? 'Save as photo' : 'Loading…'} icon="image-outline" tone="dark" grow disabled={busy || !ready} onPress={() => void snap()} />
           </View>
         </Animated.View>
       </View>
@@ -343,8 +571,12 @@ const styles = StyleSheet.create({
 });
 
 /** Only this line redraws as the recording runs, not the whole composer. */
-function RecordingClock({ rec }: { rec: VoiceRecording }) {
-  const { colors, typography } = useTheme();
+function RecordingClock({ rec, speaking }: { rec: VoiceRecording; speaking?: boolean }) {
+  const { typography } = useTheme();
+  const bar = useBarPaper();
   const { elapsed } = useVoiceMeter(rec);
-  return <Text style={[typography.print, { color: colors.ink, flex: 1 }]}>{`Recording… ${fmt(elapsed)}  · tap to send`}</Text>;
+  // Says plainly which it is: words typed into the box, or a voice message that is sent.
+  return <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[typography.print, { color: bar.ink, flex: 1 }]}>
+    {speaking ? `Speak to type · ${fmt(elapsed)} · words go in the box` : `Voice message · ${fmt(elapsed)} · ■ sends it`}
+  </Text>;
 }

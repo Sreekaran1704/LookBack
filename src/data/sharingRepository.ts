@@ -61,7 +61,16 @@ export interface ChatRow {
   at: string;
   /** `returned`: it waited sealed a week and was taken back; it goes when you're both online. */
   /** `seen`: yours, and they've seen it (it can't be deleted for everyone any more). */
-  state: 'sending' | 'sent' | 'delivered' | 'seen' | 'new' | 'read' | 'returned';
+  /** `scheduled`: yours, sent later: it waits on this phone until `sendAt`. */
+  state: 'sending' | 'sent' | 'delivered' | 'seen' | 'new' | 'read' | 'returned' | 'scheduled';
+  /** When a scheduled message goes (ISO). */
+  sendAt?: string | null;
+  /** Unused (an earlier time bomb's countdown, v20). */
+  fuseMs?: number | null;
+  /** A time bomb: sent at once, wrapped like a gift until then (ISO). */
+  opensAt?: string | null;
+  /** Theirs, and you've unwrapped it. */
+  unwrapped?: boolean;
 }
 /** Someone's latest reaction on a page or message (`from` is 'me' for yours). */
 export interface Reaction {
@@ -112,6 +121,10 @@ interface MessageRow {
   voice_wave: string | null;
   at: string;
   state: string;
+  send_at?: string | null;
+  fuse_ms?: number | null;
+  opens_at?: string | null;
+  unwrapped?: number | null;
 }
 function toChat(r: MessageRow): ChatRow {
   let wave: number[] | null = null;
@@ -130,7 +143,11 @@ function toChat(r: MessageRow): ChatRow {
     voiceMs: r.voice_ms,
     voiceWave: wave,
     at: r.at,
-    state: (['sending', 'sent', 'delivered', 'seen', 'new', 'read', 'returned'] as const).find((s) => s === r.state) ?? 'new',
+    state: (['sending', 'sent', 'delivered', 'seen', 'new', 'read', 'returned', 'scheduled'] as const).find((s) => s === r.state) ?? 'new',
+    sendAt: r.send_at ?? null,
+    fuseMs: r.fuse_ms ?? null,
+    opensAt: r.opens_at ?? null,
+    unwrapped: r.unwrapped === 1,
   };
 }
 
@@ -364,7 +381,11 @@ export const sharingRepository = {
   /** Every text and voice message (for the Drive backup). */
   async allMessages(): Promise<ChatRow[]> {
     const db = await getDb();
-    return (await db.getAllAsync<MessageRow>("SELECT * FROM messages WHERE kind IN ('text', 'voice', 'song') ORDER BY at")).map(toChat);
+    // Not one waiting to be sent, nor a gift still wrapped (a restore would show its words).
+    return (await db.getAllAsync<MessageRow>(
+      "SELECT * FROM messages WHERE kind IN ('text', 'voice', 'song') AND state != 'scheduled' AND (opens_at IS NULL OR unwrapped = 1 OR (mine = 1 AND opens_at <= ?)) ORDER BY at",
+      new Date().toISOString(),
+    )).map(toChat);
   },
   /** Yours that haven't reached them yet (retried on hellos and app open). */
   async undelivered(): Promise<ChatRow[]> {
@@ -374,8 +395,9 @@ export const sharingRepository = {
   async addMessage(m: ChatRow): Promise<boolean> {
     const db = await getDb();
     const r = await db.runAsync(
-      'INSERT OR IGNORE INTO messages (id, person_id, mine, kind, body, voice_path, voice_ms, voice_wave, at, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT OR IGNORE INTO messages (id, person_id, mine, kind, body, voice_path, voice_ms, voice_wave, at, state, send_at, fuse_ms, opens_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       m.id, m.personId.toLowerCase(), m.mine ? 1 : 0, m.kind, m.body, m.voicePath, m.voiceMs, m.voiceWave ? JSON.stringify(m.voiceWave) : null, m.at, m.state,
+      m.sendAt ?? null, m.fuseMs ?? null, m.opensAt ?? null,
     );
     if (r.changes > 0) changes.emit();
     return r.changes > 0;
@@ -427,6 +449,30 @@ export const sharingRepository = {
       }
     }
     changes.emit();
+  },
+  /** Your messages whose time to send has come (`now` ISO). */
+  async dueScheduled(now: string): Promise<ChatRow[]> {
+    const db = await getDb();
+    return (await db.getAllAsync<MessageRow>("SELECT * FROM messages WHERE mine = 1 AND state = 'scheduled' AND send_at <= ? ORDER BY send_at", now)).map(toChat);
+  },
+  /** A scheduled message's time has come: it's sent now, and sits in the thread at the time it went. */
+  async releaseScheduled(id: string, at: string): Promise<boolean> {
+    const db = await getDb();
+    const r = await db.runAsync("UPDATE messages SET state = 'sending', at = ? WHERE id = ? AND state = 'scheduled'", at, id);
+    if (r.changes > 0) changes.emit();
+    return r.changes > 0;
+  },
+  /** When the next scheduled message is due (ISO), or null. */
+  async nextScheduled(): Promise<string | null> {
+    const db = await getDb();
+    const row = await db.getFirstAsync<{ next: string | null }>("SELECT MIN(send_at) AS next FROM messages WHERE mine = 1 AND state = 'scheduled'");
+    return row?.next ?? null;
+  },
+  /** You've unwrapped their gift (only once its countdown has run out). */
+  async unwrap(id: string): Promise<void> {
+    const db = await getDb();
+    const r = await db.runAsync('UPDATE messages SET unwrapped = 1 WHERE id = ? AND mine = 0 AND unwrapped = 0 AND opens_at <= ?', id, new Date().toISOString());
+    if (r.changes > 0) changes.emit();
   },
   /** Unread messages per person. */
   async unreadMessages(): Promise<Map<string, number>> {

@@ -6,7 +6,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useTheme, withAlpha } from '../theme';
 import { usePageActive } from './PageActive';
 import { PressableScale } from './PressableScale';
-import { BarBadge, BarButton, BarCard, HAND_TAIL, useInkCard } from './Screen';
+import { BarBadge, BarButton, BarCapsule, BarCard, HAND_TAIL, useInkCard, type BarSlot } from './Screen';
 import { EASE_IN, EASE_OUT } from './transitions';
 
 /** The icon disc beside each choice. */
@@ -20,7 +20,11 @@ interface Choice {
   onPress: () => void;
 }
 
-export function AddFriendDial({ bottom, choices }: { bottom: number; choices: readonly Choice[] }) {
+/** The round button's size. */
+const ROUND = 48;
+
+/** `slot`: a labelled "Add friend" capsule there instead of the round button (Chat, beside Search). */
+export function AddFriendDial({ bottom, choices, slot }: { bottom: number; choices: readonly Choice[]; slot?: BarSlot }) {
   const theme = useTheme();
   const bar = useInkCard();
   const { colors, typography, spacing } = theme;
@@ -64,7 +68,7 @@ export function AddFriendDial({ bottom, choices }: { bottom: number; choices: re
         <Pressable onPress={() => setOpen(false)} style={StyleSheet.absoluteFill} />
       </Animated.View>
       <Animated.View pointerEvents={open ? 'box-none' : 'none'} accessibilityElementsHidden={!open} importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
-        style={[{ position: 'absolute', left: spacing.gutter, right: spacing.gutter, bottom: bottom + 48 + spacing.md, maxWidth: 410, alignSelf: 'center', transformOrigin: 'right bottom' }, sheet]}>
+        style={[{ position: 'absolute', left: spacing.gutter, right: spacing.gutter, bottom: bottom + (slot?.height ?? ROUND) + spacing.md, maxWidth: 410, alignSelf: 'center', transformOrigin: 'right bottom' }, sheet]}>
         <BarCard raster={false} radius={20} style={{ paddingTop: spacing.lg, paddingBottom: spacing.sm, paddingHorizontal: spacing.md }}>
           <View style={{ paddingHorizontal: spacing.xs, gap: 2, marginBottom: spacing.sm }}>
             <Text accessibilityRole="header" style={[typography.stamp, { color: colors.gilt, letterSpacing: 2 }]}>ADD A FRIEND</Text>
@@ -87,13 +91,24 @@ export function AddFriendDial({ bottom, choices }: { bottom: number; choices: re
         </BarCard>
       </Animated.View>
       <PressableScale accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={open ? 'Close Add friend' : 'Add friend'}
-        onPress={() => setOpen((value) => !value)} style={{ position: 'absolute', right: spacing.gutter, bottom }}>
-        <BarButton size={48}>
-          <Animated.View style={plus}><Ionicons name="person-add-outline" size={20} color={bar.ink} /></Animated.View>
-          <Animated.View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }, veil]}>
-            <Ionicons name="close" size={22} color={bar.ink} />
-          </Animated.View>
-        </BarButton>
+        onPress={() => setOpen((value) => !value)} style={slot ? { position: 'absolute', left: slot.left, bottom } : { position: 'absolute', right: spacing.gutter, bottom }}>
+        {slot ? (
+          <BarCapsule width={slot.width} height={slot.height} icon="person-add-outline" label={open ? 'Close' : 'Add friend'}>
+            <View style={{ width: 22, height: 22, alignItems: 'center', justifyContent: 'center' }}>
+              <Animated.View style={plus}><Ionicons name="person-add-outline" size={20} color={bar.ink} /></Animated.View>
+              <Animated.View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }, veil]}>
+                <Ionicons name="close" size={22} color={bar.ink} />
+              </Animated.View>
+            </View>
+          </BarCapsule>
+        ) : (
+          <BarButton size={ROUND}>
+            <Animated.View style={plus}><Ionicons name="person-add-outline" size={20} color={bar.ink} /></Animated.View>
+            <Animated.View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }, veil]}>
+              <Ionicons name="close" size={22} color={bar.ink} />
+            </Animated.View>
+          </BarButton>
+        )}
       </PressableScale>
     </View>
   );

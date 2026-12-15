@@ -36,6 +36,53 @@ let channelReady = false;
  */
 /** The channel the page alerts arrive on (named in the server's alert function). */
 export const PAGES_CHANNEL_ID = 'pages';
+/** A friend's message or memory, drawn as a conversation with their portrait (src/notifications/live.ts). */
+export const MESSAGES_CHANNEL_ID = 'messages';
+/** A model downloading (Turn voice into text): a silent progress bar. */
+export const DOWNLOADS_CHANNEL_ID = 'downloads';
+/** expo-audio's own media notification channel id: made here first so Settings names it "Now playing". */
+const NOW_PLAYING_CHANNEL_ID = 'expo_audio_channel';
+
+let liveChannels: Promise<void> | null = null;
+/**
+ * The channels the live notifications use. Also called from the headless message task (index.ts), where the app's
+ * startup hasn't run: a notification posted to a channel that doesn't exist is never shown.
+ */
+export function ensureLiveChannels(): Promise<void> {
+  if (Platform.OS !== 'android') return Promise.resolve();
+  liveChannels ??= (async () => {
+    await Notifications.setNotificationChannelAsync(MESSAGES_CHANNEL_ID, {
+      name: 'Messages',
+      description: 'A message or a memory from a friend, with their portrait.',
+      importance: AndroidImportance.HIGH,
+      lockscreenVisibility: AndroidNotificationVisibility.PRIVATE,
+      sound: CHIME,
+      vibrationPattern: VIBRATION,
+      enableVibrate: true,
+      lightColor: yearPalette(2025).primary,
+    });
+    await Notifications.setNotificationChannelAsync(DOWNLOADS_CHANNEL_ID, {
+      name: 'Downloads',
+      description: 'How far a download for your diary has got (like Turn voice into text).',
+      importance: AndroidImportance.LOW,
+      sound: null,
+      enableVibrate: false,
+      showBadge: false,
+    });
+    await Notifications.setNotificationChannelAsync(NOW_PLAYING_CHANNEL_ID, {
+      name: 'Now playing',
+      description: 'Controls for a song or voice note while it plays.',
+      importance: AndroidImportance.LOW,
+      sound: null,
+      enableVibrate: false,
+      showBadge: false,
+    });
+  })().catch((error: unknown) => {
+    liveChannels = null;
+    console.warn('[notifications] live channels failed', error);
+  });
+  return liveChannels;
+}
 
 export async function configureNotifications(): Promise<void> {
   if (configured) return;
@@ -80,6 +127,7 @@ export async function configureNotifications(): Promise<void> {
         enableVibrate: true,
         lightColor: yearPalette(2025).primary,
       });
+      await ensureLiveChannels();
       await Promise.all(OLD_CHANNEL_IDS.map((id) => Notifications.deleteNotificationChannelAsync(id).catch(() => undefined)));
       channelReady = true;
     }
@@ -280,6 +328,8 @@ export function refreshWritingReminders(): Promise<void> {
       hour: settings.hour,
       minute: settings.minute,
       name: profile.name,
+      // Save my streak is part of the writing reminder (always on, 2026-12-14).
+      saveStreak: true,
     });
     const plannedIds = new Set(plan.map((item) => item.identifier));
     // Remove saved days even if an unrelated future notification fails to register.

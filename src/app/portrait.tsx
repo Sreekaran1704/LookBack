@@ -1,9 +1,11 @@
+import { CharmLayer } from '../components/CharmArt';
 import { router } from 'expo-router';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BirthdaySheet } from '../components/BirthdaySheet';
+import { DiaryDock } from '../components/DiaryDock';
 import { birthdayLabel } from '../lib/birthday';
 import { usePortraitFace } from '../components/PortraitBuddy';
 import { PortraitChoices } from '../components/PortraitChoices';
@@ -67,7 +69,7 @@ function PortraitScreen() {
   };
 
   return (
-    <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom + 8, paddingHorizontal: Math.max(10, insets.left, insets.right) }}>
+    <View style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
       {picking && <BirthdaySheet birthday={birthday} onClose={() => setPicking(false)} onSet={value => {
         setBirthdayEdit(value);
@@ -75,21 +77,16 @@ function PortraitScreen() {
         // Kept the moment it's set (not only with the portrait); the profile change backs it up to Drive.
         settingsRepository.setProfile({ birthday: value ?? undefined }).catch(() => statusPill.show('Couldn’t save your birthday. Try again.'));
       }} />}
-      <View style={styles.page}>
+      <View style={[styles.page, { paddingTop: insets.top, paddingBottom: 8, paddingHorizontal: Math.max(10, insets.left, insets.right) }]}>
         <View style={styles.header}>
-          <PressableScale accessibilityRole="button" disabled={saving} onPress={() => router.back()} style={styles.action}>
-            <Text style={[typography.label, { color: colors.onDesk }]}>Back</Text>
-          </PressableScale>
           <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={[typography.heading, styles.title, { color: colors.onDesk }]}>Your portrait</Text>
-          <PressableScale accessibilityRole="button" disabled={!history.length || saving} onPress={() => setHistory(items => items.slice(0, -1))} style={styles.action}>
-            <Text style={[typography.label, { color: colors.onDesk }]}>Undo</Text>
-          </PressableScale>
         </View>
         <View style={{ flex: 1, flexDirection: landscape ? 'row' : 'column' }} pointerEvents={saving ? 'none' : 'auto'}>
           <View style={[styles.stage, landscape && { width: '40%' }]}>
             <Animated.View accessible accessibilityRole="image" accessibilityLabel="Your portrait stamp" style={[styles.print, { height: size }, stampStyle]}>
               <View pointerEvents="none" collapsable={false} style={{ width: printSize * 70 / 78, height: printSize, flexShrink: 0, transform: [{ scale: size / printSize }] }}>
                 {draft && <FilmPortrait portrait={draft} size={printSize} face={face} tilted name={profile?.name} birthday={birthday} frame={friendNumber} paintedArt />}
+                {draft && <CharmLayer category={2} width={printSize*70/78} height={printSize} tilted />}
               </View>
             </Animated.View>
             <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 8 }}>
@@ -104,12 +101,15 @@ function PortraitScreen() {
           </View>
           <View style={[styles.panel, { backgroundColor: colors.panel, boxShadow: shadow(undefined, 1) }]}>
             {draft && <PortraitChoices pinned value={draft} onChange={edit} />}
-            <PressableScale accessibilityRole="button" disabled={!draft || saving} onPress={save} style={styles.save}>
-              <Text style={[typography.label, { color: '#FFF7E4' }]}>{saving ? 'Saving…' : 'Save portrait'}</Text>
-            </PressableScale>
           </View>
         </View>
       </View>
+      {/* One-handed, like every other page: Back · Undo · Save at the foot. */}
+      <DiaryDock actions={[
+        { key: 'back', label: 'Back', icon: 'chevron-back', disabled: saving, onPress: () => router.back() },
+        { key: 'undo', label: 'Undo', icon: 'arrow-undo-outline', disabled: !history.length || saving, onPress: () => setHistory(items => items.slice(0, -1)) },
+        { key: 'save', label: saving ? 'Saving' : 'Save', icon: 'checkmark', primary: colors.gilt, disabled: !draft || saving, onPress: () => void save() },
+      ]} />
     </View>
   );
 }
@@ -118,12 +118,10 @@ const styles = StyleSheet.create({
   page: { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', minHeight: 52 },
   title: { flex: 1, textAlign: 'center' },
-  action: { minWidth: 62, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   stage: { alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 6 },
   print: { width: '100%', alignItems: 'center', justifyContent: 'center' },
   shuffle: { borderRadius: 24, borderWidth: 1, flexShrink: 1, paddingHorizontal: 13, minHeight: 44, justifyContent: 'center' },
   panel: { flex: 1, borderRadius: 24, paddingHorizontal: 14, paddingBottom: 14 },
-  save: { backgroundColor: '#182D40', minHeight: 52, borderRadius: 16, justifyContent: 'center', alignItems: 'center', marginTop: 6 },
 });
 
 export default memo(PortraitScreen);

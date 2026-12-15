@@ -1,12 +1,12 @@
 import { yearsScroll } from '../../components/keepsakeTargets';
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useNavScroll } from '../../components/NavBar';
 import { PAPER_TABS_H } from '../../components/PaperTabs';
 import { PageSearch, useSearchPillSpace } from '../../components/PageSearch';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { PageFooter, PageHeader, usePageContentStyle } from '../../components/Screen';
+import { PageHeader, usePageContentStyle } from '../../components/Screen';
 import { YearsCupboard } from '../../components/YearsCupboard';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { useAllEntries, useToday } from '../../hooks/useData';
@@ -27,6 +27,8 @@ function YearsScreen() {
   const oldest = years[years.length - 1]?.year;
   const insets = useSafeAreaInsets();
   const pillSpace = useSearchPillSpace();
+  // The room under the title, which the bookcase fills with shelves for the years to come.
+  const [room, setRoom] = useState(0);
 
   return (
     <View style={{ flex: 1 }}>
@@ -40,8 +42,11 @@ function YearsScreen() {
           buddyAccent={palette.primary}
           wall
         />
-        <YearsCupboard entries={entries} today={today} width={width - spacing.gutter * 2} />
-        <PageFooter label="the bookshelf" />
+        {/* The shelf stands at the foot of the page, under the thumb (one-handed, like the bar), not up under the title; no
+            footer under it (the user's call), so it sits right above the search button. */}
+        <View style={{ flex: 1, justifyContent: 'flex-end' }} onLayout={(e) => { const h = Math.round(e.nativeEvent.layout.height); if (h !== room) setRoom(h); }}>
+          <YearsCupboard entries={entries} today={today} width={width - spacing.gutter * 2} fillHeight={room} />
+        </View>
         {/* Room for the search pill above the bar. */}
         <View style={{ height: pillSpace }} />
       </Animated.ScrollView>

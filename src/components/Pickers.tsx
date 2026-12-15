@@ -160,7 +160,7 @@ export function PaperPicker({
    */
   nudge?: boolean;
 }) {
-  const { spacing, sizes } = useTheme();
+  const { spacing, sizes, typography, colors } = useTheme();
   const reduceMotion = useReducedMotion();
   const active = usePageActive();
   const scroller = useRef<ScrollViewInstance>(null);
@@ -214,7 +214,9 @@ export function PaperPicker({
   const moreLeft = x > EDGE_SLACK;
   const moreRight = x < max - EDGE_SLACK;
   const arrowTop = spacing.md + CHIP_H / 2 - arrowSize(sizes.icon) / 2;
+  const chosen = PAPERS[index];
   return (
+    <View>
     <View style={styles.stripRow}>
       {max > 0 ? <Arrow side="left" top={arrowTop} enabled={moreLeft} onPress={() => go(-1)} /> : null}
       <View style={{ flex: 1, alignItems: 'center' }} onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
@@ -250,6 +252,13 @@ export function PaperPicker({
         ) : null}
       </View>
       {max > 0 ? <Arrow side="right" top={arrowTop} enabled={moreRight} onPress={() => go(1)} /> : null}
+    </View>
+    {/* The chosen paper's whole name under the strip (a swatch's own label can be squeezed: "Oxblo…"). */}
+    {chosen ? (
+      <Text accessibilityLiveRegion="polite" style={[typography.label, { color: colors.ink, textAlign: 'center', alignSelf: 'stretch', fontSize: 17, lineHeight: 22 }]}>
+        {`${chosen.label} `}
+      </Text>
+    ) : null}
     </View>
   );
 }
@@ -357,6 +366,8 @@ function PaperChip({
         {/* Full width + centred: a shrink-wrapped label gets under-measured on Android. */}
         <Text
           numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
           style={[
             typography.small,
             {
@@ -397,8 +408,26 @@ function StagedCassette({ shown, width, ...props }: { shown: boolean; width: num
   return <Cassette width={width} {...props} />;
 }
 
-export function CassettePicker({ value, onChange }: { value: CassetteStyleId; onChange: (id: CassetteStyleId) => void }) {
+/** How long a tap plays the picked cassette, the same as the cassette at the top of the page. */
+const CASSETTE_PLAY_MS = 2400;
+
+export function CassettePicker({ value, onChange, onPlaying }: {
+  value: CassetteStyleId;
+  onChange: (id: CassetteStyleId) => void;
+  /** The reels are turning (the card around it stops being a still texture meanwhile). */
+  onPlaying?: (playing: boolean) => void;
+}) {
   const { colors, spacing, radii, typography, motion } = useTheme();
+  // A tap on the picked cassette (big or small) plays it for a moment: its reels turn, then stop.
+  const [play, setPlay] = useState(0);
+  const playing = play > 0;
+  useEffect(() => {
+    onPlaying?.(playing);
+    if (!playing) return;
+    const t = setTimeout(() => setPlay(0), CASSETTE_PLAY_MS);
+    return () => clearTimeout(t);
+  }, [play, playing, onPlaying]);
+  const playIt = () => setPlay((n) => n + 1);
   const [rowW, setRowW] = useState(0);
   const selected = cassetteStyle(value);
   const previewWidth = Math.min(250, rowW * 0.79);
@@ -423,10 +452,11 @@ export function CassettePicker({ value, onChange }: { value: CassetteStyleId; on
           borderWidth: 1, borderColor: withAlpha(colors.gilt, 0.6),
           boxShadow: 'inset 0px 2px 9px rgba(0,0,0,0.42)',
         }}>
-          <View style={{ alignItems: 'center', gap: spacing.sm }}>
-            <StagedCassette shown={drawn > 0} width={previewWidth} title="LookBack" detail="C·365" played={0.3} style={selected} />
+          <PressableScale onPress={playIt} accessibilityRole="button" accessibilityLabel={`Play the ${selected.name} cassette`}
+            style={{ alignItems: 'center', gap: spacing.sm }}>
+            <StagedCassette shown={drawn > 0} width={previewWidth} title="LookBack" detail="C·365" played={0.3} style={selected} spinning={playing} />
             <Text style={[typography.label, { color: '#F1E2C7', textAlign: 'center' }]}>{selected.name}</Text>
-          </View>
+          </PressableScale>
         </View>
       ) : null}
       <View accessibilityRole="radiogroup" accessibilityLabel="Cassette style"
@@ -437,21 +467,21 @@ export function CassettePicker({ value, onChange }: { value: CassetteStyleId; on
             <View key={style.id} style={{ width: '33.33%', paddingHorizontal: spacing.xs }}>
               <PressableScale
                 onPress={() => {
-                  if (on) return;
-                  onChange(style.id);
+                  if (!on) onChange(style.id);
+                  playIt();
                 }}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: on }}
                 accessibilityLabel={`${style.name}, ${style.note}`}
               >
+                {/* The chosen one: a full gilt ring on a gilt wash (no check badge: the user's call). */}
                 <View style={{
                   alignItems: 'center', paddingVertical: spacing.sm, gap: spacing.xs, borderRadius: radii.card,
-                  borderWidth: 1.5, borderColor: on ? colors.gilt : 'transparent',
-                  backgroundColor: on ? withAlpha(colors.gilt, 0.14) : withAlpha(colors.ink, 0.06),
+                  borderWidth: on ? 2.5 : StyleSheet.hairlineWidth * 2, borderColor: on ? colors.giltBright : withAlpha(colors.ink, 0.14),
+                  backgroundColor: on ? withAlpha(colors.gilt, 0.2) : withAlpha(colors.ink, 0.04),
                 }}>
-                  {thumbWidth > 0 ? <StagedCassette shown={drawn > i + 1} width={thumbWidth} title="LookBack" played={0.3} style={style} /> : null}
+                  {thumbWidth > 0 ? <StagedCassette shown={drawn > i + 1} width={thumbWidth} title="LookBack" played={0.3} style={style} spinning={on && playing} /> : null}
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 }}>
-                    {on ? <Ionicons accessibilityElementsHidden name="checkmark" size={12} color={colors.ink} /> : null}
                     <Text style={[typography.caption, { color: on ? colors.ink : colors.inkMuted }]}>{style.name}</Text>
                   </View>
                 </View>

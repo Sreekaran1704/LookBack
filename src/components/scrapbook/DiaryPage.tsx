@@ -1,10 +1,13 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
-import { memo, useEffect, useState } from 'react';
+import { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { toggleHaptic } from '../../lib/haptics';
 import { formatVoiceMs } from '../../lib/voice';
-import { useTheme } from '../../theme';
+import { useTheme, withAlpha } from '../../theme';
+import { CASSETTE_HEIGHT, CASSETTE_WIDTH } from '../../theme/cassetteFaces';
+import { Cassette } from './Cassette';
+import { TapePouch } from './TapePouch';
 import { vintageFilm } from './shared';
 import type { VoicePlayer } from './Waveform';
 import { WritableText, type NoteEditor } from './WritableText';
@@ -20,7 +23,7 @@ interface Props {
   /** The same date, shorter, for when the page is too narrow for `date` ("21st Dec, 2024"). */
   shortDate?: string;
   /** A voice memory: a small cassette tucked into a paper pocket glued to the page. */
-  voice?: { ms: number | null; player?: VoicePlayer };
+  voice?: { ms: number | null; title?: string | null; player?: VoicePlayer; compact?: boolean };
   numberOfLines?: number;
   lift?: number;
   /** Write on the page itself (the writing page). */
@@ -47,14 +50,8 @@ const DATE_SIZE = 16;
 const DATE_CHAR_EM = 0.46;
 const PHOTO_RATIO = 0.75;
 const CORNER = 16;
-const POCKET_RATIO = 0.42;
 /** Two more pages show under this one, a few points out. */
 const PAGE_EDGE = 3;
-const REEL_SPIN_MS = 1500;
-/** The cassette's dark shell, the reels' hubs and the tape wound on them. */
-const TAPE_SHELL = '#2A2118';
-const REEL_DARK = '#1A140E';
-const REEL_TAPE = '#3A2A1A';
 
 /**
  * A memory as a page of the diary: aged cream paper bound on the left (a red margin line), the date at the top in
@@ -104,7 +101,8 @@ export const DiaryPage = memo(function DiaryPage({ width, text, uri, date, short
         </Text>
 
         {uri ? <TuckedPhoto uri={uri} width={inner} k={k} /> : null}
-        {voice ? <TapePocket width={inner} k={k} ms={voice.ms} player={voice.player} /> : null}
+        {voice?.compact ? <TapeLine k={k} ms={voice.ms} player={voice.player} />
+          : voice ? <TapePocket width={inner} k={k} ms={voice.ms} title={voice.title} player={voice.player} /> : null}
 
         {hasWords ? (
           <View onLayout={onWords}>
@@ -163,64 +161,29 @@ function TuckedPhoto({ uri, width, k }: { uri: string; width: number; k: number 
   );
 }
 
-/** A cassette tucked into a paper pocket glued to the page. Tap it to listen; its reels turn while it plays. */
-function TapePocket({ width, k, ms, player }: { width: number; k: number; ms: number | null; player?: VoicePlayer }) {
+/**
+ * A cassette in the stitched leather pouch (`TapePouch`, the same as Home's): the same `Cassette` as everywhere else (the person's chosen
+ * style, its label, reels that turn while it plays; it used to be a hand-drawn dark tape of its own). Tap it to listen.
+ */
+function TapePocket({ width, k, ms, title, player }: { width: number; k: number; ms: number | null; title?: string | null; player?: VoicePlayer }) {
   const { colors, typography } = useTheme();
-  const reduceMotion = useReducedMotion();
-  const h = width * POCKET_RATIO;
-  const tapeW = width * 0.86;
-  const tapeH = h * 0.92;
-  const reel = tapeH * 0.3;
-  const spin = useSharedValue(0);
   const playing = player?.playing ?? false;
-
-  useEffect(() => {
-    if (!playing || reduceMotion) {
-      cancelAnimation(spin);
-      return;
-    }
-    spin.set(withRepeat(withTiming(spin.get() + 360, { duration: REEL_SPIN_MS, easing: Easing.linear }), -1, false));
-  }, [playing, reduceMotion, spin]);
-  const reelStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${-spin.get()}deg` }] }));
+  const tapeW = width * 0.78;
+  const tapeH = tapeW * CASSETTE_HEIGHT / CASSETTE_WIDTH;
 
   const tape = (
-    <View style={{ height: h + tapeH * 0.15, alignItems: 'center' }}>
-      {/* The cassette, sticking up out of the pocket. */}
-      <View style={{ width: tapeW, height: tapeH, borderRadius: 5 * k, backgroundColor: TAPE_SHELL, padding: 6 * k, transform: [{ rotate: '-2.5deg' }], boxShadow: '0px 3px 6px rgba(0,0,0,0.35)' }}>
-        <View style={{ height: tapeH * 0.34, borderRadius: 3 * k, backgroundColor: colors.paper, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8 * k }}>
-          <Text numberOfLines={1} style={[typography.hand, { color: colors.inkBlue, fontSize: 17 * k, lineHeight: 20 * k, flex: 1 }]}>
-            a voice note
-          </Text>
-          <Text style={[typography.stamp, { color: colors.sepia, fontSize: 11 * k, lineHeight: 14 * k }]}>{formatVoiceMs(ms)}</Text>
+    <View style={{ alignItems: 'center', gap: 4 * k }}>
+      <TapePouch width={width * 0.9} cassetteHeight={tapeH}>
+        <View style={{ transform: [{ rotate: '-2deg' }] }}>
+          <Cassette width={tapeW} title={title?.trim() || 'a voice note'} detail={formatVoiceMs(ms)} spinning={playing} />
         </View>
-        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: tapeW * 0.12 }}>
-          {[0, 1].map((i) => (
-            <Animated.View
-              key={i}
-              style={[
-                {
-                  width: reel,
-                  height: reel,
-                  borderRadius: reel / 2,
-                  backgroundImage: `radial-gradient(circle, ${colors.gilt} 0%, ${colors.gilt} 18%, ${REEL_DARK} 22%, ${REEL_DARK} 34%, ${colors.gilt} 38%, ${colors.gilt} 46%, ${REEL_TAPE} 52%)`,
-                },
-                reelStyle,
-              ]}
-            >
-              {/* Teeth, so the turning shows. */}
-              {[0, 60, 120].map((a) => (
-                <View key={a} style={{ position: 'absolute', left: reel / 2 - 1, top: reel * 0.12, width: 2, height: reel * 0.76, backgroundColor: REEL_DARK, transform: [{ rotate: `${a}deg` }] }} />
-              ))}
-            </Animated.View>
-          ))}
-        </View>
-      </View>
-      {/* The pocket: a slip of deeper paper over the bottom of the tape, glued along its edges. */}
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: h * 0.4, backgroundColor: colors.kraft, borderBottomLeftRadius: 3, borderBottomRightRadius: 3, borderTopWidth: 1, borderTopColor: 'rgba(90,60,30,0.35)', boxShadow: 'inset 0px 6px 8px -6px rgba(90,60,30,0.45)', alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 6 * k }}>
-        <Text style={[typography.handSmall, { color: colors.ink, fontSize: 13 * Math.max(0.85, k), lineHeight: 17 * Math.max(0.85, k), opacity: 0.75 }]}>
-          {player ? (playing ? 'playing…' : 'tap the tape to listen') : 'a tape, tucked into the page'}
+      </TapePouch>
+      {/* Only where it can be played; in the diary and the timeline the cassette is enough (the user's call). */}
+      {player ? (
+        <Text style={[typography.handSmall, { color: colors.inkMuted, fontSize: 14 * Math.max(0.85, k), lineHeight: 18 * Math.max(0.85, k) }]}>
+          {playing ? 'playing…' : 'tap the tape to listen'}
         </Text>
-      </View>
+      ) : null}
     </View>
   );
 
@@ -235,6 +198,33 @@ function TapePocket({ width, k, ms, player }: { width: number; k: number; ms: nu
       accessibilityLabel={playing ? 'Pause the voice note' : 'Play the voice note'}
     >
       {tape}
+    </Pressable>
+  );
+}
+
+/**
+ * The voice note folded down to one line while you type (the cassette would push the words out of sight): play, "Voice
+ * note · 0:08". Tap it to listen; the cassette comes back when the keyboard goes.
+ */
+function TapeLine({ k, ms, player }: { k: number; ms: number | null; player?: VoicePlayer }) {
+  const { colors, typography, spacing } = useTheme();
+  const playing = player?.playing ?? false;
+  const size = 15 * Math.max(0.85, k);
+  return (
+    <Pressable
+      disabled={!player}
+      onPress={() => {
+        toggleHaptic(!playing);
+        player?.toggle();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={playing ? 'Pause the voice note' : 'Play the voice note'}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, borderRadius: 8, backgroundColor: withAlpha(colors.ink, 0.08) }}
+    >
+      <Ionicons name={playing ? 'pause-circle-outline' : 'play-circle-outline'} size={size * 1.4} color={colors.ink} />
+      <Text numberOfLines={1} style={[typography.print, { flex: 1, color: colors.ink, fontSize: size, lineHeight: size * 1.35 }]}>
+        {`Voice note · ${formatVoiceMs(ms)} `}
+      </Text>
     </Pressable>
   );
 }

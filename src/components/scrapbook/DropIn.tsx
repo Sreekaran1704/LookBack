@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 import Animated, {
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -21,7 +22,7 @@ const PREDRAWN = 0.002;
  * Only the first `dropMaxAnimated` items animate (caps simultaneous animations); with
  * "reduce motion" on, items simply fade in.
  */
-export function DropIn({ index, children, style, ready = true }: { index: number; children: ReactNode; style?: StyleProp<ViewStyle>; ready?: boolean }) {
+export function DropIn({ index, children, style, ready = true, onLand }: { index: number; children: ReactNode; style?: StyleProp<ViewStyle>; ready?: boolean; /** Called the moment it first touches down (for its touch). */ onLand?: () => void }) {
   const { motion } = useTheme();
   const reduceMotion = useReducedMotion();
   const animate = index < motion.dropMaxAnimated;
@@ -39,6 +40,15 @@ export function DropIn({ index, children, style, ready = true }: { index: number
         : withSpring(1, motion.drop, () => scheduleOnRN(setMoving, false))),
     );
   }, [animate, ready, index, motion.drop, motion.dropStaggerMs, motion.imageFadeMs, progress, reduceMotion]);
+
+  // The moment it first touches the page (the spring then only settles): that's when its touch is felt.
+  const land = onLand ?? null;
+  useAnimatedReaction(
+    () => progress.get() >= 0.97,
+    (down, was) => {
+      if (down && was === false && land) scheduleOnRN(land);
+    },
+  );
 
   const animatedStyle = useAnimatedStyle(() => {
     const p = progress.get();

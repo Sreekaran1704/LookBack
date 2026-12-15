@@ -15,6 +15,8 @@ export interface SearchResult {
   /** The page has written words (with or without a photo or voice). */
   words: boolean;
   person?: string;
+  /** Found by what the page means, not its words (search by meaning, lib/semanticSearch.ts). */
+  feels?: boolean;
 }
 
 export type SearchFilter = 'all' | 'words' | 'photos' | 'voice' | 'friends';
@@ -30,7 +32,7 @@ export function matchesFilter(filter: SearchFilter, r: SearchResult): boolean {
   if (filter === 'words') return r.words;
   return true;
 }
-type Media = { id: string; photoPath: string | null; voicePath: string | null; voiceTitle?: string | null };
+type Media = { id: string; photoPath: string | null; voicePath: string | null; voiceTitle?: string | null; voiceText?: string | null };
 type Sources = {
   entries: readonly (Media & { localDate: LocalDate; text: string; reply: string | null })[];
   letters: readonly (Media & { memoryDate: string; body: string; senderName: string })[];
@@ -58,7 +60,7 @@ function indexed(text: string) {
   return { normalized: normalized.toLowerCase(), offsets };
 }
 
-function excerpt(original: string, words: readonly string[]) {
+export function excerpt(original: string, words: readonly string[]) {
   // Line breaks read as spaces in a one-glance snippet. Each whitespace character becomes one space, so offsets hold.
   const text = original.replace(/\s/g, ' ');
   const { normalized, offsets } = indexed(text);
@@ -119,7 +121,7 @@ export function searchPages(query: string, { entries, letters, people, given = [
 
   for (const entry of entries) {
     const givenTo = givenNames.get(entry.id);
-    add('entry', entry, entry.localDate, [entry.text, entry.reply ?? '', entry.voiceTitle ?? ''], !!(entry.text.trim() || entry.reply?.trim()), givenTo, givenTo !== undefined);
+    add('entry', entry, entry.localDate, [entry.text, entry.reply ?? '', entry.voiceTitle ?? '', entry.voiceText ?? ''], !!(entry.text.trim() || entry.reply?.trim() || entry.voiceText?.trim()), givenTo, givenTo !== undefined);
   }
   for (const letter of letters) {
     add('letter', letter, letter.memoryDate, [letter.body, letter.voiceTitle ?? '', letter.senderName], !!letter.body.trim(), letter.senderName);

@@ -7,7 +7,7 @@ import { useTheme } from '../../theme';
 type Props = Pick<ImageProps, 'source' | 'cachePolicy' | 'transition' | 'recyclingKey'> & { size: number };
 
 /** A missing original should read as a missing print in both the index and the reader. */
-export const MemoryPhoto = memo(function MemoryPhoto({ size, ...image }: Props) {
+export const MemoryPhoto = memo(function MemoryPhoto({ size, onFail, ...image }: Props & { onFail?: () => void }) {
   const { colors, typography } = useTheme();
   const [failed, setFailed] = useState(false);
   return failed ? (
@@ -17,6 +17,6 @@ export const MemoryPhoto = memo(function MemoryPhoto({ size, ...image }: Props) 
       <Text numberOfLines={1} style={[typography.caption, { color: colors.inkMuted, paddingHorizontal: 4 }]}>{size >= 128 ? 'Tap to retry photo' : 'Retry'}</Text>
     </Pressable>
   ) : (
-    <Image {...image} onError={() => setFailed(true)} contentFit="cover" style={{ width: size, height: size, backgroundColor: colors.kraft }} />
+    <Image {...image} onError={() => (onFail ? onFail() : setFailed(true))} contentFit="cover" style={{ width: size, height: size, backgroundColor: colors.kraft }} />
   );
 });

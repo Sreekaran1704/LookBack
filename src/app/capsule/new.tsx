@@ -10,7 +10,7 @@ import { PillButton } from '../../components/Buttons';
 import { CapsuleEnvelope } from '../../components/CapsuleLetters';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { PressableScale } from '../../components/PressableScale';
-import { ActionBar, PageFooter, PageHeader, usePageContentStyle } from '../../components/Screen';
+import { ActionBar, PageHeader, usePageContentStyle } from '../../components/Screen';
 import { useStatusPill } from '../../components/StatusPill';
 import { EASE_IN, EASE_OUT, sheetIn } from '../../components/transitions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,8 +18,12 @@ import { VoiceStrip, useVoiceRecording, type VoiceDraft } from '../../components
 import { Confetti } from '../../components/scrapbook/Confetti';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { Texture } from '../../components/scrapbook/Texture';
-import { capsulesRepository } from '../../data';
-import { useToday } from '../../hooks/useData';
+import { capsulesRepository, settingsRepository } from '../../data';
+import { useProfile, useToday } from '../../hooks/useData';
+import { readBirthday } from '../../lib/birthday';
+import { useScanPage } from '../../hooks/useScanPage';
+import { ScanReview } from '../../components/ScanReview';
+import { addScannedWords } from '../../lib/scanText';
 import { useVoicePlayback } from '../../hooks/useVoicePlayback';
 import { capsuleDate, daysUntil, opensOnPresets } from '../../lib/capsule';
 import { addDays, atLocalTime, parseLocalDate, toLocalDate, type LocalDate } from '../../lib/dates';
@@ -61,10 +65,23 @@ export default function NewCapsuleScreen() {
   const [voice, setVoice] = useState<VoiceDraft | null>(null);
   // "In a year" is picked to begin with (the app's own rhythm), so Seal is ready as soon as there's something written.
   const [choice, setChoice] = useState<Choice | null>('year');
+  // Until a day is chosen in the Seal sheet the letter is to "future me", with no date shown (the user's ask).
+  const [picked, setPicked] = useState(false);
+  // "My birthday" uses the birthday you already gave the app (month and day, from first run or your portrait); only
+  // without one does it ask, and what you pick is saved to your profile.
+  const { data: profile } = useProfile();
+  const savedBirthday = readBirthday(profile?.birthday);
+  const birthdayDate = savedBirthday ? (`2000-${savedBirthday}` as LocalDate) : null;
   const [opensOn, setOpensOn] = useState<LocalDate | null>(() => opensOnPresets(today)[0]!.date);
   const [picker, setPicker] = useState<'birthday' | 'date' | null>(null);
   const [pickerDate, setPickerDate] = useState<LocalDate | null>(null);
   const [photoActions, showPhotoActions] = useState(false);
+  const { scan, scanning, review: scanReview } = useScanPage({
+    onKeep: ({ photo: uri, words }) => {
+      if (uri) setPhoto(uri);
+      if (words) setText((now) => addScannedWords(now, words));
+    },
+  });
   const [asking, setAsking] = useState<'seal' | 'voice' | null>(null);
   const [saving, setSaving] = useState(false);
   const [sealed, setSealed] = useState(false);
@@ -96,7 +113,12 @@ export default function NewCapsuleScreen() {
     if (next === 'year' || next === 'five') {
       setPicker(null);
       setChoice(next);
+      setPicked(true);
       setOpensOn(opensOnPresets(today)[next === 'year' ? 0 : 1]!.date);
+      return;
+    }
+    if (next === 'birthday' && birthdayDate) {
+      chooseDate('birthday', birthdayDate);
       return;
     }
     setPickerDate(next === 'date' && choice === 'date' ? opensOn : null);
@@ -106,6 +128,9 @@ export default function NewCapsuleScreen() {
   function chooseDate(kind: 'birthday' | 'date', date: LocalDate) {
     setPicker(null);
     setChoice(kind);
+    setPicked(true);
+    if (kind === 'birthday' && !savedBirthday)
+      settingsRepository.setProfile({ birthday: date.slice(5) }).catch(() => status.show('Couldn’t save your birthday. Try again.'));
     // A birthday is the next one to come (this year's if it hasn't passed yet).
     setOpensOn(kind === 'birthday' ? (opensOnPresets(today, date).at(2)?.date ?? date) : date);
   }
@@ -154,7 +179,7 @@ export default function NewCapsuleScreen() {
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={content}>
           <PageHeader
             title={sealed ? 'Sealed' : 'Dear future me'}
-            subtitle={sealed && opensOn ? `It opens on ${capsuleDate(opensOn)}.` : opensOn ? `Opens ${capsuleDate(opensOn)}` : undefined}
+            subtitle={sealed && opensOn ? `It opens on ${capsuleDate(opensOn)}.` : picked && opensOn ? `Opens ${capsuleDate(opensOn)}` : undefined}
             accent={colors.gilt}
             buddy={false}
           />
@@ -184,7 +209,7 @@ export default function NewCapsuleScreen() {
                     <Image source={{ uri: photo }} contentFit="cover" style={{ width: sizes.buddy, height: sizes.buddy }} />
                   </Animated.View>
                 ) : null}
-                <Text style={[typography.hand, { color: colors.sepia, marginBottom: spacing.xs, paddingRight: photo ? sizes.buddy : 0 }]}>{`Dear me in ${openYear},`}</Text>
+                <Text style={[typography.hand, { color: colors.sepia, marginBottom: spacing.xs, paddingRight: photo ? sizes.buddy : 0 }]}>{picked ? `Dear me in ${openYear},` : 'Dear future me,'}</Text>
                 <View>
                   {/* Ruled lines under the words. */}
                   <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -198,7 +223,7 @@ export default function NewCapsuleScreen() {
                     multiline
                     autoFocus
                     placeholder="What do you hope has changed? What should you never forget?"
-                    placeholderTextColor={withAlpha(colors.inkBlue, 0.4)}
+                    placeholderTextColor={withAlpha(colors.inkBlue, 0.62)}
                     accessibilityLabel="Your letter to your future self"
                     textAlignVertical="top"
                     style={[typography.body, { color: colors.inkBlue, lineHeight: RULE_GAP, minHeight: lines * RULE_GAP, padding: 0 }]}
@@ -215,7 +240,6 @@ export default function NewCapsuleScreen() {
 
             </>
           )}
-          <PageFooter label="for a day still to come" />
         </ScrollView>
 
         {photoActions && !sealed ? (
@@ -231,6 +255,9 @@ export default function NewCapsuleScreen() {
           <ActionBar withNavBar={false} actions={[
             { key: 'close', label: 'Close', icon: 'close', disabled: saving, onPress: () => router.back() },
             { key: 'photo', label: 'Photo', icon: 'image-outline', active: photoActions, disabled: saving, onPress: () => showPhotoActions(!photoActions) },
+            // Scan a page you wrote by hand: the scan is tucked in as the photo, its words are typed onto the letter.
+            { key: 'scan', label: 'Scan', icon: 'scan-outline', active: scanning, disabled: saving || scanning || rec.recording,
+              accessibilityLabel: 'Scan a handwritten page', onPress: () => { showPhotoActions(false); void scan(); } },
             { key: 'voice', label: rec.recording ? 'Stop' : 'Voice', icon: rec.recording ? 'stop' : 'mic-outline', disabled: saving || !!voice,
               accessibilityLabel: rec.recording ? 'Stop recording' : 'Record a voice note', onPress: () => void (rec.recording ? rec.stop() : rec.start()) },
             { key: 'seal', label: 'Seal', icon: 'lock-closed-outline', primary: colors.primary, disabled: !hasWords, onPress: () => { Keyboard.dismiss(); setAsking('seal'); } },
@@ -257,7 +284,7 @@ export default function NewCapsuleScreen() {
                     const sub = on && opensOn ? capsuleDate(opensOn)
                       : c.key === 'year' ? capsuleDate(opensOnPresets(today)[0]!.date)
                       : c.key === 'five' ? capsuleDate(opensOnPresets(today)[1]!.date)
-                      : c.key === 'birthday' ? 'tell me when' : 'any day ahead';
+                      : c.key === 'birthday' ? (birthdayDate ? capsuleDate(opensOnPresets(today, birthdayDate).at(2)?.date ?? birthdayDate) : 'tell me when') : 'any day ahead';
                     return (
                       <PressableScale key={c.key} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${c.label}, ${sub}`}
                         disabled={saving} onPress={() => choose(c.key)} style={{ flexGrow: 1, flexBasis: '40%' }}>
@@ -324,8 +351,9 @@ export default function NewCapsuleScreen() {
           </View>
         </View>
       </Modal>
-      <ConfirmSheet visible={asking === 'voice'} title="Take the tape out?" confirmLabel="Take it out"
+      <ConfirmSheet visible={asking === 'voice'} title="Take the tape out?" confirmLabel="Remove audio" confirmIcon="mic-off-outline"
         message="The rest of your letter stays here." onConfirm={() => { setVoice(null); setAsking(null); }} onCancel={() => setAsking(null)} />
+      <ScanReview {...scanReview} />
     </View>
   );
 }

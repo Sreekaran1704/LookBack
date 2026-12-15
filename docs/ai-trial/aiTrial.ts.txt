@@ -1,0 +1,306 @@
+/**
+ * Developer-only trial of on-device AI models (docs/plan-ai-features.md, phase 0): downloads each candidate, runs it on
+ * this phone's own pages and prints timings to the device log (tag AITRIAL; read with `adb logcat -s ReactNativeJS`).
+ * Nothing leaves the phone except the model downloads; the library's download analytics are switched off.
+ * Words from pages are logged only as their first few characters.
+ */
+import ImageLabeling from '@react-native-ml-kit/image-labeling';
+import TextRecognition from '@react-native-ml-kit/text-recognition';
+import { AlphaType, ColorType, Skia } from '@shopify/react-native-skia';
+import { File, Paths } from 'expo-file-system';
+import DocumentScanner from 'react-native-document-scanner-plugin';
+import {
+  createImageEmbedder,
+  createPaddleOcr,
+  createQwen3AsrSpeechToText,
+  createTextEmbedder,
+  createWhisperSpeechToText,
+  download,
+  getResourceCachePath,
+  models,
+  setTelemetryEnabled,
+  type cv,
+} from 'react-native-executorch';
+import { decodeTo16kMono } from '../../modules/lookback-audio';
+import type { Entry } from '../data/types';
+import { resolvePhotoUri } from '../data/photoStore';
+import { resolveVoiceUri } from '../data/voiceStore';
+import { preloadEntries } from '../hooks/useData';
+
+type ImageBuffer = cv.ImageBuffer;
+
+setTelemetryEnabled(false);
+
+type Report = (line: string) => void;
+
+const log = (what: string, data: Record<string, unknown>) => console.log(`AITRIAL ${what} ${JSON.stringify(data)}`);
+const ms = (from: number) => Math.round(performance.now() - from);
+const peek = (text: string, n = 28) => text.replace(/\s+/g, ' ').trim().slice(0, n);
+
+async function timed<T>(what: string, run: () => Promise<T>): Promise<[T, number]> {
+  const from = performance.now();
+  const value = await run();
+  const took = ms(from);
+  log('time', { what, ms: took });
+  return [value, took];
+}
+
+/** Downloads a model's files (once; cached after) and reports the time. */
+async function fetchModel<T>(name: string, config: T, report: Report): Promise<T> {
+  let shown = -1;
+  const [local] = await timed(`${name} download`, () =>
+    download(config, {
+      onProgress: (p) => {
+        const pct = Math.floor(p * 10) * 10;
+        if (pct !== shown) {
+          shown = pct;
+          report(`${name}: downloading ${pct}%`);
+        }
+      },
+    }),
+  );
+  return local;
+}
+
+async function pixels(uri: string): Promise<ImageBuffer> {
+  const data = await Skia.Data.fromURI(uri);
+  const image = Skia.Image.MakeImageFromEncoded(data);
+  if (!image) throw new Error('could not decode image');
+  const width = image.width();
+  const height = image.height();
+  const bytes = image.readPixels(0, 0, { width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul });
+  if (!(bytes instanceof Uint8Array)) throw new Error('could not read pixels');
+  return { data: bytes, width, height, format: 'rgba', layout: 'hwc' };
+}
+
+const cosine = (a: Float32Array, b: Float32Array) => {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i]! * b[i]!;
+    na += a[i]! * a[i]!;
+    nb += b[i]! * b[i]!;
+  }
+  return dot / Math.sqrt(na * nb);
+};
+
+const pageText = (e: Entry) => [e.text, e.reply].filter(Boolean).join(' ').trim();
+
+/** Photo labels: Google ML Kit, and CLIP's zero-shot match against everyday words. */
+async function trialPhotos(entries: Entry[], report: Report) {
+  const photos = entries.filter((e) => e.photoPath).slice(0, 8);
+  log('photos', { count: photos.length });
+  for (const e of photos) {
+    try {
+      const uri = resolvePhotoUri(e.photoPath!);
+      const [labels, took] = await timed('mlkit label', () => ImageLabeling.label(uri));
+      log('mlkit labels', { date: e.localDate, ms: took, labels: labels.slice(0, 6).map((l) => `${l.text} ${l.confidence.toFixed(2)}`) });
+    } catch (error) {
+      log('error', { step: 'mlkit label', date: e.localDate, error: String(error) });
+    }
+  }
+  report('ML Kit labels done; CLIP next');
+  try {
+    await trialClip(photos, report);
+  } catch (error) {
+    log('error', { step: 'clip', error: String(error) });
+  }
+}
+
+async function trialClip(photos: Entry[], report: Report) {
+
+  const words = ['beach', 'food', 'a friend', 'family', 'a pet', 'a city street', 'nature', 'a party', 'a sunset', 'a selfie', 'a book', 'coffee', 'a temple', 'rain', 'a car', 'a screenshot'];
+  const imageModel = await fetchModel('CLIP image', models.imageEmbeddings.CLIP_VIT_BASE_PATCH32.DEFAULT, report);
+  const textModel = await fetchModel('CLIP text', models.textEmbeddings.CLIP_VIT_BASE_PATCH32_TEXT.DEFAULT, report);
+  const [imageEmbedder] = await timed('clip image load', () => createImageEmbedder(imageModel));
+  const [textEmbedder] = await timed('clip text load', () => createTextEmbedder(textModel));
+  try {
+    const wordVectors: Float32Array[] = [];
+    for (const w of words) wordVectors.push(await textEmbedder.embed(`a photo of ${w}`));
+    for (const e of photos) {
+      try {
+        const buffer = await pixels(resolvePhotoUri(e.photoPath!));
+        const [vector, took] = await timed('clip image embed', () => imageEmbedder.embed(buffer));
+        const ranked = words.map((w, i) => ({ w, s: cosine(vector, wordVectors[i]!) })).sort((a, b) => b.s - a.s);
+        log('clip labels', { date: e.localDate, ms: took, top: ranked.slice(0, 3).map((r) => `${r.w} ${r.s.toFixed(3)}`) });
+      } catch (error) {
+        log('error', { step: 'clip image', date: e.localDate, error: String(error) });
+      }
+    }
+  } finally {
+    imageEmbedder.dispose();
+    textEmbedder.dispose();
+  }
+}
+
+/** Speech to words on the longest voice memory: Qwen3-ASR 0.6B, Whisper small and Whisper base. */
+async function trialVoice(entries: Entry[], report: Report) {
+  const voice = entries.filter((e) => e.voicePath).sort((a, b) => (b.voiceMs ?? 0) - (a.voiceMs ?? 0))[0];
+  if (!voice) {
+    log('voice', { none: true });
+    return;
+  }
+  log('voice pick', { date: voice.localDate, ms: voice.voiceMs });
+  const out = new File(Paths.cache, 'aitrial-voice.f32');
+  const [samples, decodeMs] = await timed('decode voice', () => decodeTo16kMono(resolveVoiceUri(voice.voicePath!), out.uri));
+  const audio = new Float32Array((await out.bytes()).buffer);
+  log('voice', { date: voice.localDate, seconds: +(samples / 16000).toFixed(1), decodeMs });
+
+  const runs: { name: string; make: () => Promise<{ transcribe: (a: Float32Array) => Promise<string>; dispose: () => void }> }[] = [
+    {
+      name: 'Qwen3-ASR 0.6B',
+      make: async () => {
+        const m = await createQwen3AsrSpeechToText(await fetchModel('Qwen3-ASR', models.speechToText.QWEN3_ASR.SIZE_0_6B.DEFAULT, report));
+        return { transcribe: (a) => m.transcribe(a), dispose: m.dispose };
+      },
+    },
+    {
+      name: 'Whisper small',
+      make: async () => {
+        const m = await createWhisperSpeechToText(await fetchModel('Whisper small', models.speechToText.WHISPER.SMALL.DEFAULT, report));
+        return { transcribe: (a) => m.transcribe(a, { language: 'en' }), dispose: m.dispose };
+      },
+    },
+    {
+      name: 'Whisper base',
+      make: async () => {
+        const m = await createWhisperSpeechToText(await fetchModel('Whisper base', models.speechToText.WHISPER.BASE.DEFAULT, report));
+        return { transcribe: (a) => m.transcribe(a, { language: 'en' }), dispose: m.dispose };
+      },
+    },
+  ];
+  for (const run of runs) {
+    try {
+      report(`${run.name}: loading`);
+      const [model, loadMs] = await timed(`${run.name} load`, run.make);
+      try {
+        report(`${run.name}: listening`);
+        const [text, took] = await timed(`${run.name} transcribe`, () => model.transcribe(audio));
+        log('transcript', { model: run.name, loadMs, ms: took, realtime: +((samples / 16) / took).toFixed(1), words: text.split(/\s+/).length, start: peek(text, 60) });
+      } finally {
+        model.dispose();
+      }
+    } catch (error) {
+      log('error', { model: run.name, error: String(error) });
+    }
+  }
+  out.delete();
+}
+
+/** Search by meaning: each candidate embeds every page, then a few everyday questions find their closest pages. */
+async function trialSearch(entries: Entry[], report: Report) {
+  const pages = entries.filter((e) => pageText(e).length > 0).slice(0, 60);
+  const questions = ['a happy day with friends', 'feeling tired or low', 'good food', 'a trip somewhere', 'family', 'work or studies'];
+  const candidates = [
+    { name: 'all-mpnet-base-v2', config: models.textEmbeddings.ALL_MPNET_BASE_V2.DEFAULT, doc: undefined, query: undefined },
+    { name: 'multi-qa-mpnet', config: models.textEmbeddings.MULTI_QA_MPNET_BASE_DOT_V1.DEFAULT, doc: undefined, query: undefined },
+    { name: 'LFM2.5-Embedding-350M', config: models.textEmbeddings.LFM2_5_EMBEDDING_350M.DEFAULT, doc: 'document: ', query: 'query: ' },
+  ];
+  log('search', { pages: pages.length });
+  for (const c of candidates) {
+    try {
+      const local = await fetchModel(c.name, c.config, report);
+      report(`${c.name}: reading pages`);
+      const [embedder, loadMs] = await timed(`${c.name} load`, () => createTextEmbedder(local));
+      try {
+        const from = performance.now();
+        const vectors: Float32Array[] = [];
+        for (const e of pages) vectors.push(await embedder.embed(pageText(e), c.doc));
+        const perPage = Math.round(ms(from) / Math.max(1, pages.length));
+        log('embed', { model: c.name, loadMs, perPageMs: perPage, dims: vectors[0]?.length });
+        for (const q of questions) {
+          const [qv, qMs] = await timed(`${c.name} query`, () => embedder.embed(q, c.query));
+          const top = pages
+            .map((e, i) => ({ e, s: cosine(qv, vectors[i]!) }))
+            .sort((a, b) => b.s - a.s)
+            .slice(0, 3)
+            .map((r) => `${r.e.localDate} ${r.s.toFixed(2)} "${peek(pageText(r.e))}"`);
+          log('hits', { model: c.name, q, ms: qMs, top });
+        }
+      } finally {
+        embedder.dispose();
+      }
+    } catch (error) {
+      log('error', { model: c.name, error: String(error) });
+    }
+  }
+}
+
+/** Runs the photo, voice and search trials one after another. */
+export async function runAiTrial(report: Report): Promise<void> {
+  const entries = await preloadEntries();
+  log('start', { pages: entries.length });
+  const steps: [string, (e: Entry[], r: Report) => Promise<void>][] = [
+    ['Labelling photos', trialPhotos],
+    ['Voice', trialVoice],
+    ['Search', trialSearch],
+  ];
+  for (const [name, step] of steps) {
+    report(name);
+    try {
+      await step(entries, report);
+    } catch (error) {
+      log('error', { step: name, error: String(error) });
+    }
+  }
+  log('done', {});
+  report('AI trial done (see the log)');
+}
+
+/** Scans a paper page with Google's scanner, then reads it with ML Kit and with PP-OCRv6. */
+export async function runScanTrial(report: Report): Promise<void> {
+  const scan = await DocumentScanner.scanDocument({ maxNumDocuments: 1 });
+  const image = scan.scannedImages?.[0];
+  if (!image) {
+    report('No page scanned');
+    return;
+  }
+  const [mlkit, mlMs] = await timed('mlkit ocr', () => TextRecognition.recognize(image));
+  log('ocr', { model: 'ML Kit', ms: mlMs, lines: mlkit.blocks.flatMap((b) => b.lines.map((l) => l.text)) });
+  try {
+    const local = await fetchModel('PP-OCRv6', models.ocr.PADDLE.PPOCRV6_SMALL.DEFAULT, report);
+    const [ocr, loadMs] = await timed('ppocr load', () => createPaddleOcr(local));
+    try {
+      const buffer = await pixels(image);
+      const [lines, took] = await timed('ppocr read', () => ocr.recognizeCharacters(buffer));
+      log('ocr', { model: 'PP-OCRv6', loadMs, ms: took, lines: lines.map((l) => `${l.text} (${l.confidence.toFixed(2)})`) });
+    } finally {
+      ocr.dispose();
+    }
+  } catch (error) {
+    log('error', { model: 'PP-OCRv6', error: String(error) });
+  }
+  report('Scan trial done (see the log)');
+}
+
+/** Deletes every downloaded trial model. */
+export async function removeTrialModels(): Promise<number> {
+  const sources = [
+    models.imageEmbeddings.CLIP_VIT_BASE_PATCH32.DEFAULT,
+    models.textEmbeddings.CLIP_VIT_BASE_PATCH32_TEXT.DEFAULT,
+    models.speechToText.QWEN3_ASR.SIZE_0_6B.DEFAULT,
+    models.speechToText.WHISPER.SMALL.DEFAULT,
+    models.speechToText.WHISPER.BASE.DEFAULT,
+    models.textEmbeddings.ALL_MPNET_BASE_V2.DEFAULT,
+    models.textEmbeddings.MULTI_QA_MPNET_BASE_DOT_V1.DEFAULT,
+    models.textEmbeddings.LFM2_5_EMBEDDING_350M.DEFAULT,
+    models.ocr.PADDLE.PPOCRV6_SMALL.DEFAULT,
+  ];
+  let removed = 0;
+  const urls = new Set<string>();
+  const walk = (v: unknown) => {
+    if (typeof v === 'string' && /^https?:\/\//.test(v)) urls.add(v);
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+  };
+  sources.forEach(walk);
+  for (const url of urls) {
+    const path = getResourceCachePath(url);
+    const file = new File(path.startsWith('file://') ? path : `file://${path}`);
+    if (file.exists) {
+      file.delete();
+      removed++;
+    }
+  }
+  return removed;
+}

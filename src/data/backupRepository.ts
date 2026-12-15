@@ -1,3 +1,4 @@
+import { charmRepository } from './charmRepository';
 import { BACKUP_FOLDER, createDriveStore } from './backup/driveStore';
 import {
   chooseGoogleAccount,
@@ -105,6 +106,9 @@ function createBackupRepository(): BackupRepository {
       if (path.startsWith(`${VOICE_DIR}/`)) writeVoiceBytes(photoName(path), bytes);
       else writePhotoBytes(photoName(path), bytes);
     }
+    // A local accessory storage failure should not prevent backing up the diary.
+    const charms = await charmRepository.sync(plan.merged.map(e => e.localDate), remote?.charms).catch(() => remote?.charms);
+    const charmsChanged = !!charms?.awards.length && JSON.stringify(charms) !== JSON.stringify(remote?.charms);
     await entriesRepository.recordDeleted(plan.newLocalTombstones);
     for (const id of plan.removeLocal) await entriesRepository.remove(id, { remember: false });
     for (const entry of plan.writeLocal) await entriesRepository.insertRaw(entry);
@@ -120,9 +124,9 @@ function createBackupRepository(): BackupRepository {
     for (const path of photos.upload) {
       await drive.write(folderId, photoName(path), await readPhotoBytes(path), mimeOf(path));
     }
-    if (plan.remoteChanged || capsulePlan.remoteChanged || profilePlan.remoteChanged || !manifestFile) {
+    if (charmsChanged || plan.remoteChanged || capsulePlan.remoteChanged || profilePlan.remoteChanged || !manifestFile) {
       const manifest = buildManifest(plan.merged, new Date().toISOString(), plan.deleted, {
-        capsules: capsulePlan.merged, deleted: capsulePlan.deleted, profile: profilePlan.merged,
+        capsules: capsulePlan.merged, deleted: capsulePlan.deleted, profile: profilePlan.merged, charms,
       });
       await drive.write(folderId, MANIFEST_NAME, JSON.stringify(manifest), 'application/json', manifestFile?.id);
     }

@@ -32,9 +32,12 @@ export async function forgetAlerts(): Promise<void> {
   await rpc('forget_push_token', {}).catch(() => undefined);
 }
 
-/** Sends someone the alert that you have a page for them. */
-export async function alertPerson(to: string, name: string): Promise<boolean> {
+/**
+ * Sends someone the alert that you have a page for them (`page`), or that a message of yours waits sealed in their
+ * mailbox (`chat`: on Android a silent push that wakes their LookBack to collect it and show it with your portrait).
+ */
+export async function alertPerson(to: string, name: string, kind: 'page' | 'chat' = 'page'): Promise<boolean> {
   if (!socialClient) return false;
-  const { data, error } = await socialClient.functions.invoke<{ sent?: boolean }>('alert', { body: { to, name } });
+  const { data, error } = await socialClient.functions.invoke<{ sent?: boolean }>('alert', { body: kind === 'chat' ? { to, name, kind } : { to, name } });
   return !error && !!data?.sent;
 }

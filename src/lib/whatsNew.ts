@@ -5,7 +5,7 @@
  */
 
 /** Which drawing a card shows (WhatsNewSheet draws each live from the app's own pieces). */
-export type WhatsNewPicture = 'cassettes' | 'recording' | 'mailbox' | 'people' | 'widgets' | 'portrait' | 'lookback' | 'search' | 'calendar' | 'capsule' | 'review' | 'same-day' | 'song' | 'charms' | 'keepsake';
+export type WhatsNewPicture = 'cassettes' | 'recording' | 'mailbox' | 'people' | 'widgets' | 'portrait' | 'lookback' | 'search' | 'calendar' | 'capsule' | 'review' | 'same-day' | 'song' | 'charms' | 'keepsake' | 'scan' | 'voice-words' | 'meaning';
 
 export interface WhatsNewCard {
   picture: WhatsNewPicture;
@@ -22,14 +22,70 @@ export interface WhatsNewRelease {
 
 /** Newest first. */
 export const RELEASES: WhatsNewRelease[] = [
-  // Still a new app: every release for now opens with the whole tour (the user's call, 2026-12-11; again for 1.7.0).
+  // Still a new app: every release for now opens with the whole tour (the user's call, 2026-12-11; again for 1.7.0, 1.8.0, 1.9.0 and 2.0.0).
+  {
+    version: '2.0.0',
+    tour: true,
+    cards: [
+      { picture: 'same-day', title: 'A letter from last year', body: 'Write a page today. A year from now, it comes back as a sealed letter from you.' },
+      { picture: 'recording', title: 'Write it, snap it, say it', body: 'Keep a few words, a photo, or a minute of your voice on tape.' },
+      { picture: 'scan', title: 'Scan a handwritten page', body: 'Tap Scan when you write. Your page becomes the photo, and its words are typed out for you to check.' },
+      { picture: 'voice-words', title: 'Your voice, in words', body: 'Turn on “Turn voice into text” in You. Each voice memory is written out on its polaroid, all on your phone.' },
+      { picture: 'meaning', title: 'Search by meaning', body: 'Find a page by what it was about, even without its exact words. Search “a rainy day” and the page about getting soaked turns up.' },
+      { picture: 'calendar', title: 'Reminders that know you', body: 'Your write reminder offers to move to when you really write, and nudges a little earlier on days you tend to miss.' },
+      { picture: 'keepsake', title: 'A mystery charm each month', body: 'Each day you write adds detail. After every page, see how many days to its next stage. Find it in You → Charms.' },
+      { picture: 'lookback', title: 'Feel every page', body: 'Open a diary, turn a card, tear a page out. Each one has its own touch, in time with what you see.' },
+      { picture: 'capsule', title: 'Dear future me', body: 'Choose a date and seal your letter. It waits for you until that day.' },
+      { picture: 'people', title: 'A page for a friend', body: 'Scan a friend’s code to share a page. Send voice notes, reactions and songs in chat, and search your friends right there.' },
+      { picture: 'portrait', title: 'Your own stamp', body: 'Make your portrait, from hair to earrings. Add your birthday, and your stamp counts your friends.' },
+      { picture: 'mailbox', title: 'Private, and yours', body: 'Your diary lives on your phone. A private backup in Google Drive, birthday included, brings it to a new one.' },
+      { picture: 'cassettes', title: 'Day or night', body: 'Pick your paper, Day or Night, and one of six cassettes in You → Look.' },
+      { picture: 'widgets', title: 'On your home screen', body: 'Add a widget for today’s memory or the latest page from someone you love.' },
+    ],
+  },
+  {
+    version: '1.9.0',
+    tour: true,
+    cards: [
+      { picture: 'same-day', title: 'A letter from last year', body: 'Write a page today. A year from now, it comes back as a sealed letter from you.' },
+      { picture: 'recording', title: 'Write it, snap it, say it', body: 'Keep a few words, a photo, or a minute of your voice on tape.' },
+      { picture: 'calendar', title: 'Reminders that know you', body: 'Your write reminder offers to move to when you really write, and nudges a little earlier on days you tend to miss.' },
+      { picture: 'keepsake', title: 'A mystery charm each month', body: 'Each day you write adds detail. After every page, see how many days to its next stage. Find it in You → Charms.' },
+      { picture: 'lookback', title: 'Feel every page', body: 'Open a diary, turn a card, tear a page out. Each one has its own touch, in time with what you see.' },
+      { picture: 'capsule', title: 'Dear future me', body: 'Choose a date and seal your letter. It waits for you until that day.' },
+      { picture: 'people', title: 'A page for a friend', body: 'Scan a friend’s code to share a page. Send voice notes, reactions and songs in chat, and search your friends right there.' },
+      { picture: 'portrait', title: 'Your own stamp', body: 'Make your portrait, from hair to earrings. Add your birthday, and your stamp counts your friends.' },
+      { picture: 'mailbox', title: 'Private, and yours', body: 'Your diary lives on your phone. A private backup in Google Drive, birthday included, brings it to a new one.' },
+      { picture: 'cassettes', title: 'Day or night', body: 'Pick your paper, Day or Night, and one of six cassettes in You → Look.' },
+      { picture: 'widgets', title: 'On your home screen', body: 'Add a widget for today’s memory or the latest page from someone you love.' },
+      { picture: 'search', title: 'Find any moment', body: 'Find a page by word, friend or month. Or turn through a whole year, one page at a time.' },
+    ],
+  },
+  {
+    version: '1.8.0',
+    tour: true,
+    cards: [
+      { picture: 'same-day', title: 'A letter from last year', body: 'Write a page today. A year from now, it comes back as a sealed letter from you.' },
+      { picture: 'recording', title: 'Write it, snap it, say it', body: 'Keep a few words, a photo, or a minute of your voice on tape.' },
+      { picture: 'keepsake', title: 'A mystery charm each month', body: 'Each day you write adds detail. After every page, see how many days to its next stage. Find it in You → Charms.' },
+      { picture: 'lookback', title: 'Feel every page', body: 'Open a diary, turn a card, tear a page out. Each one has its own touch, in time with what you see.' },
+      { picture: 'calendar', title: 'Your days in gold', body: 'Every day you write earns a gold stamp. See your streaks on the calendar.' },
+      { picture: 'capsule', title: 'Dear future me', body: 'Choose a date and seal your letter. It waits for you until that day.' },
+      { picture: 'people', title: 'A page for a friend', body: 'Scan a friend’s code to share a page. Send voice notes, reactions and songs in chat, and search your friends right there.' },
+      { picture: 'portrait', title: 'Your own stamp', body: 'Make your portrait, from hair to earrings. Add your birthday, and your stamp counts your friends.' },
+      { picture: 'mailbox', title: 'Private, and yours', body: 'Your diary lives on your phone. A private backup in Google Drive, birthday included, brings it to a new one.' },
+      { picture: 'cassettes', title: 'Day or night', body: 'Pick your paper, Day or Night, and one of six cassettes in You → Look.' },
+      { picture: 'widgets', title: 'On your home screen', body: 'Add a widget for today’s memory or the latest page from someone you love.' },
+      { picture: 'search', title: 'Find any moment', body: 'Find a page by word, friend or month. Or turn through a whole year, one page at a time.' },
+    ],
+  },
   {
     version: '1.7.0',
     tour: true,
     cards: [
       { picture: 'same-day', title: 'A letter from last year', body: 'Write a page today. A year from now, it comes back as a sealed letter from you.' },
       { picture: 'recording', title: 'Write it, snap it, say it', body: 'Keep a few words, a photo, or a minute of your voice on tape.' },
-      { picture: 'keepsake', title: 'A monthly keepsake', body: 'Each day you write adds a piece to this month’s keepsake. Keep going to see it shine.' },
+      { picture: 'keepsake', title: 'A mystery charm each month', body: 'Your first page reveals a charm. Each day you write adds detail. Find it in You → Charms and try it on anytime.' },
       { picture: 'calendar', title: 'Your days in gold', body: 'Every day you write earns a gold stamp. See your streaks on the calendar.' },
       { picture: 'capsule', title: 'Dear future me', body: 'Choose a date and seal your letter. It waits for you until that day.' },
       { picture: 'people', title: 'A page for a friend', body: 'Scan a friend’s code to share a page. Send voice notes, reactions and songs in chat, and search your friends right there.' },
@@ -46,7 +102,7 @@ export const RELEASES: WhatsNewRelease[] = [
     cards: [
       { picture: 'same-day', title: 'A letter from last year', body: 'Write a page today. A year from now, it comes back as a sealed letter from you.' },
       { picture: 'recording', title: 'Write it, snap it, say it', body: 'Keep a few words, a photo, or a minute of your voice on tape.' },
-      { picture: 'keepsake', title: 'A monthly keepsake', body: 'Each day you write adds a piece to this month’s keepsake. Keep going to see it shine.' },
+      { picture: 'keepsake', title: 'A mystery charm each month', body: 'Your first page reveals a charm. Each day you write adds detail. Find it in You → Charms and try it on anytime.' },
       { picture: 'calendar', title: 'Your days in gold', body: 'Every day you write earns a gold stamp. See your streaks on the calendar.' },
       { picture: 'capsule', title: 'Dear future me', body: 'Choose a date and seal your letter. It waits for you until that day.' },
       { picture: 'people', title: 'A page for a friend', body: 'Scan a friend’s code to share a page. Send voice notes, reactions and songs in chat.' },
@@ -63,7 +119,7 @@ export const RELEASES: WhatsNewRelease[] = [
     cards: [
       { picture: 'same-day', title: 'A letter from last year', body: 'Write one small page a day. On the same day next year it comes back to you as a sealed letter from your past self.' },
       { picture: 'recording', title: 'Write it, snap it, say it', body: 'Keep a few words, a photo that turns into a polaroid, or up to a minute of your voice on tape.' },
-      { picture: 'keepsake', title: 'A keepsake every month', body: 'Each day you write sets one more piece of this month\u2019s keepsake, with a charm for the day. Keep a run going and watch it shine.' },
+      { picture: 'keepsake', title: 'A mystery charm each month', body: 'Your first page reveals a charm. Each day you write adds detail. Find it in You → Charms and try it on anytime.' },
       { picture: 'calendar', title: 'Your days in gold', body: 'Every day you wrote, gold-stamped on a calendar, with runs chained together. Your years stand in a cupboard, one diary each.' },
       { picture: 'capsule', title: 'Dear future me', body: 'Write a letter, pick a day, and seal it. It waits quietly until the day you chose.' },
       { picture: 'people', title: 'Friends, pages and chat', body: 'Scan a friend\u2019s code, give them a page straight from your phone to theirs, and chat with voice notes, reactions and songs.' },
@@ -84,7 +140,7 @@ export const RELEASES: WhatsNewRelease[] = [
   {
     version: '1.5.0',
     cards: [
-      { picture: 'keepsake', title: 'A keepsake every month', body: 'Each day you write sets one more piece of this month\u2019s keepsake: a gilt diary, a mantel clock, a portrait frame. Then it finds its place.' },
+      { picture: 'keepsake', title: 'A mystery charm each month', body: 'Your first page reveals a charm. Each day you write adds detail. Find it in You → Charms and try it on anytime.' },
       { picture: 'people', title: 'Memories, with a snap', body: 'In a chat, tap Memories: your words drift away like dust and the pages you\u2019ve shared fall into place.' },
       { picture: 'portrait', title: 'Dress your portrait', body: 'Every choice is now a little picture of you. New glasses, earrings and tops, from cat-eyes to jhumkas.' },
       { picture: 'calendar', title: 'A calendar bound in gold', body: 'Every day you wrote, gold-stamped, with runs chained together. Tap a month to fold it away.' },
@@ -94,7 +150,7 @@ export const RELEASES: WhatsNewRelease[] = [
   {
     version: '1.4.0',
     cards: [
-      { picture: 'charms', title: 'A charm for every day', body: 'Each day you write hangs a little charm on that month\u2019s diary. Fill a month and it rides on the cover, and on your portrait.' },
+      { picture: 'charms', title: 'A mystery charm each month', body: 'Your first page reveals a charm. Each day you write adds detail. Find it in You → Charms and try it on anytime.' },
       { picture: 'lookback', title: 'A little sooner', body: 'A page can come back after six months. And every so often, your very first page comes back to say hello.' },
       { picture: 'search', title: 'Find that little moment', body: 'Search your diary for a word, a friend, or a month. Even the labels on your tapes can lead you back.' },
       { picture: 'capsule', title: 'Dear future me', body: 'Write a letter, pick a day, and seal it. It waits quietly until the day you chose.' },

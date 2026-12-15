@@ -6,6 +6,7 @@ import Animated, {
   Extrapolation,
   interpolate,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withRepeat,
@@ -16,7 +17,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import type { Entry } from '../../data';
-import { tearHaptic, thudHaptic } from '../../lib/haptics';
+import { tearAwayHaptic, tearGripHaptic, tearHaptic, tearPopHaptic, tearStrainHaptic, tearZipHaptic } from '../../lib/haptics';
 import { useTheme, withAlpha } from '../../theme';
 import { PillButton } from '../Buttons';
 import { PaperBackground } from './PaperBackground';
@@ -28,7 +29,9 @@ import { formatVoiceMs } from '../../lib/voice';
 /**
  * Tearing a page out, by hand (after the "Tear out this page?" warning). A perforated strip runs down the middle of
  * the page, with a little paper pull-tab hanging from its top, swaying. Pull the tab down and the strip tears off
- * following your finger, one perforation at a time (each one a small varied tick, so it feels like paper ripping),
+ * one perforation at a time, the way paper does: each hole holds against the pull (the strip lags your finger and
+ * the page is drawn down a touch, the first hole hardest of all, the last one holding the page on) until it gives
+ * and the tear snaps forward to catch up (each one a small varied tick, the first a pop, a faint creak while it holds),
  * folding down under your finger while the two halves of the page part. Reach the bottom and the halves fall away:
  * the memory is deleted. Let go early and the strip zips back; "Keep it" backs out. A voice memory's cassette is broken
  * first, struck until it bursts (`CassetteSmash`), then the page is torn.
@@ -48,6 +51,24 @@ const SWAY_MS = 1300;
 const PART_DEG = 3;
 const FALL_MS = 700;
 const GONE_HOLD_MS = 1000;
+/** Room kept at the foot for Keep it (and the hint above it): the cassette and the page rest just above, under the thumb. */
+const FOOT_ROOM = 150;
+/**
+ * How far past a perforation your finger must pull before it gives (points): the first is stiff (the tear has to
+ * start), the rest give easily, and the last holds the page on a moment. While a hole holds, the strip stretches
+ * after your finger a little (`STRETCH` of the pull, up to `STRETCH_MAX`) and the page is drawn down (`DRAW`).
+ */
+const FIRST_HOLD = 36;
+const HOLD = 8;
+const LAST_HOLD = 24;
+const STRETCH = 0.3;
+const STRETCH_MAX = 9;
+const DRAW = 0.16;
+const DRAW_MAX = 7;
+/** A faint creak every this many points of pull while the first hole holds. */
+const CREAK_EVERY = 11;
+/** The snap of the tear catching up when a hole gives: quick, with a hint of overshoot. */
+const SNAP = { stiffness: 1500, damping: 24, mass: 0.6 };
 /** Let go with the tear this far down (or past the bottom) and the page comes away. */
 const DONE_AT = 0.94;
 /** The leather dimmed under the page, and the darker back of the paper on the folded strip. */
@@ -55,12 +76,12 @@ const DIM = '#000000';
 const PAPER_BACK = 'rgba(0, 0, 0, 0.12)';
 
 /** Where one half of the page is: parting as the tear runs (`p`, 0–1), then falling away (`f`, 0–1). */
-function halfMotion(p: number, fallen: number, dir: -1 | 1, W: number, H: number) {
+function halfMotion(p: number, fallen: number, dir: -1 | 1, W: number, H: number, drawn = 0) {
   'worklet';
   const f = Easing.in(Easing.quad)(fallen);
   return {
     opacity: interpolate(fallen, [0, 0.7, 1], [1, 1, 0], Extrapolation.CLAMP),
-    transform: [{ translateX: dir * (p * 4 + f * W * 0.4) }, { translateY: f * H * 0.5 }, { rotate: `${dir * (p * PART_DEG + f * 24)}deg` }],
+    transform: [{ translateX: dir * (p * 4 + f * W * 0.4) }, { translateY: drawn + f * H * 0.5 }, { rotate: `${dir * (p * PART_DEG + f * 24)}deg` }],
   };
 }
 
@@ -86,6 +107,11 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
   const tornRef = useRef(false);
   /** How far down the page the tear has run (points). */
   const tear = useSharedValue(0);
+  /** The snap when a hole gives (added to the tear, springing to 0), and how hard the paper is being pulled. */
+  const give = useSharedValue(0);
+  const strain = useSharedValue(0);
+  const creak = useSharedValue(0);
+  const shown = useDerivedValue(() => tear.get() + give.get());
   const hole = useSharedValue(0);
   const fall = useSharedValue(0);
   const sway = useSharedValue(0);
@@ -99,8 +125,13 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
 
   const pageW = W * 0.72;
   const left = (W - pageW) / 2;
-  const top = H * 0.24;
   const mid = pageW / 2;
+  // Low on the screen, where a thumb reaches the cassette and the tab (both sat at a quarter of the way down, with the
+  // lower half empty): the page's foot rests just above Keep it, but never so high its tab meets the title.
+  const titleFoot = insets.top + spacing.xl + 90;
+  const top = Math.max(titleFoot + TAB_H, H - insets.bottom - FOOT_ROOM - pageH);
+  const cassetteBox = H * 0.42;
+  const cassetteTop = Math.max(titleFoot, H - insets.bottom - FOOT_ROOM - cassetteBox);
 
   // The tab sways gently while it hangs there waiting.
   useEffect(() => {
@@ -117,7 +148,7 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
     if (done.current || tornRef.current) return;
     tornRef.current = true;
     setTorn(true);
-    thudHaptic();
+    tearAwayHaptic();
     tear.set(withTiming(pageHv.get(), { duration: 120 }));
     fall.set(withTiming(1, { duration: reduceMotion ? 1 : FALL_MS, easing: Easing.in(Easing.quad) }));
     setTimeout(finish, (reduceMotion ? 0 : FALL_MS) + GONE_HOLD_MS);
@@ -126,21 +157,46 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
   const pan = usePanGesture({
     onActivate: () => {
       holding.set(withTiming(1, { duration: 120 }));
+      if (ripped.get() === 0) scheduleOnRN(tearGripHaptic);
     },
     onUpdate: (e) => {
       const h = pageHv.get();
       if (h <= 0 || ripped.get() > 0) return;
-      // The tear follows the finger down, one to one.
-      const y = Math.max(0, Math.min(h, e.translationY));
-      tear.set(y);
-      // Each perforation that gives is a tick (only going down: tearing, not mending).
-      const n = Math.floor(y / HOLE_GAP);
-      if (n > hole.get()) {
-        hole.set(n);
-        scheduleOnRN(tearHaptic, n);
+      const finger = Math.max(0, e.translationY);
+      const total = Math.max(1, Math.floor(h / HOLE_GAP));
+      // Holes give only once the finger has pulled far enough past them (only going down: tearing, not mending).
+      const was = hole.get();
+      let n = was;
+      while (n < total) {
+        const hold = n === 0 ? FIRST_HOLD : n === total - 1 ? LAST_HOLD : HOLD;
+        if (finger < (n + 1) * HOLE_GAP + hold) break;
+        n += 1;
       }
-      if (y >= h) {
+      const base = n >= total ? h : n * HOLE_GAP;
+      const pull = Math.max(0, finger - base);
+      const next = base + Math.min(STRETCH_MAX, pull * STRETCH);
+      if (n > was) {
+        // It gave: the tear snaps forward from where it was to where it now is.
+        hole.set(n);
+        give.set(shown.get() - next);
+        give.set(withSpring(0, SNAP));
+        creak.set(0);
+        // The touch is sent the moment the hole gives, with as many ticks as holes gave in this move.
+        if (was === 0) scheduleOnRN(tearPopHaptic);
+        else scheduleOnRN(tearHaptic, n, n - was, n >= total);
+      } else if (n === 0) {
+        // The first hole holds: a faint creak as the pull grows.
+        const c = Math.floor(pull / CREAK_EVERY);
+        if (c > creak.get()) {
+          creak.set(c);
+          scheduleOnRN(tearStrainHaptic, pull / FIRST_HOLD);
+        }
+      }
+      tear.set(Math.min(h, next));
+      strain.set(Math.min(DRAW_MAX, pull * DRAW));
+      if (n >= total) {
         ripped.set(1);
+        strain.set(withSpring(0, SNAP));
         scheduleOnRN(comeAway);
       }
     },
@@ -148,27 +204,32 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
       holding.set(withTiming(0, { duration: 160 }));
       if (ripped.get() > 0) return;
       const h = pageHv.get();
-      if (h > 0 && tear.get() >= h * DONE_AT) {
+      if (h > 0 && hole.get() * HOLE_GAP >= h * DONE_AT) {
         ripped.set(1);
+        strain.set(withSpring(0, SNAP));
         scheduleOnRN(comeAway);
         return;
       }
-      // Let go early: the strip zips back up.
+      // Let go early: the page settles back and the strip zips up.
+      if (hole.get() > 0) scheduleOnRN(tearZipHaptic, hole.get());
       hole.set(0);
+      creak.set(0);
+      give.set(0);
+      strain.set(withSpring(0, motion.lift));
       tear.set(withSpring(0, motion.lift));
     },
   });
 
-  const leftHalf = useAnimatedStyle(() => halfMotion(pageHv.get() > 0 ? tear.get() / pageHv.get() : 0, fall.get(), -1, W, H));
-  const rightHalf = useAnimatedStyle(() => halfMotion(pageHv.get() > 0 ? tear.get() / pageHv.get() : 0, fall.get(), 1, W, H));
+  const leftHalf = useAnimatedStyle(() => halfMotion(pageHv.get() > 0 ? shown.get() / pageHv.get() : 0, fall.get(), -1, W, H, strain.get()));
+  const rightHalf = useAnimatedStyle(() => halfMotion(pageHv.get() > 0 ? shown.get() / pageHv.get() : 0, fall.get(), 1, W, H, strain.get()));
   // What is left of the strip below the tear.
-  const stripStyle = useAnimatedStyle(() => ({ top: tear.get(), height: Math.max(0, pageHv.get() - tear.get()), opacity: 1 - fall.get() }));
-  const stripInner = useAnimatedStyle(() => ({ transform: [{ translateY: -tear.get() }] }));
+  const stripStyle = useAnimatedStyle(() => ({ top: shown.get(), height: Math.max(0, pageHv.get() - shown.get()), opacity: 1 - fall.get() }));
+  const stripInner = useAnimatedStyle(() => ({ transform: [{ translateY: -shown.get() }] }));
   // The torn-off strip, folded down under the finger.
-  const flapStyle = useAnimatedStyle(() => ({ top: tear.get(), height: Math.min(tear.get(), FLAP_MAX), opacity: 1 - fall.get() }));
+  const flapStyle = useAnimatedStyle(() => ({ top: shown.get(), height: Math.min(shown.get(), FLAP_MAX), opacity: 1 - fall.get() }));
   // The tab: hangs over the top edge while waiting; once pulled it rides at the end of the folded strip, under the finger.
   const tabStyle = useAnimatedStyle(() => {
-    const t = tear.get();
+    const t = shown.get();
     return {
       opacity: 1 - fall.get(),
       transform: [{ translateY: t + Math.min(t, FLAP_MAX) }, { rotate: `${(1 - holding.get()) * sway.get() * SWAY_DEG}deg` }, { scale: 1 + holding.get() * 0.06 }],
@@ -208,11 +269,12 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
         </View>
 
         {stage === 'tape' ? (
-          <View style={{ position: 'absolute', left: 0, top: top - spacing.xl, width: W, height: H * 0.62 }}>
+          <View style={{ position: 'absolute', left: 0, top: cassetteTop, width: W, height: cassetteBox, justifyContent: 'flex-end' }}>
             <CassetteSmash width={W} title={formatDisplayDate(entry.localDate)} detail={formatVoiceMs(entry.voiceMs)} onBroken={() => setStage('page')} />
           </View>
         ) : null}
 
+        {/* Shown only once measured: its place depends on its height. */}
         {pageH > 0 && stage === 'page' ? (
           <GestureDetector gesture={pan}>
             <View style={{ position: 'absolute', left, top: top - TAB_H, width: pageW, height: pageH + TAB_H * 2 }}>
@@ -290,7 +352,7 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
         {/* Backing out, at the foot where a thumb reaches it. */}
         {!torn && onCancel ? (
           <View style={{ position: 'absolute', left: spacing.gutter, right: spacing.gutter, bottom: insets.bottom + spacing.lg }}>
-            <PillButton label="Keep it" icon="heart-outline" large onPress={onCancel} />
+            <PillButton label="Cancel" large onPress={onCancel} />
           </View>
         ) : null}
       </GestureHandlerRootView>

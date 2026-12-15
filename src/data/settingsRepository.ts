@@ -21,7 +21,11 @@ const KEY_WIDGET_PERSON = 'widgetPerson';
 const KEY_WHATS_NEW = 'whatsNewSeen';
 const KEY_ADD_BACK_DISMISSED = 'addBackDismissed';
 const KEY_LAUNCH_SOUND = 'launchSound';
+const KEY_LEFT_HANDED = 'leftHanded';
 const KEY_SHOW_KEEPSAKES = 'showKeepsakes';
+const KEY_VOICE_WORDS = 'voiceWords';
+const KEY_VOICE_TEXT_DECLINED = 'voiceTextDeclined';
+const KEY_CHAT_SAVE_HINT = 'chatSaveHintSeen';
 
 const NO_BACKUP: BackupInfo = { account: null, lastBackupAt: null };
 
@@ -70,7 +74,22 @@ export interface SettingsRepository {
   /** Whether the cassette clicks as the app opens (off unless turned on). */
   getLaunchSound(): Promise<boolean>;
   setLaunchSound(on: boolean): Promise<void>;
-  /** Whether finished keepsakes are put on display: on the shelves and around your portrait (on unless turned off). */
+  /** Floating round buttons sit on the left instead of the right. */
+  getLeftHanded(): Promise<boolean>;
+  setLeftHanded(on: boolean): Promise<void>;
+  /** Voice memories written out in words on the phone (ml/voiceWords.ts); off until the person turns it on. */
+  getVoiceWords(): Promise<boolean>;
+  setVoiceWords(on: boolean): Promise<void>;
+  /** How many times the person said Not now to "Turn voice into text" when recording (asked until twice). */
+  getVoiceTextDeclined(): Promise<number>;
+  setVoiceTextDeclined(times: number): Promise<void>;
+  /** The chat's one-time hint ("hold a message to react or save it to today's page") has been seen. */
+  getChatSaveHintSeen(): Promise<boolean>;
+  setChatSaveHintSeen(): Promise<void>;
+  /** Private collection, stored separately from the profile shared with friends. */
+  getCharms(): Promise<string | null>;
+  setCharms(value: string): Promise<void>;
+  /** Hide equipped accessories without losing the outfit. */
   getShowKeepsakes(): Promise<boolean>;
   setShowKeepsakes(on: boolean): Promise<void>;
   /** Whose pages the "From your person" widget shows (null: whoever gave you something last). */
@@ -94,6 +113,7 @@ function parseReminder(raw: string | null, fallback = DEFAULT_REMINDER): Reminde
       enabled: typeof value.enabled === 'boolean' ? value.enabled : fallback.enabled,
       hour: typeof value.hour === 'number' ? value.hour : fallback.hour,
       minute: typeof value.minute === 'number' ? value.minute : fallback.minute,
+      ...(typeof value.keptTimeOn === 'string' ? { keptTimeOn: value.keptTimeOn } : {}),
     };
   } catch {
     return fallback;
@@ -200,7 +220,8 @@ function createSqliteSettingsRepository(): SettingsRepository {
     },
     getBackup,
     async getAutoAccept() {
-      return (await read(KEY_AUTO_ACCEPT)) !== '0';
+      // Always on since 2026-12-14 (the switch was removed): pages from friends arrive by themselves.
+      return true;
     },
     async setAutoAccept(on) {
       await write(KEY_AUTO_ACCEPT, on ? '1' : '0');
@@ -211,8 +232,35 @@ function createSqliteSettingsRepository(): SettingsRepository {
     async setLaunchSound(on) {
       await write(KEY_LAUNCH_SOUND, on ? '1' : '0');
     },
+    async getLeftHanded() {
+      return (await read(KEY_LEFT_HANDED)) === '1';
+    },
+    async setLeftHanded(on) {
+      await write(KEY_LEFT_HANDED, on ? '1' : '0');
+    },
+    async getVoiceTextDeclined() {
+      return Number(await read(KEY_VOICE_TEXT_DECLINED)) || 0;
+    },
+    async setVoiceTextDeclined(times) {
+      await write(KEY_VOICE_TEXT_DECLINED, String(times));
+    },
+    async getChatSaveHintSeen() {
+      return (await read(KEY_CHAT_SAVE_HINT)) === '1';
+    },
+    async setChatSaveHintSeen() {
+      await write(KEY_CHAT_SAVE_HINT, '1');
+    },
+    async getVoiceWords() {
+      return (await read(KEY_VOICE_WORDS)) === '1';
+    },
+    async setVoiceWords(on) {
+      await write(KEY_VOICE_WORDS, on ? '1' : '0');
+    },
+    getCharms: () => read('charms.v1'),
+    setCharms: (value) => write('charms.v1', value),
     async getShowKeepsakes() {
-      return (await read(KEY_SHOW_KEEPSAKES)) !== '0';
+      // Always on since 2026-12-14 (the switch was removed): worn charms show everywhere.
+      return true;
     },
     async setShowKeepsakes(on) {
       await write(KEY_SHOW_KEEPSAKES, on ? '1' : '0');
