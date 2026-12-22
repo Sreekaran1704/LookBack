@@ -695,7 +695,8 @@ export const FilmPortrait = memo(function FilmPortrait({ portrait, size, frame =
   tilted?: boolean;
   /**
    * Paint the portrait as a Skia image over the film (`portraitImage.ts`) instead of ~200 live SVG shapes: the frame
-   * draws in a few ms instead of ~70 (the portrait page, where it is big and changes as you choose).
+   * draws in a few ms instead of ~70 (the portrait page, where it is big and changes as you choose; the chat's header,
+   * where the live SVG cost 73 ms frames as the chat opened).
    */
   paintedArt?: boolean;
 }) {
@@ -709,11 +710,16 @@ export const FilmPortrait = memo(function FilmPortrait({ portrait, size, frame =
   const edge = small ? SMALL_EDGE : FULL_EDGE;
   const height = small ? 61 : 54;
   const bg = PICTURE_BG[portrait.film] ?? PICTURE_BG[2]!;
-  const painted = paintedArt && !small && !charms?.length;
+  const painted = paintedArt && !charms?.length && !(small && tilted);
   const unit = size / (tilted ? 78 : 72);
   const origin = tilted ? -3 : 0;
   // The picture square (5, 5, 54 × 54 on the film) in the portrait's own units: its group is translate(1.6 4.5) scale(0.95).
-  const artUri = painted ? portraitArtUri(portrait, face, `${(5 - 1.6) / 0.95} ${(5 - 4.5) / 0.95} ${54 / 0.95} ${54 / 0.95}`, Math.round(54 * unit * PixelRatio.get())) : null;
+  // Small: the picture is 54 × 61 and the portrait's group is translate(-3.2 3) scale(1.1); it is painted as the 61-unit
+  // square from (5, 5) and clipped to the picture's width.
+  const artSide = small ? 61 : 54;
+  const artUri = !painted ? null : small
+    ? portraitArtUri(portrait, face, `${(5 + 3.2) / 1.1} ${(5 - 3) / 1.1} ${61 / 1.1} ${61 / 1.1}`, Math.round(61 * unit * PixelRatio.get()))
+    : portraitArtUri(portrait, face, `${(5 - 1.6) / 0.95} ${(5 - 4.5) / 0.95} ${54 / 0.95} ${54 / 0.95}`, Math.round(54 * unit * PixelRatio.get()));
   const film = (
     <Svg pointerEvents="none" width={size * (tilted ? 70 / 78 : 64 / 72)} height={size} viewBox={tilted ? '-3 -3 70 78' : '0 0 64 72'}>
       {/* Rotate the paths before rasterization to keep the perforations and type crisp. */}
@@ -757,7 +763,11 @@ export const FilmPortrait = memo(function FilmPortrait({ portrait, size, frame =
   return (
     <View style={{ width: size * (tilted ? 70 / 78 : 64 / 72), height: size }}>
       {film}
-      {artUri ? (
+      {artUri && small ? (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 5 * unit, top: 5 * unit, width: 54 * unit, height: 61 * unit, overflow: 'hidden' }}>
+          <Image source={{ uri: artUri }} cachePolicy="memory" style={{ width: artSide * unit, height: artSide * unit }} />
+        </View>
+      ) : artUri ? (
         <Image source={{ uri: artUri }} transition={90} cachePolicy="memory" pointerEvents="none"
           style={{
             position: 'absolute', left: (5 - origin) * unit, top: (5 - origin) * unit, width: 54 * unit, height: 54 * unit,

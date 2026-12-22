@@ -51,7 +51,13 @@ export interface ScatterOptions {
   /** Row pitch as a share of the item height (under 1 = rows overlap). */
   rowRatio: number;
   maxTilt: number;
+  /** The room the pile has (the page's height under the title): fewer rows spread out to fill it, so a short pile
+   * doesn't leave a band of empty paper under it. Rows never part further than `MAX_ROW_RATIO`. */
+  minHeight?: number;
 }
+
+/** However much room there is, rows still overlap a little: a pile, not a grid. */
+const MAX_ROW_RATIO = 0.92;
 
 export interface Layout {
   slots: Slot[];
@@ -60,10 +66,18 @@ export interface Layout {
 
 /** A loose pile: rows and columns that overlap, with seeded jitter and tilt. Later items land on top. */
 export function scatterLayout(ids: readonly string[], o: ScatterOptions): Layout {
-  const pad = (o.itemW * (o.scale - 1)) / 2;
+  // Room for the card drawn bigger than its box, and for its corners when it lies at the most tilt: the pile keeps
+  // inside the page's margins on both sides instead of running out past them.
+  const w = o.itemW * o.scale;
+  const h = o.itemH * o.scale;
+  const tilt = (o.maxTilt * Math.PI) / 180;
+  const tiltPad = Math.max(0, (w * Math.cos(tilt) + h * Math.sin(tilt) - w) / 2);
+  const pad = (o.itemW * (o.scale - 1)) / 2 + tiltPad;
   const maxX = Math.max(pad, o.width - o.itemW - pad);
   const step = o.columns > 1 ? (maxX - pad) / (o.columns - 1) : 0;
-  const pitch = o.itemH * o.rowRatio;
+  const rowCount = Math.ceil(ids.length / o.columns);
+  const spread = o.minHeight && rowCount > 1 ? (o.minHeight - pad * 2 - h) / (rowCount - 1) : 0;
+  const pitch = Math.max(o.itemH * o.rowRatio, Math.min(o.itemH * MAX_ROW_RATIO, spread));
   const slots = ids.map((id, i) => {
     const rng = seededRng(`scatter-${id}`);
     const col = i % o.columns;

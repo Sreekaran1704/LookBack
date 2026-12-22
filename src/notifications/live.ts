@@ -78,6 +78,21 @@ export async function notifyMemory(n: FriendNotice & { gift: string }): Promise<
   await post('Memory', memoryTag(n.personId), n, `yearbook:///letter/${encodeURIComponent(n.gift)}`, { kind: 'page-kept', gift: n.gift });
 }
 
+/** Couple mode (data/social/couple.ts): a request, a yes, an end, a come-back or a Miss you, with their portrait. */
+export async function notifyCouple(n: { personId: string; name: string; portrait: string | null; title: string; text: string; url: string }): Promise<void> {
+  await ensureLiveChannels();
+  const tag = `couple-${n.personId}`;
+  if (notifySupported) {
+    const portrait = await portraitPicture(n.name, n.portrait);
+    if (postConversation({ tag, channel: MESSAGES_CHANNEL_ID, title: n.title, name: n.name, text: n.text, portrait, url: n.url, friend: n.personId })) return;
+  }
+  await Notifications.scheduleNotificationAsync({
+    identifier: tag,
+    content: { title: n.title, body: n.text, data: { kind: 'couple', url: n.url, person: n.personId } },
+    trigger: { channelId: MESSAGES_CHANNEL_ID },
+  }).catch(() => undefined);
+}
+
 /** Opening their chat: their message notifications go. */
 export function clearChatNotice(personId: string): void {
   cancelNotice(chatTag(personId));

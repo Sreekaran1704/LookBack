@@ -25,3 +25,18 @@ export function scaledSpacing(scale: number): Spacing {
   }
   return out;
 }
+
+/**
+ * Wider than this (dp: an open foldable, a tablet, a tablet on its side) and LookBack is laid out as a phone-sized
+ * column in the middle, the desk running out to the edges. Pages were designed for an upright phone; stretched across
+ * 900 dp an envelope or a button grew huge and the page ran off the screen (2026-12-15, checked on a Fold emulator).
+ */
+export const COLUMN_FROM_DP = 600;
+/** The column's width (dp): a big phone's. */
+export const COLUMN_DP = 560;
+
+/** The width (dp) the app is laid out in, for a window this wide: the window itself on a phone, the column on wider. */
+export function columnWidth(windowWidthDp: number): number {
+  if (!Number.isFinite(windowWidthDp) || windowWidthDp <= 0) return windowWidthDp;
+  return windowWidthDp > COLUMN_FROM_DP ? COLUMN_DP : windowWidthDp;
+}

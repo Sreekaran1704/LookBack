@@ -14,6 +14,15 @@ export function historySince(mine: string | null | undefined, theirs: string | n
   return mine > theirs ? mine : theirs;
 }
 
+/**
+ * You both removed each other in the friendship that began at `friendsSince` (an earlier removal from a friendship
+ * you've since made up doesn't count): the moment everything shared before goes, or null if only one of you did.
+ */
+export function bothRemovedSince(mine: string | null | undefined, theirs: string | null | undefined, friendsSince: string): string | null {
+  if (!mine || !theirs || mine < friendsSince || theirs < friendsSince) return null;
+  return historySince(mine, theirs);
+}
+
 /** Whether a page passed at `at` is part of the history the two of you still share. */
 export function inHistory(at: string, since: string | null): boolean {
   return since === null || at >= since;

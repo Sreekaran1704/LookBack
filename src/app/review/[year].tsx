@@ -2,7 +2,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { ImageFormat, Skia, makeImageFromView } from '@shopify/react-native-skia';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions, type TextStyle } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import { useWindowDimensions } from '../../hooks/useWindowDimensions';
 import Animated, {
   Easing,
   FadeIn,

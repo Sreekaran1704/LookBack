@@ -77,6 +77,18 @@ const faces: Record<CassetteStyleId, CassetteFace> = {
     window: { x: 16, y: 25, width: 68, height: 16, radius: 8 },
     corner: 4.2, handwriting: true, hub: '#EFFAFF', hubEdge: '#88A6CA',
   },
+  love: {
+    label: { x: 6.5, y: 5.5, width: 87, height: 42, radius: 3 },
+    window: { x: 16, y: 23.5, width: 68, height: 19, radius: 9.5 },
+    corner: 5.6, handwriting: true, hub: '#FFE6EC', hubEdge: '#C2647E',
+    marks: [
+      { d: 'M9 20.5H91 M10 45.5H90', color: '#B8476A', stroke: 0.6, opacity: 0.6 },
+      { d: heart(11, 27, 2.4) + heart(89, 27, 2.4) + heart(11.6, 34.5, 1.9) + heart(88.4, 34.5, 1.9) + heart(11, 41.2, 2.4) + heart(89, 41.2, 2.4), color: '#E9849D', opacity: 0.9 },
+      { d: 'M7.5 7H92.5V46.5H7.5Z', color: '#F6B9C8', opacity: 0.7, stroke: 0.4 },
+      { d: 'M7 49H36 M64 49H93', color: '#FBE3E9', opacity: 0.7, stroke: 0.45 },
+      { d: heart(13, 55, 2.6) + heart(87, 55, 2.6), color: '#FCE7EC', opacity: 0.85 },
+    ],
+  },
   metal: {
     label: { x: 9, y: 6, width: 82, height: 14, radius: 1 },
     window: { x: 19.5, y: 23.5, width: 61, height: 19, radius: 9.5 },
@@ -85,13 +97,20 @@ const faces: Record<CassetteStyleId, CassetteFace> = {
   },
 };
 
+/** A heart centred on (cx, cy), `s` across, as one closed path. */
+export function heart(cx: number, cy: number, s: number): string {
+  const r = (v: number) => Math.round(v * 100) / 100;
+  return `M${r(cx)} ${r(cy + s * 0.42)}C${r(cx - s * 0.95)} ${r(cy - s * 0.18)} ${r(cx - s * 0.5)} ${r(cy - s * 0.82)} ${r(cx)} ${r(cy - s * 0.32)}`
+    + `C${r(cx + s * 0.5)} ${r(cy - s * 0.82)} ${r(cx + s * 0.95)} ${r(cy - s * 0.18)} ${r(cx)} ${r(cy + s * 0.42)}Z `;
+}
+
 export function cassetteFace(id: CassetteStyleId): CassetteFace {
   return faces[id];
 }
 
 // Keep the original diary script on the two paper editions.
 export function cassetteBrand(id: CassetteStyleId) {
-  const handwriting = id === 'ivory' || id === 'retro';
+  const handwriting = id === 'ivory' || id === 'retro' || id === 'love';
   return { handwriting, size: handwriting ? 10 : 8.8 };
 }
 

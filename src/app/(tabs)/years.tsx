@@ -1,6 +1,7 @@
 import { yearsScroll } from '../../components/keepsakeTargets';
 import { memo, useState } from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { View } from 'react-native';
+import { useWindowDimensions } from '../../hooks/useWindowDimensions';
 import Animated from 'react-native-reanimated';
 import { useNavScroll } from '../../components/NavBar';
 import { PAPER_TABS_H } from '../../components/PaperTabs';

@@ -15,3 +15,26 @@ export function latestGiven<T extends { givenAt: string }>(pages: readonly T[]):
   for (const p of pages) if (!best || p.givenAt > best.givenAt) best = p;
   return best;
 }
+
+/** What a message of yours can be doing (`ChatRow.state`). */
+export type MessageState = 'sending' | 'sent' | 'delivered' | 'seen' | 'returned' | 'scheduled' | 'new' | 'read';
+
+/**
+ * A message of yours in one word, like Snapchat: on its way is Sending, waiting in their sealed mailbox (their phone
+ * is off or LookBack closed) is Sent, on their phone is Delivered, seen is Opened. Null for theirs and scheduled ones.
+ */
+export function messageWord(state: MessageState): 'Sending' | 'Sent' | 'Delivered' | 'Opened' | null {
+  switch (state) {
+    case 'sending':
+    case 'returned':
+      return 'Sending';
+    case 'sent':
+      return 'Sent';
+    case 'delivered':
+      return 'Delivered';
+    case 'seen':
+      return 'Opened';
+    default:
+      return null;
+  }
+}

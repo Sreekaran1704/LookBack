@@ -175,6 +175,9 @@ export function liftOut(flip: Flip, reduced: boolean, done: () => void) {
   });
 }
 
+/** Room round a layer for its shadow (the same as `Raster`'s). */
+const LAYER_BLEED = 28;
+
 export function FlipItem({ flip, id, layer = false, children }: { flip: Flip; id: string; layer?: boolean; children: ReactNode }) {
   const p = useSharedValue(1);
   const from = useSharedValue<From>({ dx: 0, dy: 0, s: 1, twin: false });
@@ -195,7 +198,9 @@ export function FlipItem({ flip, id, layer = false, children }: { flip: Flip; id
       }}
       collapsable={false}
       renderToHardwareTextureAndroid={layer}
-      style={style}
+      // A layer is a texture, and a texture clips what hangs outside it: room round it (pulled back by a negative
+      // margin, so layout is unchanged) keeps the shadow whole, like every other bubble's (`Raster` does the same).
+      style={[layer ? { margin: -LAYER_BLEED, padding: LAYER_BLEED } : null, style]}
     >
       {children}
     </Animated.View>

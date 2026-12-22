@@ -182,6 +182,25 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE messages ADD COLUMN opens_at TEXT;
   ALTER TABLE messages ADD COLUMN unwrapped INTEGER NOT NULL DEFAULT 0;
   `,
+  // v22: a message that answers another (like WhatsApp's reply): JSON { id, text, by } from this phone's side
+  // ('me' = the answered message is mine). Stickers ('sticker', body = its name) and GIFs ('gif', body = JSON) need
+  // no column.
+  `ALTER TABLE messages ADD COLUMN reply TEXT;`,
+  // v23: a friend request shows who asked as they drew themselves, with their username (social/usernames.ts).
+  `
+  ALTER TABLE requests ADD COLUMN portrait TEXT;
+  ALTER TABLE requests ADD COLUMN username TEXT;
+  `,
+  // v24: a blocked person can be unblocked from You → Blocked, so what's needed to put them back is kept (their key,
+  // portrait, whether you were friends, since when); `forgotten_at` once what you shared was deleted (7 days on,
+  // lib/blocking.ts).
+  `
+  ALTER TABLE blocked ADD COLUMN public_key TEXT;
+  ALTER TABLE blocked ADD COLUMN portrait TEXT;
+  ALTER TABLE blocked ADD COLUMN friends INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE blocked ADD COLUMN added_at TEXT;
+  ALTER TABLE blocked ADD COLUMN forgotten_at TEXT;
+  `,
 ];
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;

@@ -13,7 +13,7 @@ import {
   typography,
   type ColorTokens,
 } from './tokens';
-import { cassetteStyle, type CassetteStyle } from './cassettes';
+import { cassetteStyle, LOVE_CASSETTE, type CassetteStyle } from './cassettes';
 import { cardColors, DAY_CARD_LIFT, DEFAULT_LOOK, navColors, paperByName, type CardColors, type Look, type NavColors, type Paper } from './papers';
 import { mixHex, withAlpha, yearPalette, type YearPalette } from './yearColors';
 import { scaledSpacing, type Spacing } from './layout';
@@ -32,6 +32,8 @@ export interface Theme {
   /** The cassette the person picked: the app icon and every cassette drawn in the app. */
   cassette: CassetteStyle;
   colors: ColorTokens;
+  /** Couple view only (`makeTheme(…, couple)`): the pieces the couple look colours on their own. */
+  couple?: CouplePalette;
   /** The gaps, scaled to the window's width (`layoutScale`): the same layout breathes the same on every phone. */
   spacing: Spacing;
   /** One size and make for every control (bar, buttons, slips, switches). */
@@ -55,13 +57,49 @@ const STITCH_ALPHA = 0.5;
 /** By lamplight the cards are the paper's day shade, dimmed a little (paper stays light at night). */
 const CARD_DIM_NIGHT = 0.06;
 
+/**
+ * Couple view (the user's prototype `prototypes/washi-themes.html`, 2026-12-18; replaced a single pink look): the page
+ * stays the chosen paper by day or lamplight, printed with that paper's washi doodles (`washiPrint.ts`), and the couple
+ * pieces take their colours from the paper the same way the prototype does: a dye (its dots, deepened), the envelope's
+ * back (its day ink / its deepest shade), a cream sheet, and a slip like the bar.
+ */
+function couplePalette(paper: Paper, lamplit: boolean): CouplePalette {
+  const dye = lamplit ? mixHex(paper.dots, paper.dark, 0.51) : mixHex(paper.dots, paper.titleDay, 0.35);
+  const sheet = mixHex(paper.light, '#FFFFFF', 0.41);
+  const slip = lamplit ? mixHex(paper.dark, '#493F34', 0.28) : mixHex(paper.light, '#FFFFFF', 0.3);
+  const slipInk = lamplit ? COUPLE_NIGHT_INK : paper.titleDay;
+  return {
+    paper: paper.name,
+    cover: dye,
+    dye,
+    back: lamplit ? paper.darkDeep : paper.titleDay,
+    sheet,
+    accent: dye,
+    onAccent: sheet,
+    soft: slip,
+    slip,
+    slipInk,
+    title: lamplit ? paper.titleNight : paper.titleDay,
+    gilt: lamplit ? paper.giltNight : paper.giltDay,
+    heart: COUPLE_HEART,
+    print: lamplit ? paper.titleNight : paper.titleDay,
+    printOpacity: lamplit ? 0.13 : 0.2,
+    bar: null,
+  };
+}
+
+/** Light lettering on the night slip, and the red wax heart every couple piece shares. */
+const COUPLE_NIGHT_INK = '#F0E4CC';
+const COUPLE_HEART = '#BB483E';
+
 /** The whole theme for a look: the chosen leather as the desk (the cover every page sits on), by day or lamplight. */
-export function makeTheme(look: Look, scale = 1): Theme {
-  const key = `${look.paper}:${look.tone}:${look.cassette}:${scale}`;
+export function makeTheme(look: Look, scale = 1, couple = false): Theme {
+  const key = `${look.paper}:${look.tone}:${look.cassette}:${scale}:${couple ? 'couple' : ''}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const paper = paperByName(look.paper);
-  const dark = look.tone === 'dark';
+  const lamplit = look.tone === 'dark';
+  const dark = lamplit;
   // The chosen paper colors the surfaces only (the page, a whisper in the cards). Lettering and tooling come from the
   // paper's gilt: deep ink and antique gold by day, gold (navy: steel blue) by lamplight.
   const colors: ColorTokens = dark
@@ -94,8 +132,10 @@ export function makeTheme(look: Look, scale = 1): Theme {
     paper,
     nav: navColors(paper, look.tone),
     card: cardColors(paper, look.tone),
-    cassette: cassetteStyle(look.cassette),
+    // Couple view plays its own cassette, whatever is picked.
+    cassette: couple ? LOVE_CASSETTE : cassetteStyle(look.cassette),
     colors,
+    couple: couple ? couplePalette(paper, lamplit) : undefined,
     ...base,
     spacing: scale === 1 ? spacing : scaledSpacing(scale),
     // Soft warm shadows on the pale day cover; deep ones at night.
@@ -106,6 +146,38 @@ export function makeTheme(look: Look, scale = 1): Theme {
 }
 
 export const lightTheme: Theme = makeTheme(DEFAULT_LOOK);
+
+/** Couple view's own colours, worked out from the chosen paper (`couplePalette`). */
+export interface CouplePalette {
+  /** The paper's name (which washi doodles it prints). */
+  paper: string;
+  /** The open diary's leather cover, switches, the voice pouch: the paper's dye. */
+  cover: string;
+  /** The envelope's front and the washi tape: the paper's dots, deepened. */
+  dye: string;
+  /** The envelope's back (the paper's day ink; its deepest shade by lamplight). */
+  back: string;
+  /** Cream note paper (the letter, the Miss you slip, lettering on the dye). */
+  sheet: string;
+  /** Filled couple buttons and their lettering. */
+  accent: string;
+  onAccent: string;
+  /** A soft row on the page (the streak row). */
+  soft: string;
+  /** The "For you, Sam" slip (like the bar) and its ink. */
+  slip: string;
+  slipInk: string;
+  /** "You & Sam" and other headings; the gilt rim on a couple switch. */
+  title: string;
+  gilt: string;
+  /** The red wax heart. */
+  heart: string;
+  /** The washi print's ink and strength on the page. */
+  print: string;
+  printOpacity: number;
+  /** A bar of its own, or null to keep the bar paper (always null since the washi look). */
+  bar: { bg: string; ink: string; muted: string } | null;
+}
 
 export interface ThemeContextValue {
   theme: Theme;

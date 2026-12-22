@@ -62,3 +62,23 @@ export function groupByPerson<P extends PersonLike, L extends LetterLike>(people
     return aa < ba ? 1 : aa > ba ? -1 : 0;
   });
 }
+
+/**
+ * The Chat list's order, like a messaging app: whoever you last talked with (a message or a page, either way) at the
+ * top, then the rest by when you added them. `lastAt` gives each one's latest moment (ISO) or null.
+ */
+export function latestFirst<T extends { id: string; person: { addedAt: string } | null }>(items: readonly T[], lastAt: (item: T) => string | null): T[] {
+  const at = new Map(items.map((it) => [it.id, lastAt(it) ?? it.person?.addedAt ?? '']));
+  return [...items].sort((a, b) => {
+    const x = at.get(a.id) ?? '';
+    const y = at.get(b.id) ?? '';
+    return x < y ? 1 : x > y ? -1 : 0;
+  });
+}
+
+/** The latest of some ISO moments (null when there are none). */
+export function latestOf(...moments: (string | null | undefined)[]): string | null {
+  let best: string | null = null;
+  for (const m of moments) if (m && (!best || m > best)) best = m;
+  return best;
+}

@@ -261,7 +261,7 @@ export function TodaySpread({ entry, today, width, onOpen, onWrite, onStartWriti
   const spread = (
     <View style={{ width, height: h, padding: COVER, paddingBottom: COVER + STACK }}>
       {/* The cover, showing around the pages, and the page stack under them. */}
-      <View style={[StyleSheet.absoluteFill, { borderRadius: 10, backgroundColor: colors.deskDeep, boxShadow: theme.shadow(undefined, 1.4), borderWidth: 1, borderColor: 'rgba(0,0,0,0.25)' }]} />
+      <View style={[StyleSheet.absoluteFill, { borderRadius: 10, backgroundColor: theme.couple?.cover ?? colors.deskDeep, boxShadow: theme.shadow(undefined, 1.4), borderWidth: 1, borderColor: 'rgba(0,0,0,0.25)' }]} />
       <View style={{ position: 'absolute', left: COVER + 2, right: COVER + 2, bottom: COVER - 1, height: STACK + 2, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, backgroundColor: colors.paperWhite, borderTopWidth: 1, borderColor: 'rgba(0,0,0,0.1)' }} />
       <View style={{ flexDirection: 'row' }}>
         {page('left', leftPage)}

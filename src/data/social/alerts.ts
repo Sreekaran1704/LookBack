@@ -34,10 +34,11 @@ export async function forgetAlerts(): Promise<void> {
 
 /**
  * Sends someone the alert that you have a page for them (`page`), or that a message of yours waits sealed in their
- * mailbox (`chat`: on Android a silent push that wakes their LookBack to collect it and show it with your portrait).
+ * mailbox (`chat`: on Android a silent push that wakes their LookBack to collect it and show it with your portrait), or
+ * that you asked to be their friend (`friend`: "👋 Sree wants to be friends").
  */
-export async function alertPerson(to: string, name: string, kind: 'page' | 'chat' = 'page'): Promise<boolean> {
+export async function alertPerson(to: string, name: string, kind: 'page' | 'chat' | 'friend' = 'page'): Promise<boolean> {
   if (!socialClient) return false;
-  const { data, error } = await socialClient.functions.invoke<{ sent?: boolean }>('alert', { body: kind === 'chat' ? { to, name, kind } : { to, name } });
+  const { data, error } = await socialClient.functions.invoke<{ sent?: boolean }>('alert', { body: kind === 'page' ? { to, name } : { to, name, kind } });
   return !error && !!data?.sent;
 }

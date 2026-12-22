@@ -1,7 +1,0 @@
-# media and build output stay out of git
-assets/
-renders/
-audio/
-.venv/
-reports/qc/
-reports/cuts/

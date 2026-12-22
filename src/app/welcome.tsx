@@ -1,7 +1,8 @@
 import { tellFriendsAboutMe } from '../data/social/postman';
 import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { stepIn, stepOut } from '../components/transitions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,6 +19,8 @@ import { FilmPortrait } from '../components/scrapbook/FilmPortrait';
 import { PaperBackground } from '../components/scrapbook/PaperBackground';
 import { accountRepository, backupRepository, DEFAULT_REMINDER, settingsRepository, type AccountStatus, type BackupStatus } from '../data';
 import { AppleSignInButton } from '../components/AppleSignIn';
+import { UsernameField, useAccountUsername, useUsernameCheck } from '../components/UsernameField';
+import { claimUsername } from '../data/social/usernames';
 import { useProfile, useReminderSettings, useToday } from '../hooks/useData';
 import { useFriendNumber } from '../hooks/useSharing';
 import { parseLocalDate } from '../lib/dates';
@@ -31,7 +34,8 @@ import { SAMPLE_PHOTO, sampleMemory } from '../lib/sampleMemory';
 
 // Google comes before your name and portrait: connecting brings back what a reinstall lost (your pages, name and
 // portrait from Drive), so the next steps open already filled in.
-const STEPS = ['hello', 'backup', 'name', 'birthday', 'portrait', 'paper', 'reminder', 'done'] as const;
+// Your username comes after your portrait (so whoever finds you sees it), and only once you're signed in to sharing.
+const STEPS = ['hello', 'backup', 'name', 'birthday', 'portrait', 'username', 'paper', 'reminder', 'done'] as const;
 /** How tall your portrait is on the first run's portrait step. */
 const PORTRAIT_H = 170;
 
@@ -59,7 +63,15 @@ export default function WelcomeScreen() {
   const today = useToday();
   const palette = theme.year(parseLocalDate(today).year);
   const [step, setStep] = useState(0);
-  const current = STEPS[step] ?? 'hello';
+  // Signed in to sharing (on the backup step, or before): only then is there a username to pick.
+  const [findable, setFindable] = useState(false);
+  useEffect(() => {
+    const load = () => void accountRepository.getStatus().then((a) => setFindable(a.findable), () => undefined);
+    load();
+    return accountRepository.subscribe(load);
+  }, []);
+  const steps = findable ? STEPS : STEPS.filter((s) => s !== 'username');
+  const current = steps[step] ?? 'hello';
   const { data: profile } = useProfile();
   const friendNumber = useFriendNumber();
   const [name, setName] = useState('');
@@ -90,7 +102,7 @@ export default function WelcomeScreen() {
     if (current === 'name') settingsRepository.setProfile({ name: name.trim() }).catch(() => undefined);
     if (current === 'birthday') settingsRepository.setProfile({ birthday: birthdayValue }).catch(() => undefined);
     if (current === 'portrait') settingsRepository.setProfile({ portrait: encodePortrait(portrait) }).then(tellFriendsAboutMe, () => undefined);
-    setStep((s) => Math.min(s + 1, STEPS.length - 1));
+    setStep((s) => Math.min(s + 1, steps.length - 1));
   };
   const back = () => (step === 0 ? router.back() : setStep((s) => s - 1));
   const finish = async (write: boolean) => {
@@ -118,6 +130,7 @@ export default function WelcomeScreen() {
             : null;
   const barActions: BarAction[] = [
     ...(step > 0 && current !== 'done' ? [{ key: 'back', icon: 'chevron-back' as const, label: 'Back', onPress: back }] : []),
+    ...(current === 'username' ? [{ key: 'skip', icon: 'play-skip-forward-outline' as const, label: 'Later', accessibilityLabel: 'Pick a username later', onPress: () => setStep((s) => s + 1) }] : []),
     ...(current === 'birthday' ? [{ key: 'skip', icon: 'play-skip-forward-outline' as const, label: 'Skip', accessibilityLabel: 'Skip the birthday', onPress: () => setStep((s) => s + 1) }] : []),
     ...(current === 'portrait' ? [{ key: 'surprise', icon: 'shuffle' as const, label: 'Surprise', accessibilityLabel: 'Surprise me: a whole new portrait', onPress: () => setPortrait(randomPortrait()) }] : []),
     ...(onward ? [onward] : []),
@@ -132,8 +145,8 @@ export default function WelcomeScreen() {
         <View style={[styles.top, { paddingTop: insets.top + spacing.md, paddingHorizontal: spacing.gutter, gap: spacing.md }]}>
           <View style={{ width: sizes.circleButton }} />
           {/* Progress: a row of small gilt diamonds, filled as you go. */}
-          <View style={[styles.row, { flex: 1, justifyContent: 'center', gap: spacing.md }]} accessibilityLabel={`Step ${step + 1} of ${STEPS.length}`}>
-            {STEPS.map((s, i) => (
+          <View style={[styles.row, { flex: 1, justifyContent: 'center', gap: spacing.md }]} accessibilityLabel={`Step ${step + 1} of ${steps.length}`}>
+            {steps.map((s, i) => (
               <View key={s} style={{ width: 9, height: 9, transform: [{ rotate: '45deg' }], borderWidth: 1, borderColor: colors.gilt, backgroundColor: i <= step ? colors.gilt : 'transparent' }} />
             ))}
           </View>
@@ -206,6 +219,7 @@ export default function WelcomeScreen() {
             ) : null}
 
             {current === 'paper' ? <PaperStep onNext={next} accent={palette.primary} /> : null}
+            {current === 'username' ? <UsernameStep onNext={next} /> : null}
             {current === 'reminder' ? <ReminderStep onNext={next} /> : null}
             {current === 'backup' ? <BackupStep onNext={next} /> : null}
 
@@ -283,6 +297,49 @@ function ReminderStep({ onNext }: { onNext: () => void }) {
         }} />
       <PillButton label="Yes, send me letters" icon="mail-outline" tone="dark" large onPress={turnOn} />
       <PillButton label="Not now" large onPress={onNext} />
+    </Page>
+  );
+}
+
+/** Your username, for good: typed, checked as you type (free / taken), saved. Already have one: it's shown, not asked. */
+function UsernameStep({ onNext }: { onNext: () => void }) {
+  const { colors, typography } = useTheme();
+  const { name: mine, looking } = useAccountUsername();
+  const [typed, setTyped] = useState<string | null>(null);
+  const value = typed ?? '';
+  const check = useUsernameCheck(value);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const keepsMine = !!mine;
+  const save = async () => {
+    if (keepsMine) return onNext();
+    if (!(check.kind === 'free' || check.kind === 'mine') || busy) return;
+    setBusy(true);
+    setProblem('');
+    try {
+      const result = await claimUsername(value);
+      if (result === 'ok' || result === 'set') {
+        if (result === 'ok') successHaptic();
+        onNext();
+      } else setProblem(result === 'taken' ? 'Someone just took that one. Try another.' : 'That one can’t be used.');
+    } catch {
+      setProblem('Couldn’t save it. Are you online?');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Page title={keepsMine ? 'Your username' : 'Pick a username'} body={keepsMine ? 'Friends add you by typing it.' : 'Friends add you by typing it. It’s yours for good: it can’t be changed.'}>
+      {looking ? (
+        <ActivityIndicator color={colors.onDesk} />
+      ) : keepsMine ? (
+        <Text style={[typography.heading, { color: colors.onDesk, textAlign: 'center' }]}>{`@${mine} `}</Text>
+      ) : (
+        <UsernameField value={value} onChange={(t) => { setTyped(t); setProblem(''); }} state={check} autoFocus onSubmit={() => void save()} label="Your username" />
+      )}
+      {problem ? <Text style={[typography.small, { color: colors.warn, textAlign: 'center' }]}>{`${problem} `}</Text> : null}
+      <PillButton label={busy ? 'Saving…' : keepsMine ? `Keep @${mine}` : 'Save'} icon="checkmark" tone="dark" large onPress={() => void save()}
+        disabled={busy || looking || !(check.kind === 'free' || check.kind === 'mine' || keepsMine)} />
     </Page>
   );
 }

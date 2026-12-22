@@ -29,7 +29,10 @@ const SWITCH_INSET = 3;
  * the card's paper color. No stitching, wash or tilt. Tap either to choose it.
  */
 export function SlideSwitch<T extends string>({ options, value, onChange }: { options: readonly [SwitchOption<T>, SwitchOption<T>]; value: T; onChange: (value: T) => void }) {
-  const { typography, colors, motion } = useTheme();
+  const { typography, colors, motion, couple } = useTheme();
+  // Couple view: the chosen side is wine leather with blush lettering.
+  const knob = couple ? couple.cover : colors.ink;
+  const knobInk = couple ? '#FFF3F6' : colors.panel;
   const reduceMotion = useReducedMotion();
   const [w, setW] = useState(0);
   const on = options[1].value === value ? 1 : 0;
@@ -65,7 +68,7 @@ export function SlideSwitch<T extends string>({ options, value, onChange }: { op
               bottom: SWITCH_INSET,
               width: half,
               borderRadius: Math.max(2, radius - SWITCH_INSET),
-              backgroundColor: colors.ink,
+              backgroundColor: knob,
               boxShadow: `0px 1px 2px ${withAlpha(colors.ink, 0.35)}`,
             },
             thumbStyle,
@@ -74,7 +77,7 @@ export function SlideSwitch<T extends string>({ options, value, onChange }: { op
       ) : null}
       {options.map((o, i) => {
         const chosen = i === on;
-        const ink = chosen ? colors.panel : withAlpha(colors.ink, 0.55);
+        const ink = chosen ? knobInk : withAlpha(colors.ink, 0.55);
         return (
           <Pressable
             key={o.value}

@@ -271,6 +271,11 @@ export function cardsScatterHaptic(): void {
   feel([8, 30, 6, 24, 9, 40, 5], [170, 0, 120, 0, 150, 0, 80], gestureEndHaptic);
 }
 
+/** Couple view's main buttons and a love tape starting: a heartbeat, lub-dub. */
+export function heartbeatHaptic(): void {
+  feel([14, 90, 10], [210, 0, 140], tapHaptic);
+}
+
 /** Sent: a quick rising whoosh as it leaves. */
 export function sendHaptic(): void {
   feel([5, 14, 10], [90, 0, 190], tapHaptic);

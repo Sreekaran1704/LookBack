@@ -1,6 +1,9 @@
-import { Canvas, ColorMatrix, drawAsImage, FractalNoise, Group, Image as SkiaImage, LinearGradient, Path, RadialGradient, Rect, Skia, vec, type SkImage } from '@shopify/react-native-skia';
+import { Canvas, ColorMatrix, drawAsImage, FractalNoise, Group, Image as SkiaImage, ImageSVG, LinearGradient, Path, RadialGradient, Rect, Skia, vec, type SkImage } from '@shopify/react-native-skia';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { PixelRatio, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { useCoupleView } from '../../hooks/useCouple';
+import { washiTile, WASHI_TILE_SHARE } from '../../theme/washiPrint';
+import { COLUMN_DP } from '../../theme/layout';
 import { mulberry32 } from '../../lib/seeded';
 import { mixHex } from '../../theme/yearColors';
 import { useTheme } from '../../theme';
@@ -34,6 +37,11 @@ const EDGE_SHADE = '#000000';
 /** Printed dots aren't all the same: some take a little less ink, and none sit exactly on the grid. */
 const DOT_JITTER = 0.35;
 const FAINT_DOT_SHARE = 0.3;
+/**
+ * Couple view (the user's washi prototype, 2026-12-18): every page is printed with its paper's washi doodles
+ * (`washiPrint.ts`), a tile about a third of the page wide, in the paper's ink (gold by lamplight), faint. The printed
+ * dot grid steps aside for it. Normal view keeps the plain dotted paper.
+ */
 /** The desk page: the chosen paper, plain, with light from the top left and a shade where it curves into the binding. */
 const DESK_SHEEN = 0.18;
 const DESK_VIGNETTE = 0.16;
@@ -156,13 +164,27 @@ export const PaperBackground = memo(function PaperBackground({ variant = 'grid',
     return path.detach();
   }, [variant, width, height]);
 
+  // Couple view: the paper's washi print over the whole page.
+  const couple = theme.couple;
+  const heartsOn = useCoupleView() && !!couple;
+  const tile = useMemo(() => (heartsOn && couple ? Skia.SVG.MakeFromString(washiTile(couple.paper, couple.print, couple.printOpacity)) : null), [heartsOn, couple]);
+  const tileSize = Math.round(Math.min(width, COLUMN_DP) * WASHI_TILE_SHARE);
+  const heartLayer = tile && width > 0 && tileSize > 0 ? (
+    <Group>
+      {Array.from({ length: Math.ceil(height / tileSize) + 1 }, (_, row) =>
+        Array.from({ length: Math.ceil(width / tileSize) + 1 }, (_, col) => (
+          <ImageSVG key={`${row}-${col}`} svg={tile} x={col * tileSize} y={row * tileSize} width={tileSize} height={tileSize} />
+        )))}
+    </Group>
+  ) : null;
+
   const patternIsFill = variant === 'dots' || variant === 'cork';
   const patternColor = variant === 'cork' ? colors.corkDark : variant === 'lined' ? colors.ruleLine : colors.gridLine;
   const grainColor = midnight ? colors.grain : colors.shadowBase;
   const grainStrength = midnight ? opacity.grainDark : opacity.grainLight;
   const grainBoost = midnight ? GRAIN_BOOST_BLACK : GRAIN_BOOST_PAPER;
 
-  const key = [base, variant, desk, midnight, Math.round(width), Math.round(height), patternColor, grainColor, grainStrength].join('|');
+  const key = [base, variant, desk, midnight, heartsOn && couple ? `washi-${couple.paper}-${couple.print}-${couple.printOpacity}` : '', Math.round(width), Math.round(height), patternColor, grainColor, grainStrength].join('|');
   const [painted, setPainted] = useState<{ key: string; image: SkImage } | null>(null);
   const [failedKey, setFailedKey] = useState<string>();
   const cached = paperCache.get(key);
@@ -181,6 +203,7 @@ export const PaperBackground = memo(function PaperBackground({ variant = 'grid',
             <FractalNoise freqX={0.9} freqY={0.9} octaves={3} seed={7} />
             <ColorMatrix matrix={grainMatrix(grainColor, grainStrength * grainBoost)} />
           </Rect>
+          {heartLayer}
           {/* Light falling from the top left, the edges a touch darker. */}
           <Rect x={0} y={0} width={width} height={height}>
             <RadialGradient c={vec(width * 0.25, height * 0.1)} r={Math.max(width, height) * 0.8} colors={[`#FFFFFF${alphaHex(midnight ? DESK_SHEEN * 0.3 : DESK_SHEEN)}`, '#FFFFFF00']} />
@@ -206,10 +229,11 @@ export const PaperBackground = memo(function PaperBackground({ variant = 'grid',
           </Rect>
 
 
-          {pattern ? (
+          {pattern && !heartsOn ? (
             <Path path={pattern} color={patternColor} style={patternIsFill ? 'fill' : 'stroke'} strokeWidth={1} />
           ) : null}
           {faintDots ? <Path path={faintDots} color={patternColor} style="fill" opacity={0.55} /> : null}
+          {heartLayer}
 
 
           {/* Fine paper grain. */}

@@ -1,12 +1,17 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, useIsFocused } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { memo, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Keyboard, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal } from '../../components/AppColumn';
+import { useWindowDimensions } from '../../hooks/useWindowDimensions';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { PillButton } from '../../components/Buttons';
 import { useNavScroll } from '../../components/NavBar';
 import { MyCard, ScanPerson } from '../../components/People';
 import { AddFriendDial } from '../../components/AddFriendDial';
+import { CoupleRequests, MissYouButton } from '../../components/Couple';
+import { useCouple, useCouplePartnerInView } from '../../hooks/useCouple';
+import { FindFriendSheet, RequestsSheet } from '../../components/FriendSheets';
 import { PressableScale } from '../../components/PressableScale';
 import { FRIEND_SEARCH_FROM } from '../../components/FriendSearch';
 import { SearchCapsule, SearchShell } from '../../components/PageSearch';
@@ -21,12 +26,13 @@ import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { usePageActive } from '../../components/PageActive';
 import { sheetIn } from '../../components/transitions';
 import { accountRepository, type AccountStatus } from '../../data';
-import { addBack, addPersonAndTell, notNowAddBack } from '../../data/social/postman';
+import { addPersonAndTell } from '../../data/social/postman';
 import { useProfile } from '../../hooks/useData';
-import { useAddBackRequests, useAllGivenPages, useAllMessages, useGonePeople, usePeople, useReceivedLetters, useUnreadMessages, warmThreads } from '../../hooks/useSharing';
+import { useAddBackRequests, useAllGivenPages, useBlockedPeople, useAllMessages, useGonePeople, usePeople, useLatestMessages, useReceivedLetters, useUnreadMessages, warmThreads } from '../../hooks/useSharing';
 import { formatDisplayDate, toLocalDate } from '../../lib/dates';
-import { groupByPerson } from '../../lib/sharedPeople';
-import { latestGiven, sentWord } from '../../lib/sentStatus';
+import { groupByPerson, latestFirst, latestOf } from '../../lib/sharedPeople';
+import { replyText } from '../../lib/chat';
+import { latestGiven, messageWord, sentWord } from '../../lib/sentStatus';
 import { useTheme, withAlpha } from '../../theme';
 
 /**
@@ -51,8 +57,6 @@ function SharedScreen() {
     ? { left: spacing.gutter + half + spacing.md, width: half, height: control.height }
     : { left: spacing.gutter, width: width - spacing.gutter * 2, height: control.height };
   const scroll = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
-  // A list longer than the page opens at its foot (the newest), once; after that the scroll stays where you leave it.
-  const openedAtFoot = useRef(false);
   // Searching: the friends rest at the foot, so the keyboard would cover them. Leave its height at the foot of the
   // page (less the bar's, which steps aside) and keep the list scrolled down, so the matches sit just above the capsule.
   const [keyboardH, setKeyboardH] = useState(0);
@@ -90,12 +94,25 @@ function SharedScreen() {
     }
   }
   const [scanning, setScanning] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const [showRequests, setShowRequests] = useState(false);
+  // A "wants to be friends" notification opens Chat with Requests open.
+  const { requests: openRequests } = useLocalSearchParams<{ requests?: string }>();
+  const [seenOpen, setSeenOpen] = useState<string | undefined>(undefined);
+  if (openRequests !== seenOpen) {
+    setSeenOpen(openRequests);
+    if (openRequests === '1') setShowRequests(true);
+  }
+  useEffect(() => {
+    if (openRequests === '1') router.setParams({ requests: undefined });
+  }, [openRequests]);
   const [problem, setProblem] = useState('');
   const people = usePeople();
   const letters = useReceivedLetters();
   const given = useAllGivenPages();
   const requests = useAddBackRequests();
   const unreadChat = useUnreadMessages();
+  const latestMessage = useLatestMessages();
   const gone = useGonePeople();
   useEffect(() => {
     const load = () => accountRepository.getStatus().then(setAccount, () => undefined);
@@ -110,8 +127,18 @@ function SharedScreen() {
   };
   // The newest page you gave each friend, for its one word (Sent · Delivered · Opened).
   const lastSent = (id: string) => latestGiven(given.filter((x) => x.personId === id));
-  const groups = groupByPerson(people, letters);
-  const shown = term.trim() ? searchFriends(term.trim(), groups).map((m) => m.item) : groups;
+  // Whoever you last talked with at the top (a message or a page, either way), like a messaging app.
+  // Someone you blocked isn't in your chats (their pages wait 7 days in case you unblock them).
+  const blockedIds = new Set(useBlockedPeople().map((b) => b.id));
+  const everyone = latestFirst(groupByPerson(people, letters.filter((l) => !blockedIds.has(l.senderId))), (g) => latestOf(g.lastAt, latestMessage.get(g.id)?.at, lastSent(g.id)?.givenAt));
+  // Your partner (couple mode) is pinned at the top in public view; in couple view Chat is only the two of you (the
+  // user's call, 2026-12-17): other friends' chats are hidden, not deleted, and come back when couple view is off.
+  const couple = useCouple();
+  const partnerId = couple.status === 'together' ? couple.partner : null;
+  const partnerInView = useCouplePartnerInView();
+  const groups = partnerInView ? everyone.filter((g) => g.id === partnerInView) : everyone;
+  const pinned = partnerId ? [...groups.filter((g) => g.id === partnerId), ...groups.filter((g) => g.id !== partnerId)] : groups;
+  const shown = term.trim() ? searchFriends(term.trim(), groups).map((m) => m.item) : pinned;
   // The search finds words in your chats too, under the friends (newest first; a tap opens that chat).
   const allMessages = useAllMessages(groups.map((g) => g.id), searching);
   const messageHits = term.trim() ? searchMessages(term, allMessages.filter((m) => !m.opensAt || m.unwrapped || (m.mine && m.opensAt <= new Date().toISOString())), (id) => groups.find((g) => g.id === id)?.name ?? '') : [];
@@ -136,7 +163,6 @@ function SharedScreen() {
     if (groupIds) warmThreads(groupIds.split(','));
   }, [groupIds]);
   const topFriend = groups[0]?.id;
-  const rowStyle = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: spacing.md, minHeight: control.height + 6, borderTopWidth: 1, borderTopColor: withAlpha(bar.ink, 0.15) };
 
   return (
     <View style={{ flex: 1 }}>
@@ -148,9 +174,7 @@ function SharedScreen() {
             scroll.current?.scrollToEnd({ animated: false });
             return;
           }
-          if (openedAtFoot.current || !groups.length) return;
-          openedAtFoot.current = true;
-          scroll.current?.scrollToEnd({ animated: false });
+          // The newest chat is at the top, so a long list opens there and scrolls down to older ones.
         }}>
         {topFriend ? <ChatPreloader id={topFriend} /> : null}
         <PageHeader title="Chat" accent={colors.gilt} buddy={false} />
@@ -167,63 +191,57 @@ function SharedScreen() {
         ) : (
           // At the foot of the page (marginTop auto), where the thumb is: a short list rests just above Search and Add friend.
           <View style={{ marginTop: 'auto', gap: spacing.xxl }}>
-            {/* Like Snapchat's "Added me": people who added you, waiting for you to add them back. */}
-            {requests.length ? (
-              <Panel bar>
-                <Text style={[typography.heading, { color: bar.ink }]}>Added you</Text>
-                {requests.map((r) => (
-                  <View key={r.id} style={rowStyle}>
-                    <PersonSeal name={r.name} portrait={null} />
-                    <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={[typography.print, { color: bar.ink }]}>
-                        {r.name}
-                      </Text>
-                      <Text numberOfLines={1} style={[typography.caption, { color: bar.muted, fontSize: 14, lineHeight: 18 }]}>
-                        added you · add back to be friends
-                      </Text>
-                    </View>
-                    <PillButton label="Not now" onPress={() => void notNowAddBack(r.id)} />
-                    <PillButton label="Add back" icon="person-add-outline" tone="dark" onPress={() => addBack(r.id).catch((e: unknown) => setProblem(e instanceof Error ? e.message : String(e)))} />
-                  </View>
-                ))}
-              </Panel>
-            ) : null}
-            {/* Friends as a list (no heading: the page is called Chat): portrait, name, one short status. Most recent at
-                the foot, nearest the buttons, so the list reads upward into older chats. */}
+            {/* Friends as a list (no heading: the page is called Chat): portrait, name, one short status. The most
+                recent chat at the top (2026-12-15, the user's ask; it used to read upward from the foot). */}
             <View style={{ gap: spacing.md }}>
-              {[...shown].reverse().map((g) => {
+              {/* A couple request waiting for your answer: only while one waits. */}
+              {searching ? null : <CoupleRequests />}
+              {/* One card with a row per friend, like a messaging app's list (2026-12-15: a card each took too much room). */}
+              {shown.length ? (
+              <BarCard style={{ paddingVertical: 2, paddingHorizontal: spacing.md }}>
+              {shown.map((g, i) => {
                 const chats = unreadChat.get(g.id) ?? 0;
                 const sent = lastSent(g.id);
+                const last = latestMessage.get(g.id);
+                // The newest thing between you: your message's word (Sent · Delivered · Opened), their message itself,
+                // or a page's word.
+                const lastLine = last && (!sent || last.at >= sent.givenAt)
+                  ? last.mine
+                    ? `${messageWord(last.state) ?? 'Sent'} · ${replyText(last.kind, last.body)}`
+                    : last.opensAt && !last.unwrapped ? '🎁 A wrapped gift' : replyText(last.kind, last.body)
+                  : sent ? sentWord(sent.state) : '';
                 const detail = g.person && gone.has(g.id) ? 'account gone'
                   : g.person && !g.person.friends ? "hasn't added you back"
                   : chats ? `${chats} new ${chats === 1 ? 'message' : 'messages'}`
                   : g.unread ? `${g.unread} new ${g.unread === 1 ? 'page' : 'pages'}`
-                  : sent ? sentWord(sent.state)
-                  : '';
+                  : lastLine;
                 const fresh = !!(g.unread || chats);
                 const status = statusFor(g);
                 return (
-                  <PressableScale key={g.id}
+                  <Pressable key={g.id}
                     // The same params as `ChatPreloader`'s, so the chat built ahead is the one that opens.
                     onPress={() => router.push({ pathname: '/person/[id]', params: { id: g.id } })}
-                    accessibilityRole="button" accessibilityLabel={status ? `${g.name}: ${status}` : g.name}>
-                    <BarCard style={{ flexDirection: 'row', alignItems: 'center', minHeight: control.height + 18, paddingVertical: spacing.sm, gap: spacing.md, paddingHorizontal: spacing.md + 4,
-                      opacity: g.person && (gone.has(g.id) || !g.person.friends) ? 0.6 : 1 }}>
-                      <PersonSeal name={g.name} portrait={g.portrait} hole={bar.bg} />
+                    accessibilityRole="button" accessibilityLabel={status ? `${g.name}: ${status}` : g.name}
+                    style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, gap: spacing.md,
+                      borderTopWidth: i ? StyleSheet.hairlineWidth : 0, borderTopColor: withAlpha(bar.ink, 0.18),
+                      backgroundColor: pressed ? withAlpha(bar.ink, 0.06) : 'transparent',
+                      opacity: g.person && (gone.has(g.id) || !g.person.friends) ? 0.6 : 1 })}>
+                      <PersonSeal name={g.name} portrait={g.portrait} hole={bar.bg} size={ROW_PORTRAIT} />
                       <View style={{ flex: 1 }}>
                         <Text numberOfLines={1} style={[typography.print, { color: bar.ink, fontWeight: fresh ? '700' : '400' }]}>
-                          {`${g.name}${g.person?.best ? ' ❤️' : ''}`}
+                          {`${g.name}${g.id === partnerId ? ' 💞' : g.person?.best ? ' ❤️' : ''}`}
                         </Text>
                         {detail ? (
                           <Text numberOfLines={1} style={[typography.caption, { color: fresh ? colors.giltBright : bar.muted, fontSize: 14, lineHeight: 18 }]}>{detail}</Text>
                         ) : null}
                       </View>
                       {fresh ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.gilt }} /> : null}
-                      <Ionicons name="chevron-forward" size={18} color={bar.muted} />
-                    </BarCard>
-                  </PressableScale>
+                      {g.id === partnerId ? <MissYouButton ink={bar.ink} /> : null}
+                  </Pressable>
                 );
               })}
+              </BarCard>
+              ) : null}
               {messageHits.length ? (
                 <View style={{ gap: spacing.sm, marginTop: shown.length ? spacing.md : 0 }}>
                   <SectionLabel title="In your chats" />
@@ -249,7 +267,7 @@ function SharedScreen() {
               {groups.length ? null : (
                 <Panel bar style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm }}>
                   <Ionicons name="person-add-outline" size={18} color={bar.ink} style={{ marginTop: 2 }} />
-                  <Text style={[typography.caption, { color: bar.ink, flex: 1 }]}>{'Tap Add friend and swap codes.'}</Text>
+                  <Text style={[typography.caption, { color: bar.ink, flex: 1 }]}>{'Tap Add friend to find them by their username.'}</Text>
                 </Panel>
               )}
             </View>
@@ -270,12 +288,17 @@ function SharedScreen() {
               scrollKey="" label="Search friends and chats" placeholder="A name or words" headline="" subline="" />
           )} />
       ) : null}
-      {account && me && !searching ? (
+      {/* Couple view is just the two of you: no adding friends (the user's call, 2026-12-18). */}
+      {account && me && !searching && !partnerInView ? (
         <AddFriendDial bottom={actionsBottom} slot={addSlot(groups.length >= FRIEND_SEARCH_FROM)} choices={[
-          { key: 'scan', label: 'Scan a friend’s code', detail: 'With the camera or from a photo', icon: 'scan-outline', onPress: () => setScanning(true) },
-          { key: 'code', label: 'My code', detail: 'Show it, or share it', icon: 'qr-code-outline', onPress: () => setShowCard(true) },
-        ]} />
+          { key: 'find', label: 'Find by username', short: 'Username', size: requests.length ? 0.86 : 1, detail: 'Type their @username', icon: 'at-outline', onPress: () => setFinding(true) },
+          { key: 'requests', label: 'Requests', short: 'Requests', size: requests.length ? 1 : 0.82, detail: requests.length ? `${requests.length} waiting` : 'None yet', icon: 'mail-unread-outline', count: requests.length, onPress: () => setShowRequests(true) },
+          { key: 'scan', label: 'Scan a friend’s code', short: 'Scan', size: 0.7, detail: 'With the camera or from a photo', icon: 'scan-outline', onPress: () => setScanning(true) },
+          { key: 'code', label: 'My code', short: 'My code', size: 0.6, detail: 'Show it, or share it', icon: 'qr-code-outline', onPress: () => setShowCard(true) },
+        ]} badge={requests.length} />
       ) : null}
+      <FindFriendSheet visible={finding} onClose={() => setFinding(false)} />
+      <RequestsSheet visible={showRequests} onClose={() => setShowRequests(false)} />
       {showCard && me ? (
         <Modal transparent visible animationType="fade" onRequestClose={() => setShowCard(false)}>
           <View style={{ flex: 1, justifyContent: 'center', padding: spacing.gutter, backgroundColor: colors.scrim }}>
@@ -317,6 +340,9 @@ function ChatPreloader({ id }: { id: string }) {
   }, [active, focused, id]);
   return null;
 }
+
+/** A friend's portrait in the Chat list (small, so many fit). */
+const ROW_PORTRAIT = 40;
 
 export default memo(SharedScreen, () => true);
 

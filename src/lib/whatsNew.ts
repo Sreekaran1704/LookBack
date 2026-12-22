@@ -22,7 +22,31 @@ export interface WhatsNewRelease {
 
 /** Newest first. */
 export const RELEASES: WhatsNewRelease[] = [
-  // Still a new app: every release for now opens with the whole tour (the user's call, 2026-12-11; again for 1.7.0, 1.8.0, 1.9.0 and 2.0.0).
+  // Still a new app: every release for now opens with the whole tour (the user's call, 2026-12-11; again for 1.7.0,
+  // 1.8.0, 1.9.0, 2.0.0 and 2.1.0), with the release's new features woven in.
+  {
+    version: '2.1.0',
+    tour: true,
+    cards: [
+      { picture: 'same-day', title: 'A letter from last year', body: 'Write a page today. A year from now, it comes back as a sealed letter from you.' },
+      { picture: 'recording', title: 'Write it, snap it, say it', body: 'Keep a few words, a photo, or a minute of your voice on tape.' },
+      { picture: 'scan', title: 'Scan a handwritten page', body: 'Tap Scan when you write. Your page becomes the photo, and its words are typed out for you to check.' },
+      { picture: 'voice-words', title: 'Your voice, in words', body: 'Turn on “Turn voice into text” in You. Each voice memory is written out on its polaroid, all on your phone.' },
+      { picture: 'meaning', title: 'Search by meaning', body: 'Find a page by what it was about, even without its exact words. Search “a rainy day” and the page about getting soaked turns up.' },
+      { picture: 'portrait', title: 'Find friends by username', body: 'Pick your @username in You. Find a friend by theirs in Chat → Add friend, and answer requests in one place.' },
+      { picture: 'mailbox', title: 'Couple mode', body: 'Turn it on in You. Their page arrives in an envelope on Home, a streak counts the days you both write, and your paper gets its own print.' },
+      { picture: 'people', title: 'Chat with your friends', body: 'Swipe a message right to reply. Send stickers and GIFs from your keyboard, and see Sent, Delivered and Opened as it happens.' },
+      { picture: 'capsule', title: 'Send it later, or locked', body: 'Hold Send to pick a time. Or send it now, wrapped, so it can’t be opened until then.' },
+      { picture: 'calendar', title: 'Reminders that know you', body: 'Your write reminder offers to move to when you really write, and nudges a little earlier on days you tend to miss.' },
+      { picture: 'keepsake', title: 'A mystery charm each month', body: 'Each day you write adds detail. After every page, see how many days to its next stage. Find it in You → Charms.' },
+      { picture: 'lookback', title: 'Feel every page', body: 'Open a diary, turn a card, tear a page out. Each one has its own touch, in time with what you see.' },
+      { picture: 'capsule', title: 'Dear future me', body: 'Choose a date and seal your letter. It waits for you until that day.' },
+      { picture: 'portrait', title: 'Your own stamp', body: 'Make your portrait, from hair to earrings. Add your birthday, and your stamp counts your friends.' },
+      { picture: 'mailbox', title: 'Private, and yours', body: 'Your diary lives on your phone, with a private Drive backup. Deleted messages leave it at once, and you can block anyone.' },
+      { picture: 'cassettes', title: 'Day or night', body: 'Pick your paper, Day or Night, and one of six cassettes in You → Look.' },
+      { picture: 'widgets', title: 'On your home screen', body: 'Add a widget for today’s memory or the latest page from someone you love.' },
+    ],
+  },
   {
     version: '2.0.0',
     tour: true,
@@ -32,11 +56,13 @@ export const RELEASES: WhatsNewRelease[] = [
       { picture: 'scan', title: 'Scan a handwritten page', body: 'Tap Scan when you write. Your page becomes the photo, and its words are typed out for you to check.' },
       { picture: 'voice-words', title: 'Your voice, in words', body: 'Turn on “Turn voice into text” in You. Each voice memory is written out on its polaroid, all on your phone.' },
       { picture: 'meaning', title: 'Search by meaning', body: 'Find a page by what it was about, even without its exact words. Search “a rainy day” and the page about getting soaked turns up.' },
+      { picture: 'people', title: 'Chat with your friends', body: 'Swipe a message right to reply. Send stickers and GIFs from your keyboard, and see Sent, Delivered and Opened as it happens.' },
+      { picture: 'capsule', title: 'Send it later, or locked', body: 'Hold Send to pick a time. Or send it now, wrapped, so it can’t be opened until then.' },
       { picture: 'calendar', title: 'Reminders that know you', body: 'Your write reminder offers to move to when you really write, and nudges a little earlier on days you tend to miss.' },
       { picture: 'keepsake', title: 'A mystery charm each month', body: 'Each day you write adds detail. After every page, see how many days to its next stage. Find it in You → Charms.' },
       { picture: 'lookback', title: 'Feel every page', body: 'Open a diary, turn a card, tear a page out. Each one has its own touch, in time with what you see.' },
       { picture: 'capsule', title: 'Dear future me', body: 'Choose a date and seal your letter. It waits for you until that day.' },
-      { picture: 'people', title: 'A page for a friend', body: 'Scan a friend’s code to share a page. Send voice notes, reactions and songs in chat, and search your friends right there.' },
+
       { picture: 'portrait', title: 'Your own stamp', body: 'Make your portrait, from hair to earrings. Add your birthday, and your stamp counts your friends.' },
       { picture: 'mailbox', title: 'Private, and yours', body: 'Your diary lives on your phone. A private backup in Google Drive, birthday included, brings it to a new one.' },
       { picture: 'cassettes', title: 'Day or night', body: 'Pick your paper, Day or Night, and one of six cassettes in You → Look.' },

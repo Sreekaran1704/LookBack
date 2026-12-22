@@ -1,4 +1,6 @@
 import { CharmArt, CharmLayer } from '../CharmArt';
+import { RisingHearts } from './RisingHearts';
+import { heartbeatHaptic } from '../../lib/haptics';
 import { useCharms } from '../../hooks/useCharms';
 import { memo, useEffect, useMemo } from 'react';
 import { PixelRatio, StyleSheet, Text, View, type TextStyle } from 'react-native';
@@ -168,8 +170,13 @@ export const Cassette = memo(function Cassette({ width, title, detail, played = 
   const label = face.label;
   const brand = branded ? cassetteBrand(look.id) : null;
   const titleStyle = brand ?? { handwriting: face.handwriting, size: face.handwriting ? 9 : 6.5 };
-  const titleWidth = look.id === 'ivory' ? 60 : label.width - 7 - (detail ? 16 : 0);
+  const titleWidth = look.id === 'ivory' || look.id === 'love' ? 60 : label.width - 7 - (detail ? 16 : 0);
   const light = isLight(look.label);
+  // A love tape: hearts drift up from the reels while it plays, and it starts with a heartbeat.
+  const loving = look.id === 'love' && !reels && animateReels && !rewinding;
+  useEffect(() => {
+    if (loving && width >= 110) heartbeatHaptic();
+  }, [loving, width]);
 
   return (
     <View style={{ width, height, borderRadius: face.corner * unit, boxShadow: `0px ${unit * 1.4}px ${unit * 3}px rgba(0,0,0,0.36)` }}>
@@ -188,6 +195,7 @@ export const Cassette = memo(function Cassette({ width, title, detail, played = 
         </Animated.View>
       )) : null}
       {personal && <CharmLayer category={3} width={width} height={height} excludeReels />}
+      {look.id === 'love' && !reels && width >= 110 ? <RisingHearts width={width} height={height} color={look.accent} playing={loving} /> : null}
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <View style={{
           position: 'absolute', left: (label.x + 3.2) * unit, top: label.y * unit,
@@ -199,7 +207,7 @@ export const Cassette = memo(function Cassette({ width, title, detail, played = 
           ]}>{title}</Engraved>
         </View>
         {detail ? (
-          <View style={{ position: 'absolute', right: (100 - label.x - label.width + 3) * unit, top: (label.y + 4.4) * unit, width: (look.id === 'ivory' ? 17 : 15) * unit }}>
+          <View style={{ position: 'absolute', right: (100 - label.x - label.width + 3) * unit, top: (label.y + 4.4) * unit, width: (look.id === 'ivory' || look.id === 'love' ? 17 : 15) * unit }}>
             <Engraved unit={unit} light={light} numberOfLines={1} adjust style={[
               theme.typography.stamp,
               { textAlign: 'right', color: look.ink, fontSize: 3.9 * unit, lineHeight: 5.8 * unit, letterSpacing: 0, paddingRight: 0 },

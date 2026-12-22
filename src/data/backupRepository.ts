@@ -27,7 +27,10 @@ import {
   planPhotos,
 } from '../lib/backup';
 import { historySince } from '../lib/friendship';
+import { parseCouple, type Couple } from '../lib/couple';
+import { restoreCouple } from './social/couple';
 import { SHARED_MANIFEST_NAME, mergeShared, parseShared, sharedFileName, withoutSamples } from '../lib/sharedBackup';
+import { isSampleId } from '../lib/sampleIds';
 
 export interface BackupStatus {
   /** False when this build has no Google client id, so backup cannot be offered. */
@@ -62,6 +65,16 @@ export interface BackupRepository {
    * changed, so a reinstall straight after still gets them back). Calls close together become one. Never throws.
    */
   syncSoon(): void;
+  /**
+   * Syncs now if connected (no Google sheet). True once Drive matches the phone, or when there's no Drive to update;
+   * false if it couldn't be reached (try again later). Never throws.
+   */
+  syncNowQuietly(): Promise<boolean>;
+  /**
+   * Something shared was deleted (a message, a couple's or two friends' history): back up a few seconds from now so it
+   * leaves Drive at once, not at the next daily backup, and again on every app open until one gets through. Never throws.
+   */
+  syncUrgently(): void;
 }
 
 const AUTO_SYNC_EVERY_MS = 20 * 60 * 60 * 1000;
@@ -156,11 +169,22 @@ function createBackupRepository(): BackupRepository {
   async function syncShared(folderId: string, remoteByName: Map<string, { id: string; name: string }>) {
     const file = remoteByName.get(SHARED_MANIFEST_NAME);
     let remote = null;
+    let remoteText: string | null = null;
     try {
-      remote = file ? parseShared(await drive.readText(file.id)) : null;
+      remoteText = file ? await drive.readText(file.id) : null;
+      remote = remoteText ? parseShared(remoteText) : null;
     } catch {
       remote = null; // A damaged copy is rewritten from the phone.
     }
+    // Couple mode rides beside the shared pages (`couple`, outside parseShared's fields): the later change wins.
+    let remoteCouple: Couple | null = null;
+    try {
+      const raw = remote && remoteText ? (JSON.parse(remoteText) as { couple?: unknown }).couple : undefined;
+      remoteCouple = raw ? parseCouple(JSON.stringify(raw)) : null;
+    } catch {
+      remoteCouple = null;
+    }
+    const couple = await restoreCouple(remoteCouple);
     const letters = await sharingRepository.letters();
     const plan = mergeShared(
       withoutSamples({
@@ -169,7 +193,7 @@ function createBackupRepository(): BackupRepository {
         given: await sharingRepository.given(),
         people: await sharingRepository.people(),
         removed: await sharingRepository.removedLetters(),
-        messages: (await sharingRepository.allMessages()).map((m) => ({ id: m.id, personId: m.personId, mine: m.mine, kind: m.kind === 'voice' ? 'voice' : m.kind === 'song' ? 'song' : 'text', body: m.body, voicePath: m.voicePath, voiceMs: m.voiceMs, voiceWave: m.voiceWave, at: m.at })),
+        messages: (await sharingRepository.allMessages()).map((m) => ({ id: m.id, personId: m.personId, mine: m.mine, kind: m.kind === 'voice' || m.kind === 'song' || m.kind === 'sticker' || m.kind === 'gif' || m.kind === 'image' ? m.kind : 'text', body: m.body, voicePath: m.voicePath, voiceMs: m.voiceMs, voiceWave: m.voiceWave, at: m.at, ...(m.reply ? { reply: m.reply } : {}) })),
         reactions: await sharingRepository.reactions(),
       }),
       remote,
@@ -244,13 +268,23 @@ function createBackupRepository(): BackupRepository {
         await drive.write(folderId, name, await local.bytes(), mimeOf(path));
       }
     }
-    if (plan.driveChanged) await drive.write(folderId, SHARED_MANIFEST_NAME, JSON.stringify(plan.manifest), 'application/json', file?.id);
+    // A couple with the sample friend stays on this phone, like the sample friend's pages (`withoutSamples`).
+    const coupleOut = couple.updatedAt && !isSampleId(couple.partner) ? couple : null;
+    if (JSON.stringify(coupleOut) !== JSON.stringify(remoteCouple)) plan.driveChanged = true;
+    if (plan.driveChanged) await drive.write(folderId, SHARED_MANIFEST_NAME, JSON.stringify({ ...plan.manifest, ...(coupleOut ? { couple: coupleOut } : {}) }), 'application/json', file?.id);
     // Only after the manifest stops naming them: the files of pages thrown away leave Drive too.
     const gone = new Set(plan.manifest.removed);
+    let filesRemoved = 0;
     for (const f of remoteByName.values()) {
-      const m = /^shared-(.+)-(?:photo|voice)\.[a-z0-9]+$/.exec(f.name);
-      if (m && gone.has(m[1]!)) await drive.remove(f.id);
+      // A page's photo / voice, or a deleted message's recording or keyboard picture.
+      const m = /^shared-(.+)-(?:photo|voice)\.[a-z0-9]+$/.exec(f.name) ?? /^chat-(.+)\.[a-z0-9]+$/.exec(f.name);
+      if (m && gone.has(m[1]!)) {
+        await drive.remove(f.id);
+        filesRemoved++;
+      }
     }
+    // Log line (no contents): how much of Drive's shared copy there is and what left it.
+    console.log('BACKUP', JSON.stringify({ messages: plan.manifest.messages.length, given: plan.manifest.given.length, removed: plan.manifest.removed.length, wrote: plan.driveChanged, filesRemoved }));
   }
 
   function syncNow(): Promise<BackupResult> {
@@ -262,15 +296,27 @@ function createBackupRepository(): BackupRepository {
   }
 
   let soon: ReturnType<typeof setTimeout> | null = null;
-  async function syncQuietly(): Promise<void> {
+  let owedTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The owed backup: done once Drive matches the phone (or there's no Drive). */
+  async function syncOwed(): Promise<void> {
+    const ok = await syncQuietly();
+    console.log('BACKUP', JSON.stringify({ owed: true, ok }));
+    if (ok) await settingsRepository.setBackupOwed(false).catch(() => undefined);
+  }
+  async function syncQuietly(): Promise<boolean> {
     try {
       const info = await settingsRepository.getBackup();
-      if (!googleConfigured || !info.account) return;
+      if (!googleConfigured || !info.account) return true;
       // Never show a Google sheet here: no saved session means wait for "Back up now".
-      if (!restoreGoogleAccount()) return;
+      if (!restoreGoogleAccount()) return false;
+      // A backup already under way may have read the phone before the latest change (a couple's end): let it finish,
+      // then run one that includes it.
+      if (running) await running.catch(() => undefined);
       await syncNow();
+      return true;
     } catch (error) {
       console.warn('[backup] quiet backup failed', error);
+      return false;
     }
   }
 
@@ -284,6 +330,11 @@ function createBackupRepository(): BackupRepository {
     syncNow,
 
     async syncIfDue() {
+      // A deletion still owed to Drive goes first, whatever the last backup's age.
+      if (await settingsRepository.getBackupOwed().catch(() => false)) {
+        await syncOwed();
+        return;
+      }
       try {
         const info = await settingsRepository.getBackup();
         if (info.lastBackupAt && Date.now() - new Date(info.lastBackupAt).getTime() < AUTO_SYNC_EVERY_MS) return;
@@ -298,6 +349,17 @@ function createBackupRepository(): BackupRepository {
       soon = setTimeout(() => {
         soon = null;
         void syncQuietly();
+      }, SYNC_SOON_MS);
+    },
+
+    syncNowQuietly: syncQuietly,
+
+    syncUrgently() {
+      void settingsRepository.setBackupOwed(true).catch(() => undefined);
+      if (owedTimer) clearTimeout(owedTimer);
+      owedTimer = setTimeout(() => {
+        owedTimer = null;
+        void syncOwed();
       }, SYNC_SOON_MS);
     },
   };

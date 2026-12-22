@@ -1,6 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect } from 'react';
-import { Modal, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Modal } from './AppColumn';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import Animated, {
   Easing,
   cancelAnimation,

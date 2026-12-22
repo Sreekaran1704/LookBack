@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Modal } from '../AppColumn';
+import { useWindowDimensions } from '../../hooks/useWindowDimensions';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   Easing,

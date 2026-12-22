@@ -62,11 +62,16 @@ function HandGroup() {
 }
 
 /** The version, the first page again, the privacy policy and how to reach the developer. */
+/** Google's page for its animated Noto emoji, with their licence (CC BY 4.0). */
+const NOTO_EMOJI_URL = 'https://googlefonts.github.io/noto-emoji-animation/';
+
 function AboutGroup() {
   return (
     <ListGroup title="About">
       <ListRow icon="book-outline" label="Version" value={Constants.expoConfig?.version ?? '1.0'} />
       <ListRow icon="sparkles-outline" label="Read the first page again" onPress={() => router.push('/welcome')} />
+      {/* The chat's stickers and reactions are Google's Noto emoji; their licence (CC BY 4.0) asks for this credit. */}
+      <ListRow icon="happy-outline" label="Emoji" value="by Google (Noto)" onPress={() => void overOurApp(() => Linking.openURL(NOTO_EMOJI_URL))} />
     </ListGroup>
   );
 }
@@ -117,6 +122,24 @@ function DeveloperGroup() {
         onPress={async () => { (await import('../dev/notifyDemo')).samSendsMessages(); statusPill.show('Sam is writing…'); }} />
       <ListRow icon="mail-outline" label="Sam gives a memory"
         onPress={async () => { (await import('../dev/notifyDemo')).samGivesMemory(); statusPill.show('Sam is giving you a memory…'); }} />
+      <ListRow icon="heart-outline" label="Sam asks for couple mode"
+        onPress={async () => { (await import('../dev/coupleDemo')).samCouple('ask'); statusPill.show('Sam is asking… see Chat'); }} />
+      <ListRow icon="heart" label="Sam says yes (after you ask Sam)"
+        onPress={async () => { (await import('../dev/coupleDemo')).samCouple('yes'); statusPill.show('Sam is answering…'); }} />
+      <ListRow icon="mail-open-outline" label="Sam's page of today arrives"
+        onPress={async () => { const kind = await (await import('../dev/coupleDemo')).samPageToday(); statusPill.show(`Sam’s page is here (${kind})`); }} />
+      <ListRow icon="heart-circle-outline" label="Sam misses you"
+        onPress={async () => { (await import('../dev/coupleDemo')).samCouple('miss'); statusPill.show('Sam is missing you…'); }} />
+      <ListRow icon="heart-dislike-outline" label="Sam breaks up"
+        onPress={async () => { (await import('../dev/coupleDemo')).samCouple('end'); statusPill.show('Sam is ending it…'); }} />
+      <ListRow icon="return-up-back-outline" label="Sam comes back"
+        onPress={async () => { (await import('../dev/coupleDemo')).samCouple('back'); statusPill.show('Sam is coming back…'); }} />
+      <ListRow icon="play-forward-outline" label="Skip couple waits (3 / 7 days)"
+        onPress={async () => { await (await import('../dev/coupleDemo')).skipCoupleWait(); statusPill.show('Waits skipped'); }} />
+      <ListRow icon="person-remove-outline" label="Sam removes you"
+        onPress={async () => { await (await import('../dev/coupleDemo')).samRemovesYou(); statusPill.show('Sam removed you'); }} />
+      <ListRow icon="ban-outline" label="Skip block wait (7 days)"
+        onPress={async () => { await (await import('../dev/coupleDemo')).skipBlockWait(); statusPill.show('Block wait skipped'); }} />
       <ListRow icon="download-outline" label="Show a download"
         onPress={async () => (await import('../dev/notifyDemo')).downloadDemo()} />
       <ListRow icon="notifications-outline" label="Send test notification"

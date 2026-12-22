@@ -4,7 +4,8 @@
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useWindowDimensions } from '../../hooks/useWindowDimensions';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { holdPager } from '../pagerPosition';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';

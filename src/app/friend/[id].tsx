@@ -1,4 +1,5 @@
 import { GestureDetector } from 'react-native-gesture-handler';
+import { removeFriend } from '../../data/social/postman';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -142,7 +143,7 @@ export default function FriendScreen() {
         confirmIcon="close"
         onConfirm={() => {
           setRemoving(false);
-          void sharingRepository.removePerson(id).then(() => router.dismissTo('/shared'));
+          void removeFriend(id).then(() => router.dismissTo('/shared'));
         }}
         onCancel={() => setRemoving(false)}
       />

@@ -1,10 +1,12 @@
-import { GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import { scheduleOnRN } from 'react-native-worklets';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { BackHandler, Keyboard, KeyboardAvoidingView, ScrollView, Text, View, StyleSheet, useWindowDimensions, type GestureResponderEvent } from 'react-native';
-import Animated, { Easing, FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import { useEffect, useImperativeHandle, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import { ActivityIndicator, BackHandler, Keyboard, KeyboardAvoidingView, ScrollView, Text, View, StyleSheet, type GestureResponderEvent } from 'react-native';
+import { useWindowDimensions } from '../../hooks/useWindowDimensions';
+import Animated, { Easing, FadeInDown, interpolate, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming, type SharedValue } from 'react-native-reanimated';
 import type { IconName } from '../../components/Buttons';
 import { Composer, MessageMenu, ReactionChips, SnippetSheet, VoiceBubble, type SnippetBubble } from '../../components/Chat';
 import { SongCard, SongSheet } from '../../components/Songs';
@@ -14,9 +16,10 @@ import { makeImageFromView, type SkImage } from '@shopify/react-native-skia';
 import { parseSong, type Song } from '../../lib/song';
 import { DiaryDock } from '../../components/DiaryDock';
 import { PersonSeal } from '../../components/PersonSeal';
+import { Raster } from '../../components/scrapbook/Raster';
 import { PressableScale } from '../../components/PressableScale';
 import { ReportSheet } from '../../components/ReportSheet';
-import { PageHeader, usePageContentStyle } from '../../components/Screen';
+import { HAND_TAIL, usePageContentStyle } from '../../components/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { useStatusPill } from '../../components/StatusPill';
@@ -27,25 +30,31 @@ import { deleteForEveryone, deleteForMe, seeChat, sendChat, sendScheduledNow } f
 import { useAppOpen } from '../../hooks/useAppOpen';
 import { useAllEntries, useProfile, useToday } from '../../hooks/useData';
 import { threadLoaded, useGivenPages, useGonePeople, useMessages, usePeople, useReactions, useReceivedLetters } from '../../hooks/useSharing';
-import { canSaveToToday, canUnsend, chatUnlocked, reactionsOn } from '../../lib/chat';
+import { IMAGE_EXTS, canSaveToToday, canUnsend, imageIsGif, type ImageExt, imageSize, parseGif, reactionsOn, replyText, type Gif, type Reply } from '../../lib/chat';
+import { isEmojiCode } from '../../lib/googleEmoji';
+import { GifBubble, ReplyQuote, StickerBubble, stickerWords } from '../../components/ChatStickers';
 import { WrappedGift } from '../../components/GiftWrap';
 import { formatDisplayDate, toLocalDate } from '../../lib/dates';
 import { groupByPerson } from '../../lib/sharedPeople';
 import { mixHex, useTheme, withAlpha } from '../../theme';
 import { EASE_OUT } from '../../components/transitions';
-import { sentWord } from '../../lib/sentStatus';
-import { dustHaptic, holdHaptic } from '../../lib/haptics';
+import { messageWord, sentWord } from '../../lib/sentStatus';
+import { dustHaptic, holdHaptic, selectHaptic } from '../../lib/haptics';
 
 const fileUri = (path: string | null) => (path ? sharingRepository.fileUri(path) : null);
-const SEAL = 48;
+/** The friend's portrait in the chat's header (small, like a messaging app's). */
+const SEAL = 40;
 const THUMB = 56;
 /** The memories are built this long after the chat has opened, out of sight (hidden, so they cost nothing to draw). */
 const MEM_BUILD_MS = 600;
 const MEM_BEHIND = 0;
 /** The chat crumbling to dust (and gathering back), and when the memories start to fall in. */
 const DUST_MS = 1000;
-/** The chat's picture for the dust is taken ahead, once the chat has been still this long. */
-const SNAP_AFTER_MS = 450;
+/**
+ * The chat's picture for the dust is taken ahead, once the chat has been still this long. Taking it draws the whole
+ * chat into a bitmap, so it waits for a real pause, not each gap between flicks (450 ms made scrolling stutter).
+ */
+const SNAP_AFTER_MS = 1500;
 const DROP_AFTER_MS = 380;
 /** Coming back: how long the chat takes to fade in, starting as the cards lift away. */
 const CHAT_BACK_MS = 300;
@@ -81,6 +90,8 @@ export default function PersonScreen() {
   const today = useToday();
   const statusPill = useStatusPill();
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  /** Where each message sits in the thread (its target id → y), for jumping to the one a reply answers. */
+  const itemY = useRef(new Map<string, number>());
   const [memoryMode, setMemoryMode] = useState(false);
   const reduced = useReducedMotion();
   const [openedAt] = useState(() => Date.now());
@@ -108,7 +119,9 @@ export default function PersonScreen() {
   // away while the chat fades back in. (Reduced motion: a plain cross-fade.)
   const chatView = useRef<ComponentRef<typeof View>>(null);
   const [chatSize, setChatSize] = useState({ w: 0, h: 0 });
-  const [dust, setDust] = useState<SkImage | null>(null);
+  /** The dust layer holds the picture itself, so a new picture redraws only it, never the chat's messages. */
+  const dustLayer = useRef<{ set: (image: SkImage) => void } | null>(null);
+  const setDust = (image: SkImage) => dustLayer.current?.set(image);
   const dustP = useSharedValue(0);
   const dustShown = useSharedValue(0);
   // Kept just above nothing (not 0) so its texture is drawn and ready the moment it's needed.
@@ -270,7 +283,10 @@ export default function PersonScreen() {
   const name = group?.name ?? 'Someone';
   const myName = profile?.name || 'me';
   const notFriends = !!person && !person.friends;
-  const canChat = !!person?.friends && chatUnlocked(group?.letters.length ?? 0, given.length);
+  // Friends chat straight away (both added each other); no page has to pass first.
+  const canChat = !!person?.friends;
+  /** The message being answered (shown above the box). */
+  const [replyTo, setReplyTo] = useState<Item | null>(null);
   const fail = (e: unknown) => setProblem(e instanceof Error ? e.message : String(e));
 
   // One thread, both ways, in the order they happened.
@@ -331,8 +347,10 @@ export default function PersonScreen() {
   const chat: Item[] = messages.map((m) => ({
     key: `msg-${m.id}`,
     target: m.id,
-    kind: m.kind === 'voice' ? 'voice' : m.kind === 'song' ? 'song' : 'text',
+    kind: m.kind === 'voice' ? 'voice' : m.kind === 'song' ? 'song' : m.kind === 'sticker' ? 'sticker' : m.kind === 'gif' ? 'gif' : m.kind === 'image' ? 'image' : 'text',
     song: m.kind === 'song' ? songFrom(m.body) : null,
+    gifPic: m.kind === 'gif' ? gifFrom(m.body) : m.kind === 'image' ? keyboardPicture(m.body, fileUri(m.voicePath)) : null,
+    reply: m.reply ?? null,
     mine: m.mine,
     at: m.at,
     date: null,
@@ -349,13 +367,45 @@ export default function PersonScreen() {
       ? `goes ${toLocalDate(new Date(m.at)) === toLocalDate(new Date()) ? '' : `${new Date(m.at).toLocaleDateString([], { weekday: 'short' })} `}${new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
       : new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
     gift: m.opensAt ? { opensAt: m.opensAt, unwrapped: !!m.unwrapped } : null,
-    icon: m.mine ? (ticks[m.state] ?? null) : null,
-    iconOn: m.state === 'seen',
+    // Only a scheduled one keeps an icon; how far the others got is a word under your newest (Snapchat-style).
+    icon: m.mine && m.state === 'scheduled' ? (ticks[m.state] ?? null) : null,
+    iconOn: false,
     state: m.state,
-    label: m.opensAt && !m.mine && !m.unwrapped ? 'A wrapped gift' : m.kind === 'voice' ? 'A voice message' : m.kind === 'song' ? `A song: ${songFrom(m.body)?.title ?? ''}` : m.body,
+    label: m.opensAt && !m.mine && !m.unwrapped ? 'A wrapped gift' : m.kind === 'voice' ? 'A voice message' : m.kind === 'song' ? `A song: ${songFrom(m.body)?.title ?? ''}` : m.kind === 'sticker' ? stickerWords(m.body) : m.kind === 'gif' ? 'A GIF' : m.kind === 'image' ? (imageIsGif(m.body) ? 'A GIF' : 'A sticker') : m.body,
     open: null,
   }));
-  const thread = [...pages, ...chat].sort((a, b) => a.at.localeCompare(b.at));
+  // A sticker this app can't draw (not one of Google's emoji) is left out rather than shown as an empty line.
+  const thread = [...pages, ...chat.filter((it) => it.kind !== 'sticker' || isEmojiCode(it.line))].sort((a, b) => a.at.localeCompare(b.at));
+  // Your newest message says how far it got, in one word: Sending, Sent, Delivered, Opened (updated as ticks arrive).
+  const newestMine = [...chat].reverse().find((it) => it.mine && it.state !== 'scheduled');
+  if (newestMine) {
+    const word = messageWord(newestMine.state as Parameters<typeof messageWord>[0]);
+    if (word) newestMine.foot = `${word} · ${newestMine.foot}`;
+  }
+  /** A reply's quote: who wrote the answered message and a line of it. */
+  const quoteFor = (r: Reply) => ({ who: r.by === 'me' ? 'You' : name, text: r.text });
+  const startReply = (it: Item) => {
+    setReplyTo(it);
+  };
+  /** What goes with a message sent while answering one. */
+  const replyFor = (): Reply | null => replyTo ? { id: replyTo.target, text: replyText(replyTo.kind, replyTo.kind === 'page' ? '' : replyTo.label), by: replyTo.mine ? 'me' : 'you' } : null;
+  const sendWithReply = async (send: (reply: Reply | null) => Promise<void>) => {
+    const reply = replyFor();
+    setReplyTo(null);
+    await send(reply);
+  };
+  const scrollToMessage = (target: string) => {
+    const y = itemY.current.get(target);
+    if (y != null && shownThread.some((it) => it.target === target)) return void scroller.current?.scrollTo({ y: Math.max(0, y - 80), animated: true });
+    // Not loaded yet: load back to it, then go there once it's laid out.
+    const at = thread.find((it) => it.target === target)?.at;
+    if (!at) return;
+    setOldestAt(at);
+    setTimeout(() => {
+      const there = itemY.current.get(target);
+      if (there != null) scroller.current?.scrollTo({ y: Math.max(0, there - 80), animated: true });
+    }, 350);
+  };
   const memThread = [...pages].sort((a, b) => a.at.localeCompare(b.at));
 
   const subtitle = !group
@@ -364,10 +414,26 @@ export default function PersonScreen() {
         ? 'their account is gone · add them again'
         : notFriends
           ? "hasn't added you back yet · pages go once they do"
-          : canChat
-            ? undefined
-            : 'give them a page to start your chat';
+          : undefined;
 
+  // Like WhatsApp: a chat opens with only its newest messages built, and older ones load in pages as you scroll up
+  // near the top, the view held where it was (building a whole long chat at once is what made opening it slow).
+  // `oldestAt` pins the oldest one shown once you've scrolled, so a new message never pushes one out above you.
+  const [oldestAt, setOldestAt] = useState<string | null>(null);
+  const startAt = oldestAt ?? thread[Math.max(0, thread.length - CHAT_PAGE)]?.at ?? '';
+  const shownThread = thread.filter((it) => it.at >= startAt);
+  const olderLeft = shownThread.length < thread.length;
+  /** Set while older messages are being added above: the content's height before, to keep the view still. */
+  const prepending = useRef<number | null>(null);
+  const contentH = useRef(0);
+  const loadOlder = (count = CHAT_PAGE) => {
+    if (!olderLeft || prepending.current !== null) return;
+    const first = thread.length - shownThread.length;
+    prepending.current = contentH.current;
+    // If nothing changes size, don't stay stuck waiting for it.
+    setTimeout(() => { prepending.current = null; }, 1000);
+    setOldestAt(thread[Math.max(0, first - count)]?.at ?? null);
+  };
   /** How many items the thread had when it last scrolled to the newest. */
   const shownCount = useRef(-1);
   // Only what can be shown goes into the picture (not a page no longer in your diary, a wrapped gift, a message not yet sent).
@@ -394,7 +460,8 @@ export default function PersonScreen() {
         key: t.key,
         mine: t.mine,
         who: t.mine ? myName : name,
-        text: t.kind === 'text' ? t.line : null,
+        // A sticker or GIF goes into the picture as a word (it can't be drawn offline).
+        text: t.kind === 'text' ? t.line : t.kind === 'sticker' ? '🐰 Sticker' : t.kind === 'gif' ? 'GIF' : t.kind === 'image' ? 'Sticker' : null,
         voiceMs: t.voiceMs,
         voiceWave: t.voiceWave,
         page: t.kind === 'page' ? { date: t.date ? formatDisplayDate(t.date) : 'a page', line: t.line, photo: t.photo } : null,
@@ -427,9 +494,8 @@ export default function PersonScreen() {
         accessibilityLabel={`${name}'s profile`}
       >
         <View>
-          {/* The film portrait is an SVG painted on the CPU (~33 ms the first time). It is drawn with the rest of the page
-              before the page moves; held back until after the slide, it cost a 56 ms frame as the page came to rest. */}
-          <PersonSeal name={group.name} portrait={group.portrait} size={SEAL} hole={colors.desk} />
+          {/* The face is one painted picture (cached): as live SVG it cost 73 ms frames as the chat opened (2026-12-15). */}
+          <PersonSeal name={group.name} portrait={group.portrait} size={SEAL} hole={colors.desk} painted />
           {best ? <Text style={{ position: 'absolute', right: -6, bottom: -4, fontSize: 16 }}>❤️</Text> : null}
         </View>
       </PressableScale>
@@ -448,8 +514,13 @@ export default function PersonScreen() {
         <Animated.View ref={chatView} collapsable={false} pointerEvents={memoryMode ? 'none' : 'auto'} style={[{ flex: 1 }, chatListStyle]}
           onLayout={(e) => setChatSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
         {/* Their name and portrait stay at the top while the chat scrolls under them, like a messaging app. */}
-        <View style={{ paddingTop: insets.top + spacing.lg, paddingHorizontal: spacing.gutter + spacing.xs, paddingBottom: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: withAlpha(colors.gilt, 0.45) }}>
-          <PageHeader title={name} subtitle={subtitle} accent={colors.gilt} buddy={false} emblem={emblem} />
+        {/* Compact, like a messaging app (2026-12-15: the big title and stamp left little room for the conversation). */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingTop: insets.top + spacing.sm, paddingHorizontal: spacing.gutter, paddingBottom: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: withAlpha(colors.gilt, 0.45) }}>
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={1} style={[typography.heading, { color: colors.gilt, fontSize: 26, lineHeight: 32 }]}>{name}{HAND_TAIL}</Text>
+            {subtitle ? <Text numberOfLines={1} style={[typography.caption, { color: colors.onDeskMuted, fontSize: 15, lineHeight: 20 }]}>{subtitle}</Text> : null}
+          </View>
+          {emblem}
         </View>
         <ScrollView
           ref={scroller}
@@ -458,13 +529,23 @@ export default function PersonScreen() {
           keyboardShouldPersistTaps="handled"
           onScroll={({ nativeEvent }) => {
             scrollY.current = nativeEvent.contentOffset.y;
+            // Near the top: the next page of older messages.
+            if (open.ready && !memoryMode && userScrolled.current && nativeEvent.contentOffset.y < nativeEvent.layoutMeasurement.height * 0.75) loadOlder();
             if (userScrolled.current) followsNewest.current = nativeEvent.contentSize.height - nativeEvent.layoutMeasurement.height - nativeEvent.contentOffset.y <= 24;
           }}
-          onScrollBeginDrag={() => { userScrolled.current = true; snap.current = null; }}
+          onScrollBeginDrag={() => { userScrolled.current = true; snap.current = null; if (!oldestAt && startAt) setOldestAt(startAt); }}
           onScrollEndDrag={() => takeSnapLater()}
           onMomentumScrollEnd={() => takeSnapLater()}
           scrollEventThrottle={32}
-          onContentSizeChange={() => {
+          onContentSizeChange={(_w, h) => {
+            const before = prepending.current;
+            contentH.current = h;
+            // Older messages went in above: move down by what they added, so what you were reading stays put.
+            if (before !== null && h !== before) {
+              prepending.current = null;
+              scroller.current?.scrollTo({ y: scrollY.current + (h - before), animated: false });
+              return;
+            }
             // Built before it slides in: start it at the newest, so the page arrives whole.
             if (!open.ready) { scroller.current?.scrollToEnd({ animated: false }); shownCount.current = thread.length; return; }
             // To the newest only when something new arrives (or on opening): picking messages changes the size too,
@@ -479,13 +560,16 @@ export default function PersonScreen() {
           <View>
           {thread.length ? (
             <View style={{ gap: spacing.md }}>
-              {thread.map((it) =>
+              {olderLeft ? <ActivityIndicator color={colors.gilt} style={{ paddingVertical: spacing.sm }} /> : null}
+              {shownThread.map((it) =>
                 (
-                  <FlipItem key={it.key} flip={chatFlip} id={it.key} layer={it.kind === 'page'}>
+                  // Where each one sits, so tapping a reply's quote can scroll to the message it answers.
+                  <View key={it.key} onLayout={(e) => { itemY.current.set(it.target, e.nativeEvent.layout.y); }}>
+                  <FlipItem flip={chatFlip} id={it.key} layer={it.kind === 'page'}>
                     <Bubble
                       fresh={!reduced && Date.parse(it.at) >= openedAt}
                       mine={it.mine}
-                      bare={it.kind === 'song' && !!it.song}
+                      bare={(it.kind === 'song' && !!it.song) || it.kind === 'sticker' || ((it.kind === 'gif' || it.kind === 'image') && !!it.gifPic)}
                       label={it.label}
                       picked={selecting && savable(it) ? picked.includes(it.key) : null}
                       dimmed={selecting && !savable(it)}
@@ -493,14 +577,23 @@ export default function PersonScreen() {
                       // One tap: a page opens, a message gets the reaction bar. Long press: add to today's memory, delete.
                       onPress={selecting ? () => toggle(it) : (it.open ?? (person?.friends ? (e) => holdOpen(it, e, REACT_SHEET_H, setReactFor) : null))}
                       onLongPress={selecting ? null : (e) => { holdHaptic(); seeHint(); holdOpen(it, e, MENU_SHEET_H, setMenu); }}
+                      // Drag it to the right to answer it, like WhatsApp.
+                      onSwipeReply={canChat && !selecting && it.state !== 'scheduled' ? () => startReply(it) : null}
                     >
-                      {it.kind === 'text' && it.gift ? (
+                      {it.reply ? <ReplyQuote {...quoteFor(it.reply)} onPress={() => scrollToMessage(it.reply!.id)} /> : null}
+                      {it.kind === 'sticker' ? (
+                        <StickerBubble name={it.line} />
+                      ) : it.kind === 'gif' || it.kind === 'image' ? (
+                        // A keyboard sticker (transparent) sits on the page; a GIF gets its rounded frame.
+                        it.gifPic ? <GifBubble gif={it.gifPic} plain={it.kind === 'image' && !it.gifPic.title} /> : <Text style={[typography.caption, { color: colors.inkMuted }]}>a GIF</Text>
+                      ) : it.kind === 'text' && it.gift ? (
                         <WrappedGift opensAt={it.gift.opensAt} mine={it.mine} unwrapped={it.gift.unwrapped} name={name}
                           onUnwrap={() => void sharingRepository.unwrap(it.target).catch(fail)}>
-                          <Text style={[typography.hand, { color: colors.ink, fontSize: 19, lineHeight: 24 }]}>{it.line}</Text>
+                          <Text style={[typography.print, { color: colors.ink, fontSize: 16, lineHeight: 22 }]}>{it.line}</Text>
                         </WrappedGift>
                       ) : it.kind === 'text' ? (
-                        <Text style={[typography.hand, { color: colors.ink, fontSize: 19, lineHeight: 24 }]}>{it.line}</Text>
+                        // Upright print: the handwriting face was hard to read in a chat (2026-12-15).
+                        <Text style={[typography.print, { color: colors.ink, fontSize: 16, lineHeight: 22 }]}>{it.line}</Text>
                       ) : it.kind === 'voice' ? (
                         <VoiceBubble uri={it.voiceUri} wave={it.voiceWave} ms={it.voiceMs} from={it.mine ? null : { name, portrait: group?.portrait ?? null }} to={name} />
                       ) : it.kind === 'song' ? (
@@ -523,7 +616,7 @@ export default function PersonScreen() {
                         </View>
                       )}
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, marginTop: 2 }}>
-                        <Text numberOfLines={1} style={[typography.caption, { color: it.kind === 'song' && it.song ? colors.onDeskMuted : colors.inkMuted, fontSize: 13, lineHeight: 17, flex: 1, textAlign: 'right' }]}>
+                        <Text numberOfLines={1} style={[typography.caption, { color: (it.kind === 'song' && it.song) || it.kind === 'sticker' || it.kind === 'gif' || it.kind === 'image' ? colors.onDeskMuted : colors.inkMuted, fontSize: 13, lineHeight: 17, flex: 1, textAlign: 'right' }]}>
                           {it.foot}
                         </Text>
                         {it.icon ? <Ionicons name={it.icon} size={15} color={it.iconOn ? colors.gilt : it.kind === 'song' && it.song ? colors.onDeskMuted : colors.inkMuted} /> : null}
@@ -537,12 +630,13 @@ export default function PersonScreen() {
                       onRemoveMine={person?.friends ? () => sendChat(id, { kind: 'react', target: it.target, emoji: '' }).catch(fail) : undefined}
                     />
                   </FlipItem>
+                  </View>
                 ),
               )}
             </View>
           ) : group ? (
             <Text style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
-              Give them a page and your chat starts here: theirs on the left, yours on the right.
+              Say hello: theirs on the left, yours on the right.
             </Text>
           ) : null}
           {problem ? (
@@ -573,7 +667,11 @@ export default function PersonScreen() {
                 if (then) requestAnimationFrame(() => requestAnimationFrame(then));
               }}
             >
-              <PageHeader title={`You & ${name}`} accent={colors.gilt} buddy={false} emblem={emblem} />
+              {/* The name on the left, the portrait on the right, like the chat's own header (the user's ask, 2026-12-15). */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.xl }}>
+                <Text numberOfLines={1} style={[typography.heading, { color: colors.gilt, fontSize: 26, lineHeight: 32, flex: 1 }]}>{`You & ${name}`}{HAND_TAIL}</Text>
+                {emblem}
+              </View>
               {memThread.length ? (
                 <View style={{ gap: spacing.xl }}>
                   {memThread.map((it, i) => (
@@ -590,11 +688,7 @@ export default function PersonScreen() {
             </ScrollView>
           </Animated.View>
         ) : null}
-        {dust && chatSize.w ? (
-          <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, dustStyle]}>
-            <Dust image={dust} width={chatSize.w} height={chatSize.h} progress={dustP} />
-          </Animated.View>
-        ) : null}
+        {chatSize.w ? <DustLayer ref={dustLayer} width={chatSize.w} height={chatSize.h} progress={dustP} style={dustStyle} /> : null}
         {/* Docked over the chat's foot (the tip, the picking line, the message box): inside the chat's column, not
             hung above the bar's dock, so Android hands touches to the text box (outside its parent's bounds a tap only
             focused it: the cursor never moved to where you tapped or dragged it). */}
@@ -623,8 +717,15 @@ export default function PersonScreen() {
               again cost the way back its first frame, and folding it made Android re-measure its text box. */}
           {open.ready && canChat && !selecting ? (
             <View pointerEvents={memoryMode ? 'none' : 'auto'} style={memoryMode ? { position: 'absolute', left: 0, right: 0, bottom: 0, opacity: 0 } : null}>
-            <Composer onSendText={(text, options) => sendChat(id, { kind: 'text', text, sendAt: options?.sendAt, opensAt: options?.opensAt }).then(() => true, (error) => { fail(error); return false; })} onSendVoice={(v) => sendChat(id, { kind: 'voice', uri: v.uri, ms: v.ms, wave: v.wave }).catch(fail)}
-              onSong={() => setSongs(true)} />
+            <Composer onSendText={(text, options) => sendWithReply((reply) => sendChat(id, { kind: 'text', text, sendAt: options?.sendAt, opensAt: options?.opensAt }, reply)).then(() => true, (error) => { fail(error); return false; })}
+              onSendVoice={(v) => void sendWithReply((reply) => sendChat(id, { kind: 'voice', uri: v.uri, ms: v.ms, wave: v.wave }, reply)).catch(fail)}
+              onSong={() => setSongs(true)}
+              onPicture={(p) => {
+                const ext = pictureExt(p.mime);
+                if (ext) void sendWithReply((reply) => sendChat(id, { kind: 'image', uri: p.uri, w: p.width, h: p.height, ext }, reply)).catch(fail);
+              }}
+              replying={replyTo ? { who: replyTo.mine ? 'yourself' : name, text: replyText(replyTo.kind, replyTo.kind === 'page' ? '' : replyTo.label) } : null}
+              onCancelReply={() => setReplyTo(null)} />
             </View>
           ) : null}
           </View>
@@ -685,6 +786,7 @@ export default function PersonScreen() {
               }
             : null
         }
+        onReply={canChat && menu && menu.state !== 'scheduled' ? () => { const it = menu; setMenu(null); letGo(); startReply(it); } : null}
         onSendNow={menu?.state === 'scheduled' ? () => {
           const target = menu.target;
           setMenu(null);
@@ -753,6 +855,26 @@ export default function PersonScreen() {
 }
 
 /** A song message's body (JSON) → the song, or null if it can't be read. */
+/** The kind of file a keyboard picture is, from its type (null: not one we send). */
+function pictureExt(mime: string): ImageExt | null {
+  const ext = mime === 'image/jpeg' ? 'jpg' : mime.replace('image/', '');
+  return IMAGE_EXTS.find((e) => e === ext) ?? null;
+}
+
+/** A keyboard picture as something GifBubble draws (a GIF keeps the title 'gif', so it gets its frame). */
+function keyboardPicture(body: string, uri: string | null): Gif | null {
+  const size = imageSize(body);
+  return size && uri ? { url: uri, w: size.w, h: size.h, title: imageIsGif(body) ? 'gif' : '' } : null;
+}
+
+function gifFrom(body: string): Gif | null {
+  try {
+    return parseGif(JSON.parse(body));
+  } catch {
+    return null;
+  }
+}
+
 function songFrom(body: string): Song | null {
   try {
     return parseSong(JSON.parse(body));
@@ -765,9 +887,13 @@ interface Item {
   key: string;
   /** What a reaction is on: the page's gift id or the message's id (the same on both phones). */
   target: string;
-  kind: 'page' | 'text' | 'voice' | 'song';
+  kind: 'page' | 'text' | 'voice' | 'song' | 'sticker' | 'gif' | 'image';
   /** A song message's song (lib/song.ts). */
   song?: Song | null;
+  /** A GIF message's picture. */
+  gifPic?: Gif | null;
+  /** The message this one answers. */
+  reply?: Reply | null;
   mine: boolean;
   at: string;
   date: string | null;
@@ -845,8 +971,68 @@ const MENU_SHEET_H = 380;
 const REACT_SHEET_H = 110;
 const LIFT_MARGIN = 56;
 
-function Bubble({ fresh, mine, onPress, onLongPress, picked, held = false, dimmed = false, label, bare = false, children }: {
+/** How far a message is dragged to the right before letting go answers it. */
+const REPLY_PULL = 64;
+/** Messages built at a time, like WhatsApp's pages (the newest first, older as you scroll up). */
+const CHAT_PAGE = 30;
+/** The furthest it follows the finger. */
+const REPLY_MAX = 96;
+
+/**
+ * Drag a message to the right to reply (like WhatsApp): it follows the finger (with a little resistance), a reply
+ * arrow fades in behind it, a tick when it's far enough, and letting go there opens the reply strip; it slides back
+ * either way, with no bounce. Only a rightward drag starts it (a scroll or a leftward drag passes through), and it starts sooner than
+ * the page's swipe back, which still works from the space between messages.
+ */
+function SwipeToReply({ onReply, children }: { onReply: () => void; children: ReactNode }) {
+  const { colors } = useTheme();
+  const x = useSharedValue(0);
+  const armed = useSharedValue(false);
+  const pan = usePanGesture({
+    activeOffsetX: 12,
+    failOffsetX: -10,
+    failOffsetY: [-14, 14],
+    onUpdate: (e) => {
+      const t = Math.max(0, e.translationX);
+      // Follows the finger at first, then drags behind it.
+      const shown = t < REPLY_PULL ? t : REPLY_PULL + (REPLY_MAX - REPLY_PULL) * (1 - Math.exp(-(t - REPLY_PULL) / 60));
+      x.set(shown);
+      const past = shown >= REPLY_PULL;
+      if (past !== armed.get()) {
+        armed.set(past);
+        if (past) scheduleOnRN(selectHaptic);
+      }
+    },
+    onDeactivate: (e) => {
+      if (armed.get() && !e.canceled) scheduleOnRN(onReply);
+      armed.set(false);
+      // Slides back, no bounce (the user's call).
+      x.set(withTiming(0, { duration: 180, easing: EASE_OUT }));
+    },
+  });
+  const moving = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
+  const arrow = useAnimatedStyle(() => ({
+    opacity: interpolate(x.get(), [16, REPLY_PULL], [0, 1], 'clamp'),
+    transform: [{ scale: interpolate(x.get(), [16, REPLY_PULL, REPLY_MAX], [0.5, 1, 1.12], 'clamp') }],
+  }));
+  return (
+    <GestureDetector gesture={pan}>
+      <View>
+        <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, bottom: 0, justifyContent: 'center' }, arrow]}>
+          <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: withAlpha(colors.gilt, 0.3) }}>
+            <Ionicons name="arrow-undo" size={18} color={colors.giltBright} />
+          </View>
+        </Animated.View>
+        <Animated.View style={moving}>{children}</Animated.View>
+      </View>
+    </GestureDetector>
+  );
+}
+
+function Bubble({ fresh, mine, onPress, onLongPress, onSwipeReply = null, picked, held = false, dimmed = false, label, bare = false, children }: {
   fresh: boolean;
+  /** Dragged to the right past `REPLY_PULL`: answer it. */
+  onSwipeReply?: (() => void) | null;
   mine: boolean;
   onPress: ((e: GestureResponderEvent) => void) | null;
   onLongPress: ((e: GestureResponderEvent) => void) | null;
@@ -866,16 +1052,26 @@ function Bubble({ fresh, mine, onPress, onLongPress, picked, held = false, dimme
       // Bare (a song): no bubble round it, just the record on the page (a ring only while it's picked).
       style={bare ? { padding: spacing.xs, borderRadius: 16, borderWidth: picked || held ? 2 : 0, borderColor: held ? colors.giltBright : colors.onDesk, opacity: dimmed ? 0.45 : 1 } : {
         padding: spacing.sm,
-        borderRadius: 16,
-        borderBottomLeftRadius: mine ? 16 : 4,
-        borderBottomRightRadius: mine ? 4 : 16,
-        backgroundColor: mine ? mixHex(colors.panel, colors.gilt, 0.32) : colors.panel,
-        borderWidth: picked || held ? 2 : 1,
-        borderColor: held ? colors.giltBright : picked ? colors.ink : mine ? withAlpha(colors.gilt, 0.55) : withAlpha(colors.ink, 0.12),
-        boxShadow: theme.shadow(undefined, 1),
         opacity: dimmed ? 0.45 : 1,
       }}
     >
+      {/* The bubble's paper, still, as a texture under the words: its blurred shadow with uneven corners (the tail) is
+          drawn through a software mask, and drawn live it was re-made and uploaded every frame of a scroll
+          (2026-12-15 trace). What's inside (a playing wave, a countdown) stays live on top. */}
+      {bare ? null : (
+        <Raster style={StyleSheet.absoluteFill}>
+          <View style={{
+            flex: 1,
+            borderRadius: 16,
+            borderBottomLeftRadius: mine ? 16 : 4,
+            borderBottomRightRadius: mine ? 4 : 16,
+            backgroundColor: mine ? mixHex(colors.panel, colors.gilt, 0.32) : colors.panel,
+            borderWidth: picked || held ? 2 : 1,
+            borderColor: held ? colors.giltBright : picked ? colors.ink : mine ? withAlpha(colors.gilt, 0.55) : withAlpha(colors.ink, 0.12),
+            boxShadow: theme.shadow(undefined, 1),
+          }} />
+        </Raster>
+      )}
       {children}
       {/* Picking bubbles to quote: a tick in the corner. */}
       {picked !== null ? (
@@ -885,15 +1081,35 @@ function Bubble({ fresh, mine, onPress, onLongPress, picked, held = false, dimme
       ) : null}
     </View>
   );
+  const pressable = onPress || onLongPress ? (
+    <PressableScale onPress={onPress ?? undefined} onLongPress={onLongPress ?? undefined} delayLongPress={350} accessibilityRole="button" accessibilityLabel={label}
+      accessibilityHint={onSwipeReply ? 'Drag right to reply. Long press to react, reply, add it to today\'s memory or delete it' : "Long press to react, add it to today's memory or delete it"}>
+      {body}
+    </PressableScale>
+  ) : (
+    body
+  );
   return (
     <Animated.View entering={fresh ? arrive : undefined} style={{ width: '82%', alignSelf: mine ? 'flex-end' : 'flex-start' }}>
-      {onPress || onLongPress ? (
-        <PressableScale onPress={onPress ?? undefined} onLongPress={onLongPress ?? undefined} delayLongPress={350} accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Long press to react, add it to today's memory or delete it">
-          {body}
-        </PressableScale>
-      ) : (
-        body
-      )}
+      {onSwipeReply ? <SwipeToReply onReply={onSwipeReply}>{pressable}</SwipeToReply> : pressable}
+    </Animated.View>
+  );
+}
+
+/**
+ * The chat's picture crumbling to dust, laid over it (kept just above nothing so it is ready). It keeps the picture in
+ * its own state: as the chat page's state, each new picture re-rendered every message (a 28 ms frame after a scroll).
+ */
+function DustLayer({ ref, width, height, progress, style }: {
+  ref: Ref<{ set: (image: SkImage) => void } | null>;
+  width: number; height: number; progress: SharedValue<number>; style: ReturnType<typeof useAnimatedStyle>;
+}) {
+  const [image, setImage] = useState<SkImage | null>(null);
+  useImperativeHandle(ref, () => ({ set: setImage }), []);
+  if (!image) return null;
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
+      <Dust image={image} width={width} height={height} progress={progress} />
     </Animated.View>
   );
 }

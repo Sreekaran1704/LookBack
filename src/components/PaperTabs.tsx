@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { WaveformIcon } from './WaveformIcon';
 import { Fragment, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { tapHaptic } from '../lib/haptics';
 import { control, useTheme, withAlpha } from '../theme';
@@ -45,6 +46,14 @@ export function useBarPaper(): { bg: string; ink: string; muted: string; texture
   const theme = useTheme();
   if (theme.dark) return { bg: theme.nav.strip, ink: theme.nav.ink, muted: theme.nav.inkMuted, texture: 0.16 };
   return { bg: theme.colors.panel, ink: theme.colors.ink, muted: withAlpha(theme.colors.ink, MUTED_INK), texture: 0.32 };
+}
+
+/** The bottom bar's own paper: the bar paper, except in couple view by lamplight, where it is plum with light ink. */
+export function useNavPaper(): { bg: string; ink: string; muted: string; texture: number } {
+  const theme = useTheme();
+  const paper = useBarPaper();
+  const plum = theme.couple?.bar;
+  return plum ? { ...plum, texture: 0.16 } : paper;
 }
 
 /** Height of the bar and the gap under it (without the room for the phone's own bar). */
@@ -95,7 +104,7 @@ export function PaperTabs({
   const { barH, maxW } = useBarMetrics();
   const places = items.length + (center ? 1 : 0);
   const slot = places > 0 ? rowW / places : 0;
-  const bar = useBarPaper();
+  const bar = useNavPaper();
   const hasCenter = !!center;
   // The wash follows the pages; with a middle place it glides over it between the pages either side.
   const washStyle = useAnimatedStyle(() => {
@@ -224,7 +233,7 @@ function BarItem({ tab, index, slide, barH }: { tab: PaperTab; index: number; sl
   const { colors, typography } = theme;
   // The bar's own ink (dark on cream by day, light engraving at night); the pages you're not on are a softer ink,
   // still plainly readable.
-  const { ink, muted, bg } = useBarPaper();
+  const { ink, muted, bg } = useNavPaper();
   const on = tab.active || !!tab.primary;
   const { icon: iconSize, label: labelSize } = useBarMetrics();
   const litStyle = useAnimatedStyle(() => ({ opacity: slide ? Math.max(0, 1 - Math.abs(slide.get() - index)) : 1 }));

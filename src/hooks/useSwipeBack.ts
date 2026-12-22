@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useRef } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { useWindowDimensions } from './useWindowDimensions';
 import { usePanGesture } from 'react-native-gesture-handler';
 import { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';

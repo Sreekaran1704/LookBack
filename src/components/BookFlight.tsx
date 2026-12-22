@@ -2,7 +2,8 @@ import { CharmLayer } from './CharmArt';
 import type { Charm } from '../lib/charmCollection';
 import { router } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import Svg, { Path } from 'react-native-svg';
 import Animated, {
   Easing,

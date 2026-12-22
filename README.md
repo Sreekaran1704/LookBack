@@ -22,23 +22,31 @@ Every day you add one small thing to your diary: a line about your day, a quote,
 - **Voice memories.** Record up to a minute on a little cassette deck. Your voice becomes a polaroid with its waveform on it; tap to listen.
 - **Your years on a shelf.** Every year is a diary standing in a wooden cupboard, showing its age. Tap one and it flies off the shelf and opens onto that year's pile of memories; "Tidy up" sorts them by month.
 - **Charms and streaks.** Every day you write hangs a charm on that month's little leather diary. Your streak shows on Home as a strip of gold-stamped days, and this month's charms are worn on your portrait.
-- **Find anything.** Search your diary, see each year as a calendar of stamps, and when the year ends, get it back bound as "Your year".
+- **Scan a handwritten page.** It becomes the page's photo, and its words are typed out for you to check, spelling fixed.
+- **Your voice, in words.** Turn it on and every voice memory is written out on its polaroid.
+- **Find anything.** Search your diary by word, friend or month, or by meaning ("a rainy day" finds the page about getting soaked), see each year as a calendar of stamps, and when the year ends, get it back bound as "Your year".
 - **Letters to future you.** Write something now and choose when it opens.
 - **Pick your paper and cassette.** Cream, peach, rose, lemon, mint, sky or lavender, by day or by lamplight, and one of six cassettes, which also becomes the app icon.
 - **Your portrait.** Make yourself as a frame of film: skin, face, eyes, hair (including afro, coils, locs and braids), head coverings, clothes and film stock. Every option is open to everyone.
 
 ### Friends
 
-- **Add friends by QR code.** Scan each other's code (or send your code as a picture). You're friends once you've both added each other.
+- **Add friends by username.** Pick your @username once, find a friend by theirs, or scan each other's code. Requests wait in one place, and you're friends once you've both said yes.
+- **Couple mode.** With someone special: each day's page goes to them, theirs arrives in an envelope on Home (words, a cassette or a photo peeking out), a couple streak counts the days you both wrote to each other, and you can send a Miss you. The paper gets its own little print and the cassette turns into a love tape. Couple view hides everyone else; ending it deletes what you shared, from your Drive too.
 - **Give a page.** It goes straight from your phone to theirs, end-to-end encrypted. If their phone can't be reached, it waits sealed so that only their phone can open it, for a week at most.
-- **Chat.** Once a page has passed between you: messages, voice messages, songs and reactions, with "seen" ticks. Save a bit of a chat to today's page as a little snapshot.
+- **Chat.** As soon as you're friends: messages, voice messages, songs, reactions, and stickers and GIFs straight from your keyboard. Swipe a message right to reply. Each message says Sent, Delivered or Opened as it happens, and your newest chat is at the top. Save a bit of a chat to today's page as a little snapshot.
+- **Send it later, or locked.** Pick a time for a message to go, or send it now wrapped as a gift that can't be opened until then.
+- **Alerts that look like your friend.** "Sam sent you a message", with their portrait, even when LookBack is closed (the server never sees the words).
 - **Who you were with.** Mention friends on a page and send it to them when you seal it.
+- **Block, and delete for good.** Block someone quietly and change your mind within 7 days. Deleted messages, and everything two friends shared once both remove each other, leave your Drive backup at once.
 
 ### Around the app
 
 - **Gentle reminders.** One notification on days that have a memory from an earlier year, at the time you choose. Never on other days.
 - **A cassette that misses you.** The app icon cracks, dents or snaps (depending on your cassette) the longer today's page stays empty.
 - **Home-screen widgets.** Today's page in one tap, and "From your person": the latest page from someone you love.
+- **Any screen.** From a narrow cover screen to an open foldable or a tablet, the diary keeps its shape.
+- **Private by design.** Scanning, voice to text and search by meaning all run on your phone; nothing you write or say leaves it.
 - **Smooth.** Runs at 120 Hz on phones that support it.
 
 ## Install (Android)

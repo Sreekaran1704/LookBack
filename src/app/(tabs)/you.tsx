@@ -1,10 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useFriendNumber } from '../../hooks/useSharing';
+import { useBlockedPeople, useFriendNumber } from '../../hooks/useSharing';
 import { router } from 'expo-router';
 import { memo, useEffect, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { ListGroup, ListRow, Toggle } from '../../components/ListParts';
+import { CoupleGroup } from '../../components/Couple';
+import { BlockedRow } from '../../components/Blocked';
+import { UsernameSheet } from '../../components/FriendSheets';
+import { useAccountUsername } from '../../components/UsernameField';
 import { useNavScroll } from '../../components/NavBar';
 import { PersonSeal } from '../../components/PersonSeal';
 import { PressableScale } from '../../components/PressableScale';
@@ -34,6 +38,9 @@ function YouScreen() {
   const sealed = useCapsules().filter((c) => c.opensOn > today).length;
   const [account, setAccount] = useState<AccountStatus | null>(null);
   const [launchSound, setLaunchSound] = useState(false);
+  const { name: username, looking: findingUsername } = useAccountUsername();
+  const [pickingName, setPickingName] = useState(false);
+  const blockedCount = useBlockedPeople().length;
   useEffect(() => {
     const load = () => {
       accountRepository.getStatus().then(setAccount, () => undefined);
@@ -64,6 +71,9 @@ function YouScreen() {
           <ListRow icon="mail-outline" label="Letters to future you" value={sealed ? `${sealed} sealed` : undefined} onPress={() => router.push('/capsule/new')} />
         </ListGroup>
 
+        {/* Couple mode: ask a friend, and once you're together, the view on Home (or end it). */}
+        {account?.findable ? <CoupleGroup /> : null}
+
         {/* What you hear and say, apart from the pages themselves. */}
         <ListGroup title="Sound & voice">
           <ModelFeatureRow feature={voiceWords} icon="mic-outline" label="Turn voice into text"
@@ -77,8 +87,13 @@ function YouScreen() {
         <ReminderGroup />
 
         <ListGroup title="Account">
+          {/* Only once there's a sharing account: a username is how friends find you. */}
+          {account?.findable ? <ListRow icon="at-outline" label="Username" value={username ? `@${username}` : findingUsername ? '…' : 'Pick one'} onPress={username || findingUsername ? undefined : () => setPickingName(true)} /> : null}
           <ListRow icon="logo-google" label="Backup" value={accountValue} onPress={() => router.push('/account')} />
+          {/* Only while someone is blocked: who, how long until your chats with them go, Unblock. */}
+          {blockedCount ? <BlockedRow /> : null}
         </ListGroup>
+        <UsernameSheet visible={pickingName && !username} onClose={() => setPickingName(false)} />
 
         <ListGroup>
           <ListRow icon="settings-outline" label="Settings" onPress={() => router.push('/settings')} />

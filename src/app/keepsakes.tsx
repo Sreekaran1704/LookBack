@@ -7,8 +7,8 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from "react-native";
+import { useWindowDimensions } from "../hooks/useWindowDimensions";
 import Animated, {
   type SharedValue,
   runOnJS,

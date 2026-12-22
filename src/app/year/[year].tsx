@@ -3,7 +3,8 @@ import { usePhotoUsable } from '../../hooks/usePhotoUsable';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { memo, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useWindowDimensions } from '../../hooks/useWindowDimensions';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -119,6 +120,10 @@ export default function YearScreen() {
   const [revealed, setRevealed] = useState(false);
   const [windowTop, setWindowTop] = useState(0);
   const [pileTop, setPileTop] = useState(0);
+  const [viewH, setViewH] = useState(0);
+  // Where the pile starts in the scroll content: the foot of the title block (`pileTop` is measured inside
+  // `LiteShadows`' own view, so it reads 0).
+  const [titleFoot, setTitleFoot] = useState(0);
   const { height: screenH } = useWindowDimensions();
 
   const contentW = width - spacing.xl * 2;
@@ -142,6 +147,10 @@ export default function YearScreen() {
   const pileOverhang = Math.max(0, polaroidHeight(cardW * MINIATURE, sizes.polaroidBorder, sizes.polaroidCaption) / MINIATURE - cardH)
     * Math.max(scrap.scatterScale * itemW / cardW, 1);
 
+  const pillSpace = useSearchPillSpace();
+  // The room under the title down to the search button: a short pile spreads to fill it (not a band of empty paper).
+  const pileRoom = viewH && titleFoot ? Math.max(0, viewH - titleFoot - pillSpace - spacing.xl - pileOverhang) : 0;
+
   const { groups, items, scatterH, tidyH, headers, monthRows } = useMemo(() => {
     const months = groupByMonth(entries);
     const tidied = tidyLayout(
@@ -164,6 +173,7 @@ export default function YearScreen() {
         scale: scrap.scatterScale,
         rowRatio: scrap.scatterRowRatio,
         maxTilt: scrap.scatterTilt,
+        minHeight: pileRoom,
       },
     );
     const pileIndex = new Map(shuffled.map((e, i) => [e.id, i]));
@@ -204,7 +214,7 @@ export default function YearScreen() {
       tidyH: tidied.height,
       headers: tidied.headers,
     };
-  }, [entries, itemW, cellH, cardW, cardH, contentW, headerH, indexColumns, indexWidth, scrap]);
+  }, [entries, itemW, cellH, cardW, cardH, contentW, headerH, indexColumns, indexWidth, scrap, pileRoom]);
 
   // Each month's keepsake, as far as it got (this month's still building).
   const { items: awards } = useCharms();
@@ -280,7 +290,6 @@ export default function YearScreen() {
   };
   const pageContent = usePageContentStyle({ gap: false, thumbBar: true });
   const insets = useSafeAreaInsets();
-  const pillSpace = useSearchPillSpace();
 
   return (
     <Animated.View style={[{ flex: 1 }, coveredStyle]} onLayout={() => setDrawn(true)}>
@@ -289,6 +298,7 @@ export default function YearScreen() {
       <ScrollView
         ref={scroll}
         style={{ flex: 1 }}
+        onLayout={(e) => setViewH(e.nativeEvent.layout.height)}
         scrollEventThrottle={64}
         onScroll={(e) => {
           const step = Math.floor(e.nativeEvent.contentOffset.y / WINDOW_STEP) * WINDOW_STEP;
@@ -296,7 +306,7 @@ export default function YearScreen() {
         }}
         contentContainerStyle={pageContent}
       >
-        <View style={{ marginBottom: spacing.xxl }}>
+        <View style={{ marginBottom: spacing.xxl }} onLayout={(e) => setTitleFoot(e.nativeEvent.layout.y + e.nativeEvent.layout.height + spacing.xxl)}>
           <PageHeader
             title={String(year)}
             count={entries.length}

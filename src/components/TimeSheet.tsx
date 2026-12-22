@@ -1,6 +1,7 @@
 import { useRef, useState, type ComponentRef } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Modal } from './AppColumn';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { tapHaptic } from '../lib/haptics';
 import { useTheme, withAlpha } from '../theme';

@@ -9,6 +9,7 @@
  */
 
 import { isSampleId } from './sampleIds';
+import { parseReply } from './chat';
 
 export const SHARED_MANIFEST_NAME = 'shared.json';
 export const SHARED_VERSION = 1;
@@ -44,13 +45,15 @@ export interface SharedPerson {
   portrait: string | null;
   friends: boolean;
 }
-/** A chat message (text, voice or a song, kept as JSON in `body`; reactions travel separately). Voice files: `chat/<id>.<ext>` → `chat-<id>.<ext>`. */
+/** A chat message (text, voice, a song or a GIF kept as JSON in `body`, a sticker's name; reactions travel separately). Voice files: `chat/<id>.<ext>` → `chat-<id>.<ext>`. */
 export interface SharedMessage {
   id: string;
   personId: string;
   mine: boolean;
-  kind: 'text' | 'voice' | 'song';
+  kind: 'text' | 'voice' | 'song' | 'sticker' | 'gif' | 'image';
   body: string;
+  /** What it answers (only when it answers something): { id, text, by } from the backed-up phone's side. */
+  reply?: { id: string; text: string; by: 'me' | 'you' };
   voicePath: string | null;
   voiceMs: number | null;
   voiceWave: number[] | null;
@@ -153,17 +156,18 @@ export function parseShared(json: string): SharedManifest {
     .map((p) => ({ id: p.id as string, name: p.name as string, addedAt: str(p.addedAt) ? p.addedAt : '', publicKey: strOrNull(p.publicKey), portrait: strOrNull(p.portrait), friends: p.friends === true }));
   const removed = Array.isArray(raw.removed) ? (raw.removed as unknown[]).filter(str) : [];
   const messages: SharedMessage[] = list(raw.messages)
-    .filter((m) => str(m.id) && ID.test(m.id) && str(m.personId) && str(m.at) && (m.kind === 'text' || m.kind === 'voice' || m.kind === 'song'))
+    .filter((m) => str(m.id) && ID.test(m.id) && str(m.personId) && str(m.at) && (m.kind === 'text' || m.kind === 'voice' || m.kind === 'song' || m.kind === 'sticker' || m.kind === 'gif' || m.kind === 'image'))
     .map((m) => ({
       id: m.id as string,
       personId: m.personId as string,
       mine: m.mine === true,
-      kind: m.kind as 'text' | 'voice' | 'song',
+      kind: m.kind as SharedMessage['kind'],
       body: str(m.body) ? m.body : '',
       voicePath: str(m.voicePath) && sharedFileName(m.voicePath) ? m.voicePath : null,
       voiceMs: numOrNull(m.voiceMs),
       voiceWave: Array.isArray(m.voiceWave) ? (m.voiceWave as unknown[]).filter((v): v is number => typeof v === 'number').slice(0, 200) : null,
       at: m.at as string,
+      ...(parseReply(m.reply) ? { reply: parseReply(m.reply)! } : {}),
     }));
   const reactions: SharedReaction[] = list(raw.reactions)
     .filter((r) => str(r.target) && str(r.from) && str(r.emoji) && str(r.at))
@@ -214,6 +218,8 @@ export function mergeShared(local: Omit<SharedManifest, 'version' | 'messages' |
 
   const given = new Map<string, SharedGiven>();
   for (const g of [...(remote?.given ?? []), ...local.given]) {
+    // A give forgotten on some phone (two friends who both removed each other, a couple's end) stays forgotten.
+    if (removed.has(g.id)) continue;
     const seen = given.get(g.id);
     if (!seen || (GIVEN_RANK[g.state] ?? 0) >= (GIVEN_RANK[seen.state] ?? 0)) given.set(g.id, g);
   }

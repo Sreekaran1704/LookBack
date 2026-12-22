@@ -4,11 +4,14 @@ import { sameDayPairs } from '../../lib/sameDay';
 import { reviewAvailable } from '../../lib/yearReview';
 import { CapsuleArrival } from '../../components/CapsuleLetters';
 import { HomeDays, HomeGreeting, HomeTiles } from '../../components/HomeParts';
+import { CoupleHome, useHomePartner } from '../../components/Couple';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { SectionLabel } from '../../components/ListParts';
 import { useCapsules } from '../../hooks/useCapsules';
 import { router } from 'expo-router';
 import { memo, useCallback, useRef, useState, type ComponentRef } from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { useWindowDimensions } from '../../hooks/useWindowDimensions';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { useHomeTopRequest, useNavScroll } from '../../components/NavBar';
 import { usePageContentStyle } from '../../components/Screen';
@@ -97,6 +100,9 @@ function MemoriesScreen() {
           <HomeGreeting today={today} name={profile?.name ?? ''} portrait={profile?.portrait ?? null} />
         </View>
 
+        {/* Couple view: the two of you, your partner's page of today, Miss you. */}
+        <CoupleHome today={today} />
+
         {/* The heart of it: on a day something comes back, the letters lead; otherwise today's page does. */}
         {comesBack ? (
           <View>
@@ -109,7 +115,7 @@ function MemoriesScreen() {
 
         {comesBack ? todayPage : null}
 
-        {entries.length > 0 ? <HomeDays entries={entries} today={today} /> : null}
+        {entries.length > 0 ? <StreakFold entries={entries} today={today} /> : null}
 
         {/* No "For later" heading over one tile, and no "Your years · Open" row: the tile says what it is, and Years is
             in the bar. */}
@@ -142,3 +148,26 @@ function lettersLabel(count: number): string {
 // opens a page the router hands it a new route object, which rebuilt the whole page once (Settings: 90 ms, the stutter at
 // the end of the first swipe to it). The page reads everything it needs through hooks, so its props never matter.
 export default memo(MemoriesScreen, () => true);
+
+/**
+ * The streak card; in couple view (the user's mockup) a slim "Writing streak" row on the page, which opens to the
+ * card on a tap.
+ */
+function StreakFold({ entries, today }: { entries: Parameters<typeof HomeDays>[0]['entries']; today: string }) {
+  const theme = useTheme();
+  const couple = useHomePartner();
+  const [open, setOpen] = useState(false);
+  if (!couple) return <HomeDays entries={entries} today={today} />;
+  const { colors, typography, spacing } = theme;
+  return (
+    <View style={{ gap: spacing.md }}>
+      <Pressable onPress={() => setOpen((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: open }}
+        style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.md, paddingHorizontal: spacing.lg, borderRadius: 12,
+          backgroundColor: theme.couple?.soft ?? colors.panel }}>
+        <Text style={[typography.stamp, { color: colors.onDesk, flex: 1, fontSize: 17, letterSpacing: 3 }]}>WRITING STREAK</Text>
+        <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={20} color={colors.onDesk} />
+      </Pressable>
+      {open ? <HomeDays entries={entries} today={today} /> : null}
+    </View>
+  );
+}

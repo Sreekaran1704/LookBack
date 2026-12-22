@@ -18,7 +18,6 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookFlightProvider } from '../components/BookFlight';
-import { AddBackArrival } from '../components/AddBackArrival';
 import { GiftArrival } from '../components/GiftArrival';
 import { Intro } from '../components/Intro';
 import { NavBar, NavBarProvider } from '../components/NavBar';
@@ -31,7 +30,8 @@ import { preloadLook, ScreenThemeHold, ThemeProvider, useFrontTheme } from '../c
 import { afterCalmFrames } from '../components/calmFrames';
 import { scheduleAppIconSync, syncAppIcon } from '../device/appIcon';
 import { backupRepository, capsulesRepository, entriesRepository, settingsRepository } from '../data';
-import { startPostman } from '../data/social/postman';
+import { startPostman, sweepBlocked } from '../data/social/postman';
+import { startCouple } from '../data/social/couple';
 import { preloadEntries, preloadShowKeepsakes, useAllEntries, useToday } from '../hooks/useData';
 import { configureNotifications, isRequestingNotificationPermission, refreshReminders, refreshWritingReminders } from '../notifications/scheduler';
 import { WRITING_KIND } from '../notifications/writingPlanner';
@@ -40,6 +40,7 @@ import { refreshPersonWidget, refreshWidget } from '../widget';
 import { sharingRepository } from '../data/sharingRepository';
 import { latestTour, whatsNewToShow, type WhatsNewCard } from '../lib/whatsNew';
 import { lockPhonePortrait } from '../lib/orientation';
+import { AppColumn } from '../components/AppColumn';
 
 // Phones stay upright (from code, not the manifest: see `lockPhonePortrait`), before the first screen draws.
 lockPhonePortrait();
@@ -90,6 +91,7 @@ export default function RootLayout() {
   useEffect(() => {
     let cancelled = false;
     let stopModels: (() => void) | null = null;
+    let stopCouple: (() => void) | null = null;
     (async () => {
       try {
         await entriesRepository.count(); // opens + migrates the database
@@ -104,6 +106,10 @@ export default function RootLayout() {
           void scheduleAppIconSync(); // the icon's mood keeps up while the app stays closed
           // Open your inbox, so people can give you pages (and pages waiting for them can go).
           startPostman().catch(() => undefined);
+          // Couple mode: your page goes to your partner, and an end that's due happens.
+          stopCouple = startCouple();
+          // People blocked 7 days ago: what you shared with them goes.
+          void sweepBlocked().catch(() => undefined);
           // The on-phone models, when turned on: voice memories in words (Whisper), search by meaning (mpnet).
           Promise.all([import('../ml/voiceWords'), import('../ml/meaningIndex')]).then(([v, m]) => {
             if (cancelled) return;
@@ -120,6 +126,7 @@ export default function RootLayout() {
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         refresh();
+        void sweepBlocked().catch(() => undefined);
         backupRepository.syncIfDue();
       } else if (state === 'background' && !isRequestingNotificationPermission()) {
         // The icon's bunny changes mood only while the app is closed (see device/appIcon).
@@ -132,6 +139,15 @@ export default function RootLayout() {
       if (kind === 'memory' || kind === 'test') router.navigate('/');
       // Someone has a page for you: open Shared, where it arrives (LookBack coming online fetches it from their phone).
       else if (kind === 'page-offer') router.navigate('/shared');
+      // Someone asked to be friends: Chat, with the Requests window open.
+      else if (kind === 'friend-request') router.navigate({ pathname: '/shared', params: { requests: '1' } });
+      // Couple mode (iPhone; Android's are drawn by modules/lookback-notify and open through their link).
+      else if (kind === 'couple') {
+        const data = response.notification.request.content.data;
+        const url = typeof data?.url === 'string' ? data.url : '';
+        if (url.includes('/person/') && typeof data?.person === 'string') router.push(`/person/${data.person}`);
+        else router.navigate(url.endsWith('/shared') ? '/shared' : '/');
+      }
       // A page that came in while LookBack was in the background: open it.
       else if (kind === 'page-kept') {
         const gift = response.notification.request.content.data?.gift;
@@ -176,6 +192,7 @@ export default function RootLayout() {
     return () => {
       cancelled = true;
       stopModels?.();
+      stopCouple?.();
       appState.remove();
       tapped.remove();
       unsubEntries();
@@ -192,7 +209,10 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider>
         <SafeAreaProvider>
-          <AppShell loading={(!fontsLoaded && !fontError) || !ready} error={startupError} />
+          {/* On an open foldable or a tablet, a phone-sized column in the middle (AppColumn). */}
+          <AppColumn>
+            <AppShell loading={(!fontsLoaded && !fontError) || !ready} error={startupError} />
+          </AppColumn>
         </SafeAreaProvider>
       </ThemeProvider>
     </GestureHandlerRootView>
@@ -304,7 +324,6 @@ function AppShell({ loading, error }: { loading: boolean; error: string | null }
       <NavBar />
       <KeepsakeRevealHost />
       <GiftArrival />
-      <AddBackArrival />
       {news.length > 0 ? <WhatsNewSheet visible version={APP_VERSION} cards={news} onDone={closeNews} /> : null}
       </NavBarProvider>
       {fadeFrom ? (

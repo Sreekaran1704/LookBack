@@ -1,6 +1,6 @@
 import {
   CASSETTE_HEIGHT, CASSETTE_HUB_RADIUS, CASSETTE_HUB_X, CASSETTE_HUB_Y, CASSETTE_WIDTH,
-  cassetteFace, cassetteScrews, cassetteWindowPanels, reelRadii,
+  cassetteFace, cassetteScrews, heart, cassetteWindowPanels, reelRadii,
 } from './cassetteFaces';
 import { BRUSHED_GRAIN, BRUSHED_SHADE, CASSETTE_FOOT, CLEAR_BACK, CLEAR_GLASS, DOOR_TOOLING, FACE_PRINT, LABEL_GRAIN, SHELL_SPECKLE, SHELL_TOOLING } from './cassetteFinishes';
 import type { CassetteStyle } from './cassettes';
@@ -47,8 +47,10 @@ export function cassetteHub(style: CassetteStyle, x: number, y: number) {
   const r = CASSETTE_HUB_RADIUS;
   const teeth = Array.from({ length: 6 }, (_, i) =>
     `<path d="M${n(x - 0.55)} ${n(y - 3.55)}h1.1l-0.2 1.75h-0.7Z" fill="url(#${id})" transform="rotate(${i * 60 + 12} ${x} ${y})"/>`).join('');
-  const spokes = Array.from({ length: 3 }, (_, i) =>
-    `<path d="M${n(x - 0.35)} ${n(y - r + 0.55)}h0.7v1.1h-0.7Z" fill="#2A2C30" opacity="0.55" transform="rotate(${i * 120 + 70} ${x} ${y})"/>`).join('');
+  // The love cassette's hub carries three little hearts in place of the moulded spokes.
+  const spokes = Array.from({ length: 3 }, (_, i) => style.id === 'love'
+    ? `<path d="${heart(x, y - r + 1.05, 1.15)}" fill="${style.accent}" transform="rotate(${i * 120 + 70} ${x} ${y})"/>`
+    : `<path d="M${n(x - 0.35)} ${n(y - r + 0.55)}h0.7v1.1h-0.7Z" fill="#2A2C30" opacity="0.55" transform="rotate(${i * 120 + 70} ${x} ${y})"/>`).join('');
   return `<defs><radialGradient id="${id}" cx="0.36" cy="0.32" r="0.8">
       <stop offset="0" stop-color="#FFFFFF"/><stop offset="0.45" stop-color="${face.hub}"/><stop offset="1" stop-color="${face.hubEdge}"/>
     </radialGradient></defs>
@@ -159,7 +161,7 @@ export function cassetteArtwork(style: CassetteStyle, played: number, showHubs =
       <circle cx="${x}" cy="${y}" r="1.4" fill="url(#screwMetal)" stroke="#2E3236" stroke-opacity="0.55" stroke-width="0.14"/>
       <g transform="rotate(${turn} ${x} ${y})"><path d="M${n(x - 0.8)} ${y}h1.6M${x} ${n(y - 0.8)}v1.6" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="0.3" transform="translate(0.1 0.12)"/><path d="M${n(x - 0.8)} ${y}h1.6M${x} ${n(y - 0.8)}v1.6" stroke="#25292D" stroke-width="0.3"/></g>`;
   }).join('');
-  const print = style.id === 'ivory' || style.id === 'retro'
+  const print = style.id === 'ivory' || style.id === 'retro' || style.id === 'love'
     ? marks + labelPrint(style, face.label) + paper
     : metal ? FACE_PRINT.metal(branded, finish) : FACE_PRINT[style.id](branded) + paper;
 

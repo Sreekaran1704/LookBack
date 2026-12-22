@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { addBackRequests, gonePeople, incomingGifts, outgoingHeard, outgoingProblem, outgoingProgress, outgoingState, subscribePostman, type GiftProblem, type GiftState, type IncomingGift } from '../data/social/postman';
-import { sharingRepository, type ChatRow, type GivenPage, type OutboxItem, type Person, type Reaction, type ReceivedLetter } from '../data/sharingRepository';
+import { sharingRepository, type BlockedPerson, type ChatRow, type GivenPage, type OutboxItem, type Person, type Reaction, type ReceivedLetter } from '../data/sharingRepository';
 
 /** Reads something from the sharing tables, again whenever they change. */
 function useShared<T>(read: () => Promise<T>, initial: T): T {
@@ -25,6 +25,8 @@ function useShared<T>(read: () => Promise<T>, initial: T): T {
 }
 const EMPTY: never[] = [];
 export const usePeople = (): Person[] => useShared(() => sharingRepository.people(), EMPTY);
+/** You → Blocked, newest first. */
+export const useBlockedPeople = (): BlockedPerson[] => useShared(() => sharingRepository.blockedPeople(), EMPTY);
 
 /** The number on your own stamp: how many friends you have (people who added each other), two digits ("03"). */
 export function useFriendNumber(): string {
@@ -38,13 +40,17 @@ export const useReactions = (): Reaction[] => useShared(() => sharingRepository.
 /** Unread messages per person. */
 export const useUnreadMessages = (): Map<string, number> => useShared(() => sharingRepository.unreadMessages(), NO_UNREAD);
 const NO_UNREAD = new Map<string, number>();
+/** Each friend's newest message (the Chat list's order, and its line under their name). */
+export const useLatestMessages = (): Map<string, ChatRow> => useShared(() => sharingRepository.latestMessages(), NO_LATEST);
+const NO_LATEST = new Map<string, ChatRow>();
 /**
  * Each person's thread as last read, so a chat opens with its messages in the very first frame (it slides in whole,
  * nothing pops in after). `warmThreads` fills it ahead, from the Chat page.
  */
 const messageCache = new Map<string, ChatRow[]>();
 const givenCache = new Map<string, GivenPage[]>();
-const shownMessages = (rows: ChatRow[]) => rows.filter((m) => m.kind === 'text' || m.kind === 'voice' || m.kind === 'song');
+const SHOWN = new Set<ChatRow['kind']>(['text', 'voice', 'song', 'sticker', 'gif', 'image']);
+const shownMessages = (rows: ChatRow[]) => rows.filter((m) => SHOWN.has(m.kind));
 const readMessages = (personId: string) => sharingRepository.messages(personId).then((v) => {
   const rows = shownMessages(v);
   messageCache.set(personId, rows);

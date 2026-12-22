@@ -1,4 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
+import { useCouplePartnerInView } from '../hooks/useCouple';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { revealKeepsake } from '../components/KeepsakeReveal';
 import { MentionSheet, MentionSuggest } from '../components/MentionSheet';
@@ -8,7 +9,8 @@ import { usePeople } from '../hooks/useSharing';
 import { completeMention, finishedMentions, mentionLine, mentionSuggestions, toggleMention, typingMention, type Mention } from '../lib/mentions';
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import { useAfterTransition } from '../hooks/useAfterTransition';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { PillButton } from '../components/Buttons';
@@ -102,7 +104,9 @@ export default function EntryScreen() {
   }, []);
   const [mentions, setMentions] = useState<Mention[]>([]);
   const [notify, setNotify] = useState<string[]>([]);
-  const friends = usePeople().filter((p) => p.friends);
+  // Couple view: only your partner to mention or send it to.
+  const partnerInView = useCouplePartnerInView();
+  const friends = usePeople().filter((p) => p.friends && (!partnerInView || p.id === partnerInView));
   // "@an" being typed at the end of the words: the friends it could be.
   const typing = typingMention(text);
   const suggestions = typing && friends.length ? mentionSuggestions(friends, typing.query, mentions) : [];

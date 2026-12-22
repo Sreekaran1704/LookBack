@@ -9,7 +9,7 @@ import Animated, {
   withSpring
 } from 'react-native-reanimated';
 import { selectHaptic } from '../lib/haptics';
-import { CASSETTE_STYLES, PAPERS, cassetteStyle, useTheme, withAlpha, type CassetteStyleId, type Paper, type PaperTone } from '../theme';
+import { CASSETTE_STYLES, PAPERS, cassetteStyle, mixHex, useTheme, withAlpha, type CassetteStyleId, type Paper, type PaperTone } from '../theme';
 import type { IconName } from './Buttons';
 import { usePageActive } from './PageActive';
 import { holdPager } from './pagerPosition';
@@ -417,7 +417,7 @@ export function CassettePicker({ value, onChange, onPlaying }: {
   /** The reels are turning (the card around it stops being a still texture meanwhile). */
   onPlaying?: (playing: boolean) => void;
 }) {
-  const { colors, spacing, radii, typography, motion } = useTheme();
+  const { colors, spacing, radii, typography, motion, couple } = useTheme();
   // A tap on the picked cassette (big or small) plays it for a moment: its reels turn, then stop.
   const [play, setPlay] = useState(0);
   const playing = play > 0;
@@ -447,8 +447,11 @@ export function CassettePicker({ value, onChange, onPlaying }: {
       {previewWidth > 0 ? (
         <View style={{
           alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radii.card,
-          backgroundColor: '#222528',
-          backgroundImage: 'radial-gradient(ellipse at 43% 16%, #4A4540 0%, #2C2D2E 55%, #1D2125 100%)',
+          // Couple view: the same lit stage in the paper's dye and envelope ink.
+          backgroundColor: couple ? couple.back : '#222528',
+          backgroundImage: couple
+            ? `radial-gradient(ellipse at 43% 16%, ${couple.dye} 0%, ${mixHex(couple.back, '#000000', 0.1)} 55%, ${mixHex(couple.back, '#000000', 0.4)} 100%)`
+            : 'radial-gradient(ellipse at 43% 16%, #4A4540 0%, #2C2D2E 55%, #1D2125 100%)',
           borderWidth: 1, borderColor: withAlpha(colors.gilt, 0.6),
           boxShadow: 'inset 0px 2px 9px rgba(0,0,0,0.42)',
         }}>

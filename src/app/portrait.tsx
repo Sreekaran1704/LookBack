@@ -1,7 +1,8 @@
 import { CharmLayer } from '../components/CharmArt';
 import { router } from 'expo-router';
 import { memo, useEffect, useMemo, useState } from 'react';
-import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BirthdaySheet } from '../components/BirthdaySheet';

@@ -3,28 +3,62 @@ import { useEffect, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { useTheme, withAlpha } from '../theme';
+import { mixHex, useTheme, withAlpha } from '../theme';
 import { usePageActive } from './PageActive';
 import { PressableScale } from './PressableScale';
-import { BarBadge, BarButton, BarCapsule, BarCard, HAND_TAIL, useInkCard, type BarSlot } from './Screen';
+import { BarButton, BarCapsule, BarCard, HAND_TAIL, useInkCard, type BarSlot } from './Screen';
+import { Stitches } from './PaperTabs';
+import { Texture } from './scrapbook/Texture';
 import { EASE_IN, EASE_OUT } from './transitions';
+import { WALNUT_DARK } from '../theme/keepsake';
 
-/** The icon disc beside each choice. */
-const ICON = 40;
+/**
+ * The box is a bento of tiles sized by how much each matters (the user's ask, 2026-12-18): the most important choice
+ * (`size`, highest first) is a full-width tile on top, under it the next as a half-width tile and the last two as
+ * quarter tiles. Username leads, unless someone is waiting: then Requests does.
+ */
+const HERO_H = 86;
+const ROW_H = 98;
+const TILE_RADIUS = 18;
+/** Medallion and name sizes for the big, wide and small tiles. */
+const TILE_ICON = [54, 40, 36] as const;
+const TILE_NAME = [21, 17, 14] as const;
 
 interface Choice {
   key: string;
   label: string;
+  /** The one or two words under its round button. */
+  short: string;
+  /** How much it matters, 0–1: its round button is this share of the largest. */
+  size: number;
   detail: string;
   icon: keyof typeof Ionicons.glyphMap;
   onPress: () => void;
+  /** A number waiting (friend requests): a gilt badge on the icon. */
+  count?: number;
 }
 
-/** The round button's size. */
+/** The round Add friend button's size. */
 const ROUND = 48;
 
-/** `slot`: a labelled "Add friend" capsule there instead of the round button (Chat, beside Search). */
-export function AddFriendDial({ bottom, choices, slot }: { bottom: number; choices: readonly Choice[]; slot?: BarSlot }) {
+/** The gilt count on a choice's icon and on the Add friend button (friend requests waiting). */
+function CountBadge({ count }: { count: number }) {
+  const { colors, typography } = useTheme();
+  if (count <= 0) return null;
+  return (
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={{ position: 'absolute', top: -6, right: -8, minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10,
+        backgroundColor: colors.gilt, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.paperWhite }}>
+      <Text style={[typography.small, { color: WALNUT_DARK, fontSize: 12, lineHeight: 15, fontVariant: ['lining-nums'] }]}>{count > 99 ? '99+' : String(count)}</Text>
+    </View>
+  );
+}
+
+/**
+ * `slot`: a labelled "Add friend" capsule there instead of the round button (Chat, beside Search). `badge`: friend
+ * requests waiting, shown on the button so they're seen without opening it.
+ */
+export function AddFriendDial({ bottom, choices, slot, badge = 0 }: { bottom: number; choices: readonly Choice[]; slot?: BarSlot; badge?: number }) {
   const theme = useTheme();
   const bar = useInkCard();
   const { colors, typography, spacing } = theme;
@@ -70,27 +104,11 @@ export function AddFriendDial({ bottom, choices, slot }: { bottom: number; choic
       <Animated.View pointerEvents={open ? 'box-none' : 'none'} accessibilityElementsHidden={!open} importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
         style={[{ position: 'absolute', left: spacing.gutter, right: spacing.gutter, bottom: bottom + (slot?.height ?? ROUND) + spacing.md, maxWidth: 410, alignSelf: 'center', transformOrigin: 'right bottom' }, sheet]}>
         <BarCard raster={false} radius={20} style={{ paddingTop: spacing.lg, paddingBottom: spacing.sm, paddingHorizontal: spacing.md }}>
-          <View style={{ paddingHorizontal: spacing.xs, gap: 2, marginBottom: spacing.sm }}>
-            <Text accessibilityRole="header" style={[typography.stamp, { color: colors.gilt, letterSpacing: 2 }]}>ADD A FRIEND</Text>
-            <Text style={[typography.caption, { color: bar.muted }]}>{`Swap codes once, then pages go phone to phone${HAND_TAIL}`}</Text>
-          </View>
-          {choices.map((choice, i) => (
-            <View key={choice.key}>
-              {i > 0 ? <View style={{ height: StyleSheet.hairlineWidth * 2, marginLeft: ICON + spacing.md + spacing.sm, backgroundColor: withAlpha(colors.gilt, 0.28) }} /> : null}
-              <PressableScale onPress={() => pick(choice)} accessibilityRole="button" accessibilityLabel={`${choice.label}. ${choice.detail}`}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 68, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm }}>
-                <BarBadge size={ICON}><Ionicons name={choice.icon} size={19} color={bar.ink} /></BarBadge>
-                <View style={{ flex: 1 }}>
-                  <Text style={[typography.label, { color: bar.ink }]}>{`${choice.label}${HAND_TAIL}`}</Text>
-                  <Text style={[typography.small, { color: bar.muted }]}>{`${choice.detail}${HAND_TAIL}`}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={15} color={withAlpha(colors.gilt, 0.9)} />
-              </PressableScale>
-            </View>
-          ))}
+          <Text accessibilityRole="header" style={[typography.stamp, { color: colors.gilt, letterSpacing: 2, paddingHorizontal: spacing.xs, marginBottom: spacing.md }]}>ADD A FRIEND</Text>
+          <Bento choices={choices} onPick={pick} />
         </BarCard>
       </Animated.View>
-      <PressableScale accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={open ? 'Close Add friend' : 'Add friend'}
+      <PressableScale accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={open ? 'Close Add friend' : badge ? `Add friend, ${badge} ${badge === 1 ? 'request' : 'requests'}` : 'Add friend'}
         onPress={() => setOpen((value) => !value)} style={slot ? { position: 'absolute', left: slot.left, bottom } : { position: 'absolute', right: spacing.gutter, bottom }}>
         {slot ? (
           <BarCapsule width={slot.width} height={slot.height} icon="person-add-outline" label={open ? 'Close' : 'Add friend'}>
@@ -109,7 +127,87 @@ export function AddFriendDial({ bottom, choices, slot }: { bottom: number; choic
             </Animated.View>
           </BarButton>
         )}
+        {open ? null : <CountBadge count={badge} />}
       </PressableScale>
+    </View>
+  );
+}
+
+/** A gilt-ringed disc with the choice's icon in gilt, like a medallion pressed into the tile. */
+function Medallion({ icon, size, count }: { icon: Choice['icon']; size: number; count?: number }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: withAlpha(colors.gilt, 0.12), borderWidth: 1, borderColor: withAlpha(colors.gilt, 0.55) }}>
+      <View pointerEvents="none" style={{ position: 'absolute', left: 3, right: 3, top: 3, bottom: 3, borderRadius: size / 2,
+        borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(colors.gilt, 0.3) }} />
+      <Ionicons name={icon} size={Math.round(size * 0.46)} color={colors.gilt} />
+      <CountBadge count={count ?? 0} />
+    </View>
+  );
+}
+
+/** One tile of the bento: the bar's paper lifted a touch off the card, its grain, a gilt rule and a soft shadow. */
+function Tile({ choice, rank, onPick, style }: { choice: Choice; rank: 0 | 1 | 2; onPick: (choice: Choice) => void; style: object }) {
+  const theme = useTheme();
+  const bar = useInkCard();
+  const { colors, typography, spacing } = theme;
+  const face = mixHex(bar.bg, '#FFFFFF', theme.dark ? 0.05 : 0.3);
+  const name = (
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+      style={[typography.label, { color: bar.ink, fontSize: TILE_NAME[rank], lineHeight: Math.round(TILE_NAME[rank] * 1.2),
+        textAlign: rank === 2 ? 'center' : 'left', alignSelf: 'stretch' }]}>
+      {`${rank === 0 ? choice.label : choice.short}${HAND_TAIL}`}
+    </Text>
+  );
+  const detail = rank === 2 ? null : (
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={[typography.small, { color: bar.muted, fontSize: 13, lineHeight: 17, fontStyle: 'italic', alignSelf: 'stretch' }]}>
+      {`${choice.detail}${HAND_TAIL}`}
+    </Text>
+  );
+  return (
+    <PressableScale onPress={() => onPick(choice)} accessibilityRole="button"
+      accessibilityLabel={`${choice.label}${choice.count ? `, ${choice.count} waiting` : ''}. ${choice.detail}`}
+      style={[{ borderRadius: TILE_RADIUS, backgroundColor: face, boxShadow: theme.shadow(undefined, rank === 0 ? 1.6 : 1.2), overflow: 'visible' }, style]}>
+      <Texture kind="paper" opacity={bar.texture} radius={TILE_RADIUS} />
+      <Stitches radius={TILE_RADIUS} inset={5} />
+      {rank === 0 ? (
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md }}>
+          <Medallion icon={choice.icon} size={TILE_ICON[0]} count={choice.count} />
+          <View style={{ flex: 1, gap: 2 }}>{name}{detail}</View>
+          <Ionicons name="arrow-forward" size={20} color={withAlpha(colors.gilt, 0.85)} />
+        </View>
+      ) : rank === 1 ? (
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm }}>
+          <Medallion icon={choice.icon} size={TILE_ICON[1]} count={choice.count} />
+          <View style={{ flex: 1, gap: 1 }}>{name}{detail}</View>
+        </View>
+      ) : (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingHorizontal: spacing.xs }}>
+          <Medallion icon={choice.icon} size={TILE_ICON[2]} count={choice.count} />
+          {name}
+        </View>
+      )}
+    </PressableScale>
+  );
+}
+
+/** The choices laid out by importance: one full width, then one half and two quarters. */
+function Bento({ choices, onPick }: { choices: readonly Choice[]; onPick: (choice: Choice) => void }) {
+  const { spacing } = useTheme();
+  // Highest first; a stable sort keeps the given order between equals.
+  const [first, second, ...rest] = [...choices].sort((a, b) => b.size - a.size);
+  if (!first) return null;
+  const gap = spacing.sm;
+  return (
+    <View style={{ gap, marginBottom: spacing.sm }}>
+      <Tile choice={first} rank={0} onPick={onPick} style={{ height: HERO_H }} />
+      {second || rest.length ? (
+        <View style={{ flexDirection: 'row', height: ROW_H, gap }}>
+          {second ? <Tile choice={second} rank={1} onPick={onPick} style={{ flex: 2 }} /> : null}
+          {rest.slice(0, 2).map((choice) => <Tile key={choice.key} choice={choice} rank={2} onPick={onPick} style={{ flex: 1 }} />)}
+        </View>
+      ) : null}
     </View>
   );
 }

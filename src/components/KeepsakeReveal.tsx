@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Modal } from './AppColumn';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useCharms } from '../hooks/useCharms';
 import { useProfile, useShowKeepsakes, useToday } from '../hooks/useData';

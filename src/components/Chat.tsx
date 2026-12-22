@@ -2,7 +2,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { makeImageFromView, ImageFormat, Skia, type SkImage } from '@shopify/react-native-skia';
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal } from './AppColumn';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { REACTIONS, TEXT_MAX, deliveryOptions, laterEnough, type DeliveryMode } from '../lib/chat';
 import { useBarPaper } from './PaperTabs';
@@ -23,6 +25,8 @@ import { sheetIn } from './transitions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVoiceTextOffer } from './VoiceTextOffer';
 import { WaveformIcon } from './WaveformIcon';
+import { GoogleEmoji } from './ChatStickers';
+import { acceptKeyboardPictures, onKeyboardPicture, type KeyboardPicture } from '../../modules/lookback-keyboard';
 import { openTranscriber } from '../ml/transcribe';
 import { voiceWords } from '../ml/voiceWords';
 import { cleanTranscript } from '../lib/transcript';
@@ -44,7 +48,15 @@ const fmt = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms %
 /** How a message goes: at a later moment (`sendAt`, ISO), or now as a time bomb they can't open until `opensAt`. */
 export interface SendOptions { sendAt: string | null; opensAt: string | null }
 
-export function Composer({ onSendText, onSendVoice, onSong, disabled }: { onSendText: (text: string, options?: SendOptions) => Promise<boolean>; onSendVoice: (v: VoiceDraft) => void; onSong?: () => void; disabled?: boolean }) {
+export function Composer({ onSendText, onSendVoice, onSong, onPicture, replying = null, onCancelReply, disabled }: {
+  onSendText: (text: string, options?: SendOptions) => Promise<boolean>; onSendVoice: (v: VoiceDraft) => void; onSong?: () => void;
+  /** A sticker or GIF sent from the keyboard (Gboard's own), straight into the chat. */
+  onPicture?: (picture: KeyboardPicture) => void;
+  /** The message being answered (like WhatsApp): shown above the box until sent or cancelled. */
+  replying?: { who: string; text: string } | null;
+  onCancelReply?: () => void;
+  disabled?: boolean;
+}) {
   const theme = useTheme();
   const { colors, spacing, typography, control } = theme;
   const bar = useBarPaper();
@@ -53,6 +65,17 @@ export function Composer({ onSendText, onSendVoice, onSong, disabled }: { onSend
   const { height: windowH } = useWindowDimensions();
   const boxMax = Math.round(windowH * COMPOSER_MAX_SHARE);
   const [text, setText] = useState('');
+  // Starting a reply opens the keyboard on the box, like WhatsApp.
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const replyKey = replying ? `${replying.who}${replying.text}` : null;
+  useEffect(() => {
+    if (replyKey) input.current?.focus();
+  }, [replyKey]);
+  // Gboard's stickers and GIFs: the box takes pictures once it's focused, and one the keyboard sends goes straight in.
+  // Only the box being typed in sends it (a chat built ahead has its own, unfocused one).
+  useEffect(() => onKeyboardPicture((p) => {
+    if (input.current?.isFocused()) onPicture?.(p);
+  }), [onPicture]);
   // One recorder for both: a voice message, or (dictating) your words written out into the box to fix and send.
   const dictating = useRef(false);
   const [writingOut, setWritingOut] = useState(false);
@@ -121,8 +144,18 @@ export function Composer({ onSendText, onSendVoice, onSong, disabled }: { onSend
   return (
     // The same card as Chat's friend rows (their name card): one bar-paper face, gilt rim and glow, no stitched inner rule.
     // Buttons sit at the box's foot, beside the line being written, however tall it grows.
-    <View style={[styles.row, { alignItems: 'flex-end', gap: spacing.xs, marginHorizontal: spacing.gutter, marginBottom: spacing.sm, padding: spacing.xs, borderRadius: control.radius * 1.5 }, barCardFace(theme, bar.bg)]}>
+    <View style={[{ marginHorizontal: spacing.gutter, marginBottom: spacing.sm, padding: spacing.xs, borderRadius: control.radius * 1.5 }, barCardFace(theme, bar.bg)]}>
       <Texture kind="paper" opacity={bar.texture} radius={control.radius * 1.5} />
+      {replying ? (
+        <View style={[styles.row, { gap: spacing.sm, marginHorizontal: spacing.xs, marginTop: spacing.xs, marginBottom: 2, paddingLeft: spacing.sm, borderLeftWidth: 3, borderLeftColor: colors.gilt }]}>
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={1} style={[typography.label, { color: colors.gilt, fontSize: 15 }]}>Replying to {replying.who}</Text>
+            <Text numberOfLines={1} style={[typography.print, { color: bar.muted, fontSize: 15, lineHeight: 20 }]}>{replying.text}</Text>
+          </View>
+          <RoundButton icon="close" label="Don't reply" onPress={() => onCancelReply?.()} />
+        </View>
+      ) : null}
+      <View style={[styles.row, { alignItems: 'flex-end', gap: spacing.xs }]}>
       {rec.recording ? (
         <View style={[styles.row, { flex: 1, gap: spacing.sm, paddingHorizontal: spacing.sm, minHeight: 44 }]}>
           <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.wax }} />
@@ -135,6 +168,8 @@ export function Composer({ onSendText, onSendVoice, onSong, disabled }: { onSend
         {/* With words in the box, the song's place is Send later: scheduling found without knowing to hold Send. */}
         {text.trim() ? <RoundButton icon="alarm-outline" label="Send later" onPress={() => setLater(true)} disabled={disabled || sending} /> : null}
         <TextInput
+          ref={input}
+          onFocus={acceptKeyboardPictures}
           value={text}
           onChangeText={setText}
           placeholder="Write to them…"
@@ -142,7 +177,8 @@ export function Composer({ onSendText, onSendVoice, onSong, disabled }: { onSend
           multiline
           maxLength={TEXT_MAX}
           editable={!disabled}
-          style={[typography.hand, { flex: 1, color: bar.ink, minHeight: 44, maxHeight: boxMax, paddingHorizontal: spacing.sm, paddingVertical: 10, fontSize: 19, lineHeight: 24, textAlignVertical: 'top' }]}
+          // Upright print, like the messages (handwriting was hard to read in a chat).
+          style={[typography.print, { flex: 1, color: bar.ink, minHeight: 44, maxHeight: boxMax, paddingHorizontal: spacing.sm, paddingVertical: 10, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' }]}
           accessibilityLabel="Message"
         />
         </>
@@ -157,6 +193,7 @@ export function Composer({ onSendText, onSendVoice, onSong, disabled }: { onSend
       ) : (
         <RoundButton icon={rec.recording ? 'stop' : 'mic-outline'} label={rec.recording ? (speaking ? 'Stop and write it out' : 'Stop and send') : 'Record a voice message'} onPress={() => void (rec.recording ? stopRec() : startVoiceMessage())} filled={rec.recording} disabled={disabled} />
       )}
+      </View>
       {voiceText.sheet}
       <SendLaterSheet visible={later} onClose={() => setLater(false)} onChoose={(options) => { setLater(false); void send(options); }} />
     </View>
@@ -324,7 +361,7 @@ export function ReactionChips({ reactions, mine, onRemoveMine }: { reactions: re
       {reactions.map((r) => {
         const chip = (
           <View style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: 12, backgroundColor: colors.panel, borderWidth: 1, borderColor: r.from === 'me' ? colors.gilt : withAlpha(colors.ink, 0.15) }}>
-            <Text style={{ fontSize: 15 }}>{r.emoji}</Text>
+            <GoogleEmoji emoji={r.emoji} size={18} />
           </View>
         );
         return r.from === 'me' && onRemoveMine ? (
@@ -354,6 +391,7 @@ export function MessageMenu({
   onDeleteAll,
   onReport = null,
   onSendNow = null,
+  onReply = null,
   onClose,
 }: {
   visible: boolean;
@@ -366,6 +404,8 @@ export function MessageMenu({
   onReport?: (() => void) | null;
   /** A message of yours waiting to be sent later: send it now. */
   onSendNow?: (() => void) | null;
+  /** Answer it (like WhatsApp's reply). */
+  onReply?: (() => void) | null;
   onClose: () => void;
 }) {
   const theme = useTheme();
@@ -382,15 +422,17 @@ export function MessageMenu({
               {REACTIONS.map((e) => (
                 <PressableScale key={e} onPress={() => onReact(current === e ? '' : e)} accessibilityRole="button" accessibilityLabel={current === e ? `Take back ${e}` : `React ${e}`}>
                   <View style={{ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: current === e ? withAlpha(colors.gilt, 0.35) : 'transparent' }}>
-                    <Text style={{ fontSize: 28 }}>{e}</Text>
+                    {/* Google's animated emoji, the same on both phones. */}
+                    <GoogleEmoji emoji={e} size={34} animated />
                   </View>
                 </PressableScale>
               ))}
             </View>
           ) : null}
-          {onSendNow || onSelect || onDeleteMe || onDeleteAll || onReport ? (
+          {onSendNow || onReply || onSelect || onDeleteMe || onDeleteAll || onReport ? (
             <View style={{ borderRadius: 14, backgroundColor: colors.panel, boxShadow: theme.shadow(undefined, 2), overflow: 'hidden' }}>
               {onSendNow ? <MenuRow icon="send-outline" label="Send it now" onPress={onSendNow} /> : null}
+              {onReply ? <MenuRow icon="arrow-undo-outline" label="Reply" onPress={onReply} /> : null}
               {onSelect ? <MenuRow icon="bookmark-outline" label="Add to today's memory" onPress={onSelect} /> : null}
               {onDeleteMe ? <MenuRow icon="trash-outline" label="Delete for me" onPress={onDeleteMe} /> : null}
               {onDeleteAll ? <MenuRow icon="trash" label="Delete for everyone" onPress={onDeleteAll} danger /> : null}

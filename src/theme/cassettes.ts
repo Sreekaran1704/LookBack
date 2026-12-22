@@ -8,7 +8,7 @@ import type { IconState } from '../lib/appIcon';
  * `clear` shells are see-through: the tape packs, hubs, rollers and leader show through the plastic. The others are
  * solid plastic with a paper label and a window onto the tape.
  */
-export type CassetteStyleId = 'clear' | 'retro' | 'black' | 'ivory' | 'blue' | 'metal';
+export type CassetteStyleId = 'clear' | 'retro' | 'black' | 'ivory' | 'blue' | 'metal' | 'love';
 
 /**
  * What the shell is made of, which is how it breaks as days go unwritten: clear styrene cracks and shatters like
@@ -150,6 +150,29 @@ export const CASSETTE_STYLES: readonly CassetteStyle[] = [
     iconBackground: '#101012',
   },
 ];
+
+/**
+ * Couple view's own cassette (2026-12-17): a rose shell, a cream label printed with hearts, hubs with little hearts.
+ * It stands in for the chosen cassette while couple view is on (`makeTheme`); it is never picked, stored or an icon,
+ * so it is not in `CASSETTE_STYLES`.
+ */
+export const LOVE_CASSETTE: CassetteStyle = {
+  id: 'love',
+  material: 'plastic',
+  name: 'Love',
+  note: 'Rose with a label of hearts',
+  clear: false,
+  shell: ['#FBD3DC', '#E98FA6', '#B4506D'],
+  edge: '#9C3E5A',
+  label: '#FFF4EF',
+  ink: '#7A1F3A',
+  side: '#B8476A',
+  window: '#3A1220',
+  tape: '#4A2430',
+  accent: '#D23A64',
+  foot: '#C96E88',
+  iconBackground: '#4A1430',
+};
 
 /** The cassette everyone starts with (1.5.4: the ivory one; 1.3.3–1.5.3 metal); anyone can pick another in You → Look. */
 export const DEFAULT_CASSETTE: CassetteStyleId = 'ivory';

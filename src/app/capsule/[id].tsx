@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, ScrollView, Text, View } from 'react-native';
+import { useWindowDimensions } from '../../hooks/useWindowDimensions';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { CapsuleEnvelope } from '../../components/CapsuleLetters';
 import { ConfirmSheet } from '../../components/ConfirmSheet';

@@ -1,5 +1,6 @@
-• Scan a handwritten page: it becomes the photo, and its words are typed out for you.
-• Voice in words: your voice memories written out under their tape.
-• Search by meaning: find a page by what it was about.
-• Smarter reminders that learn when you write.
+• Chat: swipe a message to reply, send stickers and GIFs from your keyboard, and see Sent, Delivered and Opened live.
+• Send a message later, or locked until a date.
+• Message alerts with your friend's portrait, even when LookBack is closed.
+• Scan a handwritten page; voice memories written out; search by meaning.
+• Looks right on foldables and tablets.
 • All on your phone; nothing you write or say leaves it.

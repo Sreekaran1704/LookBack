@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { mixHex, useTheme, withAlpha } from '../theme';
@@ -215,6 +216,7 @@ export function ActionRow({ actions, lead, style }: { actions: readonly BarActio
             <PressableScale
               key={a.key}
               haptic={!['play', 'rewind', 'stop'].includes(a.key)}
+              love={!!a.primary}
               onPress={a.onPress}
               disabled={a.disabled}
               accessibilityRole="button"

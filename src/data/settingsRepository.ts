@@ -1,6 +1,7 @@
 import { createChangeEmitter } from './changes';
 import { getDb } from './db';
 import { readBirthday } from '../lib/birthday';
+import { parseCouple, type Couple } from '../lib/couple';
 import { parsePortrait } from '../lib/portrait';
 import { parseLook, type Look } from '../theme/papers';
 import type { ReminderSettings, BackupInfo } from './types';
@@ -22,10 +23,16 @@ const KEY_WHATS_NEW = 'whatsNewSeen';
 const KEY_ADD_BACK_DISMISSED = 'addBackDismissed';
 const KEY_LAUNCH_SOUND = 'launchSound';
 const KEY_LEFT_HANDED = 'leftHanded';
+const KEY_USERNAME = 'username';
+const KEY_PROFILES_SEEN = 'profilesSeenAt';
 const KEY_SHOW_KEEPSAKES = 'showKeepsakes';
 const KEY_VOICE_WORDS = 'voiceWords';
 const KEY_VOICE_TEXT_DECLINED = 'voiceTextDeclined';
 const KEY_CHAT_SAVE_HINT = 'chatSaveHintSeen';
+/** Something was deleted that must leave Drive too: a backup is owed until one gets through. */
+const KEY_BACKUP_OWED = 'backupOwed';
+/** Couple mode (lib/couple.ts), as JSON. */
+const KEY_COUPLE = 'couple';
 
 const NO_BACKUP: BackupInfo = { account: null, lastBackupAt: null };
 
@@ -77,6 +84,12 @@ export interface SettingsRepository {
   /** Floating round buttons sit on the left instead of the right. */
   getLeftHanded(): Promise<boolean>;
   setLeftHanded(on: boolean): Promise<void>;
+  /** Your username (social/usernames.ts), as last claimed or read from the server; '' when you have none. */
+  getUsername(): Promise<string>;
+  setUsername(name: string): Promise<void>;
+  /** The server time of the newest friend profile this phone has read (social/usernames.ts profilesOf), or ''. */
+  getProfilesSeenAt(): Promise<string>;
+  setProfilesSeenAt(at: string): Promise<void>;
   /** Voice memories written out in words on the phone (ml/voiceWords.ts); off until the person turns it on. */
   getVoiceWords(): Promise<boolean>;
   setVoiceWords(on: boolean): Promise<void>;
@@ -101,7 +114,16 @@ export interface SettingsRepository {
   /** People whose "added you · Add back" you answered Not now (account ids). */
   getAddBackDismissed(): Promise<ReadonlySet<string>>;
   dismissAddBack(id: string): Promise<void>;
+  /** They asked again (a new request on the server): their request shows again. */
+  undismissAddBack(id: string): Promise<void>;
   setBackup(patch: Partial<BackupInfo>): Promise<BackupInfo>;
+  /** A deletion that must reach Drive is waiting for a backup to get through. */
+  getBackupOwed(): Promise<boolean>;
+  setBackupOwed(owed: boolean): Promise<void>;
+  /** Couple mode on this phone (lib/couple.ts). Changes are told through `subscribeCouple` only. */
+  getCouple(): Promise<Couple>;
+  setCouple(couple: Couple): Promise<void>;
+  subscribeCouple(listener: () => void): () => void;
   subscribe(listener: () => void): () => void;
 }
 
@@ -126,6 +148,7 @@ function createSqliteSettingsRepository(): SettingsRepository {
   const lookChanges = createChangeEmitter();
   /** Your name or portrait changed by hand (not filled in for you, not restored): it should reach Drive soon. */
   const profileEdits = createChangeEmitter();
+  const coupleChanges = createChangeEmitter();
 
   async function read(key: string): Promise<string | null> {
     const db = await getDb();
@@ -238,6 +261,21 @@ function createSqliteSettingsRepository(): SettingsRepository {
     async setLeftHanded(on) {
       await write(KEY_LEFT_HANDED, on ? '1' : '0');
     },
+    async getUsername() {
+      return (await read(KEY_USERNAME)) ?? '';
+    },
+    async setUsername(name) {
+      if ((await read(KEY_USERNAME)) === name) return;
+      await write(KEY_USERNAME, name);
+    },
+    async getProfilesSeenAt() {
+      return (await read(KEY_PROFILES_SEEN)) ?? '';
+    },
+    async setProfilesSeenAt(at) {
+      // Quietly: nothing on screen depends on it.
+      const db = await getDb();
+      await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', KEY_PROFILES_SEEN, at);
+    },
     async getVoiceTextDeclined() {
       return Number(await read(KEY_VOICE_TEXT_DECLINED)) || 0;
     },
@@ -265,6 +303,21 @@ function createSqliteSettingsRepository(): SettingsRepository {
     async setShowKeepsakes(on) {
       await write(KEY_SHOW_KEEPSAKES, on ? '1' : '0');
     },
+    async getBackupOwed() {
+      return (await read(KEY_BACKUP_OWED)) === '1';
+    },
+    async setBackupOwed(owed) {
+      // Quiet: nothing on screen shows it.
+      const db = await getDb();
+      await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', KEY_BACKUP_OWED, owed ? '1' : '0');
+    },
+    async getCouple() {
+      return parseCouple(await read(KEY_COUPLE));
+    },
+    async setCouple(couple) {
+      await write(KEY_COUPLE, JSON.stringify(couple), coupleChanges);
+    },
+    subscribeCouple: coupleChanges.subscribe,
     async getWidgetPerson() {
       return (await read(KEY_WIDGET_PERSON)) || null;
     },
@@ -292,6 +345,12 @@ function createSqliteSettingsRepository(): SettingsRepository {
       // Quietly, like whatsNewSeen: nothing else depends on it.
       const db = await getDb();
       await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', KEY_ADD_BACK_DISMISSED, JSON.stringify([...new Set(ids)]));
+    },
+    async undismissAddBack(id) {
+      const ids = await repo.getAddBackDismissed();
+      if (!ids.has(id)) return;
+      const db = await getDb();
+      await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', KEY_ADD_BACK_DISMISSED, JSON.stringify([...ids].filter((x) => x !== id)));
     },
     async setBackup(patch) {
       const db = await getDb();

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { formatVoiceMs, VOICE_MAX_MS } from '../../lib/voice';
-import { useTheme } from '../../theme';
+import { mixHex, useTheme } from '../../theme';
 import { Cassette } from './Cassette';
 
 interface Props {
@@ -27,7 +27,11 @@ const PLAYED_START = 0.04;
  * counter ticks over. Shown just above the writing page's buttons while recording (the strip under it has the waveform).
  */
 export function RecordingDeck({ width, elapsed }: Props) {
-  const { typography, spacing } = useTheme();
+  const { typography, spacing, couple } = useTheme();
+  // Couple view: the deck in the paper's envelope ink, its edge in the dye.
+  const deck = couple
+    ? { deck: mixHex(couple.back, '#000000', 0.15), edge: couple.dye, well: mixHex(couple.back, '#000000', 0.55) }
+    : { deck: DECK, edge: DECK_EDGE, well: WELL };
   const reduceMotion = useReducedMotion();
   const lamp = useSharedValue(1);
 
@@ -43,9 +47,9 @@ export function RecordingDeck({ width, elapsed }: Props) {
   const counter = String(Math.floor(elapsed / 1000)).padStart(3, '0');
 
   return (
-    <View style={{ alignItems: 'center', gap: spacing.sm, padding: pad, borderRadius: 14, backgroundColor: DECK, borderWidth: 1, borderColor: DECK_EDGE, backgroundImage: 'linear-gradient(180deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0) 40%, rgba(0,0,0,0.3) 100%)', boxShadow: '0px 6px 14px rgba(0,0,0,0.35)' }}>
+    <View style={{ alignItems: 'center', gap: spacing.sm, padding: pad, borderRadius: 14, backgroundColor: deck.deck, borderWidth: 1, borderColor: deck.edge, backgroundImage: 'linear-gradient(180deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0) 40%, rgba(0,0,0,0.3) 100%)', boxShadow: '0px 6px 14px rgba(0,0,0,0.35)' }}>
       {/* The cassette in its well, reels turning. */}
-      <View style={{ padding: 4, borderRadius: 8, backgroundColor: WELL, boxShadow: 'inset 0px 2px 6px rgba(0,0,0,0.8)' }}>
+      <View style={{ padding: 4, borderRadius: 8, backgroundColor: deck.well, boxShadow: 'inset 0px 2px 6px rgba(0,0,0,0.8)' }}>
         <Cassette width={cassW} title="recording…" detail={formatVoiceMs(elapsed)} played={played} spinning />
       </View>
       {/* REC lamp and the tape counter. */}
@@ -56,7 +60,7 @@ export function RecordingDeck({ width, elapsed }: Props) {
           </View>
           <Text style={[typography.stamp, { color: DIGITS, fontSize: 12, lineHeight: 15, letterSpacing: 1.5, paddingRight: 0 }]}>REC</Text>
         </View>
-        <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 3, backgroundColor: WELL, borderWidth: 1, borderColor: DECK_EDGE }}>
+        <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 3, backgroundColor: deck.well, borderWidth: 1, borderColor: deck.edge }}>
           <Text style={{ color: DIGITS, fontSize: 14, fontVariant: ['tabular-nums'], letterSpacing: 2, fontFamily: 'monospace' }}>{counter}</Text>
         </View>
       </View>

@@ -6,10 +6,15 @@ import { AppState } from 'react-native';
 import { RTCPeerConnection, RTCSessionDescription } from 'react-native-webrtc';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { formatDisplayDate } from '../../lib/dates';
-import { historySince, packGot } from '../../lib/friendship';
+import { bothRemovedSince, historySince, packGot } from '../../lib/friendship';
+import { dueToForget, forgetAt } from '../../lib/blocking';
+import { backupRepository } from '../backupRepository';
 import { CHAT_BOX_MAX, GIFT_CHUNK, GiftAssembler, hasCandidate, helloBack, offerAddBack, sealAfterMs, trustKnock, withCandidates, parseHeader, parseSignal, type GiftHeader, type Hello, type Knock, type SdpNote, type Signal } from '../../lib/giftProtocol';
 import { fromBase64Url, toBase64Url, verifyHandshake } from '../../lib/identity';
-import { LATER_MIN_MS, isChat, packChat, unpackChat, type ChatMessage } from '../../lib/chat';
+import { isEmojiCode } from '../../lib/googleEmoji';
+import { COUPLE_ACTS, type CoupleAct } from '../../lib/couple';
+import { heardCouple, leaveCoupleWith, settleCouple } from './couple';
+import { IMAGE_EXTS, LATER_MIN_MS, flipReply, imageSize, type ImageExt, isChat, packChat, parseGif, unpackChat, type ChatMessage, type Gif, type Reply, type StickerName } from '../../lib/chat';
 import { shownPortraitCode } from '../../lib/portrait';
 import { parseSong, type Song } from '../../lib/song';
 import { mailExpired, mailPath, packPage, parseMailPath, readEnvelope, unpackPage } from '../../lib/mailbox';
@@ -18,13 +23,14 @@ import { notifyMemory, notifyMessage } from '../../notifications/live';
 import { MESSAGES_CHANNEL_ID } from '../../notifications/scheduler';
 import { entriesRepository } from '../entriesRepository';
 import { settingsRepository } from '../settingsRepository';
-import { sharingRepository, type ChatRow, type OutboxItem } from '../sharingRepository';
+import { sharingRepository, type ChatRow, type FriendRequest, type OutboxItem } from '../sharingRepository';
 import { socialClient } from './client';
 import { alertPerson, registerForAlerts } from './alerts';
 import { myPublicKey, openForMe, sealForThem, signMine } from './keys';
 import { isSampleId } from '../../lib/sampleIds';
 import { envelopesFor, fetchEnvelope, leaveEnvelope, readAll, removeEnvelope } from './mailbox';
 import { myAccountId, rpc } from './repository';
+import { clearFriendRequest, profilesOf, refreshMyUsername, sendFriendRequest, updateMyProfile, waitingFriendRequests, type FoundPerson } from './usernames';
 
 /**
  * The postman: gives memories phone to phone (see giftProtocol.ts for the conversation), on the same Wi-Fi or across
@@ -245,7 +251,9 @@ async function openInbox(): Promise<void> {
   await stopPostman();
   me = id;
   void warmUp();
-  void loadRequests();
+  void loadRequests().then(fetchServerRequests);
+  void refreshMyUsername().catch(() => undefined);
+  void refreshPortraits();
   await socialClient.realtime.setAuth();
   // Any channel left on this topic (from a socket that reconnected) goes first.
   for (const c of socialClient.getChannels()) if (c.topic.endsWith(`inbox:${id}`)) await socialClient.removeChannel(c);
@@ -255,7 +263,8 @@ async function openInbox(): Promise<void> {
     .subscribe((status) => {
       if (status !== 'SUBSCRIBED') return;
       // Pick up anything sealed for you first, then say hello (so your people hear "had" for what you just kept).
-      void collectMail().finally(() => void sayHello());
+      // Couple mode catches up too (a request run out, an end that's due) before the hello carries your cuts.
+      void collectMail().then(() => settleCouple()).catch(() => undefined).finally(() => void sayHello());
       // Messages you scheduled while LookBack was closed go now.
       void armChatClock();
       // Pages of yours that have waited sealed for a week come off the server.
@@ -290,6 +299,8 @@ async function sayHello() {
 export function tellFriendsAboutMe(): void {
   if (!me) return;
   void sayHello().catch(() => undefined);
+  // The copy behind your username too, so someone who finds you (or gets your request) sees the new you.
+  void updateMyProfile().catch(() => undefined);
 }
 /** Knocks for every gift still waiting in the outbox (or only those for one person, or one gift). */
 export async function deliverWaiting(personId?: string, giftId?: string): Promise<void> {
@@ -453,9 +464,11 @@ export async function addPersonAndTell(id: string, name: string, key: string | n
   await sharingRepository.addPerson(id, name, key, trust);
   // They asked first ("added you"), so adding them back makes you friends at once.
   const theyHaveYou = addBackOffers.has(id.toLowerCase());
-  addBackOffers.delete(id.toLowerCase());
+  dropOffer(id.toLowerCase());
   await sharingRepository.removeRequest(id).catch(() => undefined);
   if (theyHaveYou) await sharingRepository.markFriends(id);
+  // Answered: their request (if it waited on the server) goes.
+  if (theyHaveYou) void clearFriendRequest(id).catch(() => undefined);
   changed();
   if (!me) return;
   if (!known || theyHaveYou) await post(id.toLowerCase(), { t: 'added', ...(await helloFor(id)) }).catch(() => undefined);
@@ -469,10 +482,21 @@ export async function remindToAddBack(id: string): Promise<void> {
   await post(id.toLowerCase(), { t: 'added', ...(await helloFor(id)) });
 }
 
-/** People who added you (or said hello) but aren't among your people yet: "Asha added you · Add back". */
-const addBackOffers = new Map<string, { id: string; name: string; key: string | null; at: number }>();
-export function addBackRequests(): { id: string; name: string; key: string | null; at: number }[] {
-  return [...addBackOffers.values()].sort((a, b) => a.at - b.at);
+/** People who added you (or said hello) but aren't among your people yet: Add friend → Requests. */
+const addBackOffers = new Map<string, FriendRequest>();
+/** The list, sorted once per change (not on every read: screens read it on every postman change). */
+let sortedOffers: FriendRequest[] | null = null;
+function setOffer(r: FriendRequest) {
+  addBackOffers.set(r.id, r);
+  sortedOffers = null;
+}
+function dropOffer(id: string) {
+  if (addBackOffers.delete(id)) sortedOffers = null;
+}
+/** Newest first, as the Requests window lists them. */
+export function addBackRequests(): FriendRequest[] {
+  sortedOffers ??= [...addBackOffers.values()].sort((a, b) => b.at - a.at);
+  return sortedOffers;
 }
 export async function addBack(id: string): Promise<void> {
   const offer = addBackOffers.get(id);
@@ -481,18 +505,87 @@ export async function addBack(id: string): Promise<void> {
   await addPersonAndTell(offer.id, offer.name, offer.key, 'learned');
 }
 export async function notNowAddBack(id: string): Promise<void> {
-  addBackOffers.delete(id);
+  dropOffer(id);
   await sharingRepository.removeRequest(id).catch(() => undefined);
   changed();
   await settingsRepository.dismissAddBack(id);
+  // Off the server too; if they ask again it's a new request, and it shows again.
+  await clearFriendRequest(id).catch(() => undefined);
 }
+
+/**
+ * Asks someone you found by their username to be friends: they're added on this phone (so pages and chats can go
+ * once they add you back), told live if their LookBack is open, and the request waits on the server (with a
+ * notification) for when it isn't. If they'd already asked you, you're friends at once.
+ * 'friends' or 'requested'.
+ */
+export async function requestFriend(person: FoundPerson): Promise<'friends' | 'requested'> {
+  if (!me) throw new Error('Sign in to add friends.');
+  if (person.id === me) throw new Error('That’s you.');
+  const theyAsked = addBackOffers.has(person.id);
+  await addPersonAndTell(person.id, person.name, person.key, 'learned');
+  if (person.portrait) await sharingRepository.setPortrait(person.id, person.portrait).catch(() => undefined);
+  if (theyAsked) return 'friends';
+  await sendFriendRequest(person.id);
+  const { name } = await settingsRepository.getProfile();
+  void alertPerson(person.id, name || 'Someone', 'friend').catch(() => undefined);
+  return 'requested';
+}
+
+/**
+ * Requests that waited on the server (sent while this phone was off, or by username): each goes through the same path
+ * as a live "added you", with the portrait and username it came with. A request from someone you already have means
+ * you're friends; from someone you said Not now to, it's a new ask, so it shows again.
+ */
+async function fetchServerRequests(): Promise<void> {
+  if (!me) return;
+  const waiting = await waitingFriendRequests().catch(() => null);
+  if (!waiting?.length) return;
+  // Read once for the whole batch: who's blocked, and who you already have (sets: O(1) a request after that).
+  const [blocked, people] = await Promise.all([sharingRepository.blockedIds(), sharingRepository.people()]);
+  const known = new Set(people.map((p) => p.id));
+  for (const r of waiting) {
+    if (blocked.has(r.id)) {
+      void clearFriendRequest(r.id).catch(() => undefined);
+      continue;
+    }
+    // Already listed with everything it came with: nothing to do.
+    const had = addBackOffers.get(r.id);
+    if (had && !known.has(r.id) && had.portrait === (r.portrait ?? had.portrait) && had.username === (r.username ?? had.username)) continue;
+    await heardHello({ t: 'added', from: r.id, name: r.name, key: r.key, friend: null, got: [], ...(r.portrait ? { portrait: r.portrait } : {}) }, { fresh: true, username: r.username, at: r.at });
+  }
+}
+
+/** When the people you have last had their names and portraits read from the server (once in a while is plenty). */
+let portraitsReadAt = 0;
+const PORTRAITS_EVERY_MS = 6 * 60 * 60_000;
+/**
+ * Everyone you have shows as they drew themselves (when they have a username), even if you haven't heard from them.
+ * Only profiles changed since the last read come back (usually none), and they're saved in one transaction.
+ */
+async function refreshPortraits(): Promise<void> {
+  if (!me || Date.now() - portraitsReadAt < PORTRAITS_EVERY_MS) return;
+  portraitsReadAt = Date.now();
+  try {
+    const people = await sharingRepository.people();
+    const since = await settingsRepository.getProfilesSeenAt();
+    const { rows, latest } = await profilesOf(people.map((p) => p.id), since);
+    const portraits = new Map<string, string>();
+    for (const r of rows) if (r.portrait) portraits.set(r.id, r.portrait);
+    await sharingRepository.setPortraits(portraits);
+    if (latest && latest !== since) await settingsRepository.setProfilesSeenAt(latest);
+  } catch {
+    portraitsReadAt = 0; // Try again next time.
+  }
+}
+
 /** Friend requests survive a restart: loaded into the list when the postman starts. */
 async function loadRequests() {
-  for (const r of await sharingRepository.requests().catch(() => [])) if (!addBackOffers.has(r.id)) addBackOffers.set(r.id, r);
+  for (const r of await sharingRepository.requests().catch(() => [])) if (!addBackOffers.has(r.id)) setOffer(r);
   changed();
 }
 
-async function heardHello(note: Hello) {
+async function heardHello(note: Hello, from: { fresh?: boolean; username?: string | null; at?: number } = {}) {
   const known = !!(await sharingRepository.person(note.from));
   // A hello or "added you" from someone you have: they have you too, so you're friends. If that's news, say hello
   // back once, so their phone knows as well (it stops there: the next hello finds you already friends).
@@ -506,16 +599,29 @@ async function heardHello(note: Hello) {
       if (shown) await sharingRepository.setPortraitIfMissing(note.from, shown).catch(() => undefined);
     }
     const newly = await sharingRepository.markFriends(note.from);
+    // You're friends: a request between you that waited on the server is answered.
+    if (newly || from.fresh) void clearFriendRequest(note.from).catch(() => undefined);
     await applyHello(note);
     // They've just added you (again, perhaps), or don't know yet that you have them: tell them, once.
     if (helloBack(newly, note) || note.t === 'added') await post(note.from, { t: 'here', ...(await helloFor(note.from)), f: true }).catch(() => undefined);
     if (newly) void collectMail();
     return;
   }
+  // A request kept on the server is a fresh ask (an earlier Not now cleared it there), so it shows again.
+  if (from.fresh) await settingsRepository.undismissAddBack(note.from).catch(() => undefined);
   if (!offerAddBack(note, known, await settingsRepository.getAddBackDismissed())) return;
-  if (addBackOffers.has(note.from)) return;
-  addBackOffers.set(note.from, { id: note.from, name: note.name ?? 'Someone', key: note.key, at: Date.now() });
-  await sharingRepository.addRequest({ id: note.from, name: note.name ?? 'Someone', key: note.key }).catch(() => undefined);
+  const had = addBackOffers.get(note.from);
+  const request: FriendRequest = {
+    id: note.from,
+    name: note.name ?? had?.name ?? 'Someone',
+    key: note.key ?? had?.key ?? null,
+    at: had?.at ?? from.at ?? Date.now(),
+    portrait: note.portrait ?? had?.portrait ?? null,
+    username: from.username ?? had?.username ?? null,
+  };
+  if (had && had.portrait === request.portrait && had.username === request.username) return;
+  setOffer(request);
+  await sharingRepository.addRequest(request).catch(() => undefined);
   changed();
 }
 
@@ -1137,6 +1243,16 @@ async function takeEnvelope(path: string) {
     return;
   }
   const friend = await sharingRepository.person(at.from);
+  // From someone you removed: only their "I removed you too" is read (so you both delete what you shared); anything
+  // else stays sealed until you add them back. The sender is the server's stamp, so it is them.
+  if (!friend && (await sharingRepository.cuts(at.from)).mine) {
+    const opened = await openForMe({ head: env.head, sealed: env.sealed, me, senderKey: env.head.key }).catch(() => null);
+    const msg = opened && isChat(opened) ? unpackChat(opened, at.gift) : null;
+    if (msg?.message.kind !== 'cut') return;
+    await heardCut(at.from, msg.message.at, true);
+    await removeEnvelope(path).catch(() => undefined);
+    return;
+  }
   // From someone you haven't added: it stays sealed in your box until you add them back (then it's picked up).
   if (!friend) return;
   await sharingRepository.markFriends(at.from);
@@ -1213,6 +1329,7 @@ AppState.addEventListener('change', (state) => {
   if (state === 'active') void armChatClock();
   if (state === 'active')
     void startPostman()
+      .then(() => fetchServerRequests())
       .then(() => collectMail())
       .then(retryAll)
       .catch(() => undefined);
@@ -1224,25 +1341,37 @@ Network.addNetworkStateListener(({ isConnected }) => {
 
 // ---- chat (lib/chat.ts): messages and reactions between friends, sealed for the other phone
 
-/** A sealed message waits this long for its tick before it goes into their mailbox instead. */
-const CHAT_GOT_WAIT_MS = 5000;
+/**
+ * A sealed message waits this long for its tick before it goes into their mailbox (and a push wakes their phone). A
+ * tick from an open LookBack takes well under a second; 5 s left a friend whose LookBack was closed waiting.
+ */
+const CHAT_GOT_WAIT_MS = 1500;
 
 export type ChatInput =
   /** `sendAt`: sent later (it waits on this phone till then); `opensAt`: a time bomb, sent now, wrapped till then. */
   | { kind: 'text'; text: string; sendAt?: string | null; opensAt?: string | null }
   | { kind: 'voice'; uri: string; ms: number; wave: number[] }
   | { kind: 'song'; song: Song }
+  | { kind: 'sticker'; sticker: StickerName }
+  | { kind: 'gif'; gif: Gif }
+  /** A picture from the keyboard (file:// in the cache, from modules/lookback-keyboard). */
+  | { kind: 'image'; uri: string; w: number; h: number; ext: ImageExt }
   | { kind: 'react'; target: string; emoji: string }
   | { kind: 'read'; ids: string[] }
-  | { kind: 'unsend'; target: string };
+  | { kind: 'unsend'; target: string }
+  /** Couple mode's signals (lib/couple.ts): hidden from the chat. */
+  | { kind: 'couple'; act: CoupleAct };
 
-/** Sends a message or reaction to a friend: kept here at once, then sealed and sent (or left in their mailbox). */
-export async function sendChat(personId: string, input: ChatInput): Promise<void> {
+/**
+ * Sends a message or reaction to a friend: kept here at once, then sealed and sent (or left in their mailbox). `reply`:
+ * the message it answers, from this phone's side.
+ */
+export async function sendChat(personId: string, input: ChatInput, reply: Reply | null = null): Promise<void> {
   const person = await sharingRepository.person(personId);
   if (!person?.friends) throw new Error(`${person?.name ?? 'They'} hasn't added you back yet.`);
   const id = Crypto.randomUUID();
   const at = new Date().toISOString();
-  const base = { id, personId: person.id, mine: true, voicePath: null, voiceMs: null, voiceWave: null, at, state: 'sending' as const };
+  const base = { id, personId: person.id, mine: true, voicePath: null, voiceMs: null, voiceWave: null, at, state: 'sending' as const, reply };
   let row: ChatRow;
   if (input.kind === 'text') {
     const text = input.text.trim();
@@ -1261,12 +1390,25 @@ export async function sendChat(personId: string, input: ChatInput): Promise<void
     const song = parseSong(input.song);
     if (!song) return;
     row = { ...base, kind: 'song', body: JSON.stringify(song) };
+  } else if (input.kind === 'sticker') {
+    row = { ...base, kind: 'sticker', body: input.sticker };
+  } else if (input.kind === 'image') {
+    // The picture moves into chat/ beside voice messages, so it stays with the message (and backs up like them).
+    const target = sharingRepository.chatFile(id, input.ext);
+    new File(input.uri).copy(target.file);
+    row = { ...base, kind: 'image', body: JSON.stringify({ w: Math.round(input.w), h: Math.round(input.h), ext: input.ext }), voicePath: target.path };
+  } else if (input.kind === 'gif') {
+    const gif = parseGif(input.gif);
+    if (!gif) return;
+    row = { ...base, kind: 'gif', body: JSON.stringify(gif) };
   } else if (input.kind === 'react') {
     await sharingRepository.setReaction({ target: input.target, from: 'me', emoji: input.emoji, at });
     row = { ...base, kind: 'react', body: JSON.stringify({ target: input.target, emoji: input.emoji }) };
   } else if (input.kind === 'read') {
     if (!input.ids.length) return;
     row = { ...base, kind: 'read', body: JSON.stringify(input.ids.slice(0, 200)) };
+  } else if (input.kind === 'couple') {
+    row = { ...base, kind: 'couple', body: input.act };
   } else {
     row = { ...base, kind: 'unsend', body: input.target };
   }
@@ -1333,13 +1475,35 @@ async function deliverChat(row: ChatRow): Promise<void> {
   try {
     let message: ChatMessage;
     let audio: Uint8Array | null = null;
-    if (row.kind === 'text') message = { kind: 'text', id: row.id, at: row.at, text: row.body, ...(row.opensAt ? { opens: row.opensAt } : {}) };
+    const re = row.reply ? { re: row.reply } : {};
+    if (row.kind === 'text') message = { kind: 'text', id: row.id, at: row.at, text: row.body, ...(row.opensAt ? { opens: row.opensAt } : {}), ...re };
+    else if (row.kind === 'sticker') {
+      if (!isEmojiCode(row.body)) return;
+      message = { kind: 'sticker', id: row.id, at: row.at, sticker: row.body, ...re };
+    } else if (row.kind === 'image') {
+      const size = imageSize(row.body);
+      const ext = IMAGE_EXTS.find((e) => e === row.voicePath?.split('.').pop());
+      if (!size || !ext || !row.voicePath) return;
+      const f = new File(Paths.document, row.voicePath);
+      if (!f.exists) return;
+      audio = await readAll(f);
+      message = { kind: 'image', id: row.id, at: row.at, w: size.w, h: size.h, ext, ...re };
+    } else if (row.kind === 'gif') {
+      const gif = parseGif(JSON.parse(row.body));
+      if (!gif) return;
+      message = { kind: 'gif', id: row.id, at: row.at, gif, ...re };
+    }
     else if (row.kind === 'read') message = { kind: 'read', id: row.id, at: row.at, ids: JSON.parse(row.body) as string[] };
     else if (row.kind === 'unsend') message = { kind: 'unsend', id: row.id, at: row.at, target: row.body };
+    else if (row.kind === 'couple') {
+      const act = COUPLE_ACTS.find((a) => a === row.body);
+      if (!act) return;
+      message = { kind: 'couple', id: row.id, at: row.at, act };
+    }
     else if (row.kind === 'song') {
       const song = parseSong(JSON.parse(row.body));
       if (!song) return;
-      message = { kind: 'song', id: row.id, at: row.at, song };
+      message = { kind: 'song', id: row.id, at: row.at, song, ...re };
     }
     else if (row.kind === 'react') {
       const r = JSON.parse(row.body) as { target: string; emoji: string };
@@ -1349,12 +1513,12 @@ async function deliverChat(row: ChatRow): Promise<void> {
       const f = new File(Paths.document, row.voicePath);
       if (!f.exists) return;
       audio = await readAll(f);
-      message = { kind: 'voice', id: row.id, at: row.at, ms: row.voiceMs ?? 0, wave: row.voiceWave ?? [], ext: row.voicePath.split('.').pop() ?? 'm4a' };
+      message = { kind: 'voice', id: row.id, at: row.at, ms: row.voiceMs ?? 0, wave: row.voiceWave ?? [], ext: row.voicePath.split('.').pop() ?? 'm4a', ...re };
     }
     const sealed = await sealForThem({ gift: row.id, from: me, to: person.id, recipientKey: person.publicKey, page: packChat(message, audio) });
     // Taken back after a week in the mailbox: only straight to their phone from now on.
     const mailboxOk = row.state !== 'returned';
-    if (row.kind !== 'voice' && sealed.length <= CHAT_BOX_MAX) {
+    if (row.kind !== 'voice' && row.kind !== 'image' && sealed.length <= CHAT_BOX_MAX) {
       await post(person.id, { t: 'msg', gift: row.id, box: toBase64Url(sealed) });
       setTimeout(() => {
         void (async () => {
@@ -1409,10 +1573,11 @@ async function heardChat(from: string, id: string, box: string) {
   const opened = await openForMe({ head: env.head, sealed: env.sealed, me, senderKey: trust.expectedKey ?? env.head.key });
   const msg = opened ? unpackChat(opened, id) : null;
   if (!msg) return;
+  // The tick goes first, so their phone shows Delivered at once (keeping it and its notification come after).
+  void post(from, { t: 'got', gift: id }).catch(() => undefined);
   // A message from them means they have you: friends.
   await sharingRepository.markFriends(from);
   await keepChat(from, msg.message, msg.audio);
-  await post(from, { t: 'got', gift: id }).catch(() => undefined);
 }
 
 /** Keeps a message (or reaction) that arrived, and says so if LookBack isn't in front. */
@@ -1425,14 +1590,26 @@ async function keepChat(from: string, m: ChatMessage, audio: Uint8Array | null) 
     await sharingRepository.markSeen(from, m.ids);
     return;
   }
+  if (m.kind === 'couple') {
+    await heardCouple(from, m.act, m.at);
+    return;
+  }
+  if (m.kind === 'cut') {
+    await heardCut(from, m.at, false);
+    return;
+  }
   if (m.kind === 'unsend') {
     // Only their own message, and only on this chat.
     const target = await sharingRepository.message(m.target);
-    if (target && !target.mine && target.personId === from) await sharingRepository.deleteMessage(m.target);
+    if (target && !target.mine && target.personId === from) {
+      await sharingRepository.deleteMessage(m.target);
+      // Gone from your Drive too, straight away.
+      backupRepository.syncUrgently();
+    }
     return;
   }
   let voicePath: string | null = null;
-  if (m.kind === 'voice' && audio) {
+  if ((m.kind === 'voice' || m.kind === 'image') && audio) {
     const target = sharingRepository.chatFile(m.id, m.ext);
     target.file.write(audio);
     voicePath = target.path;
@@ -1442,13 +1619,15 @@ async function keepChat(from: string, m: ChatMessage, audio: Uint8Array | null) 
     personId: from,
     mine: false,
     kind: m.kind,
-    body: m.kind === 'text' ? m.text : m.kind === 'song' ? JSON.stringify(m.song) : '',
+    body: m.kind === 'text' ? m.text : m.kind === 'song' ? JSON.stringify(m.song) : m.kind === 'sticker' ? m.sticker : m.kind === 'gif' ? JSON.stringify(m.gif) : m.kind === 'image' ? JSON.stringify({ w: m.w, h: m.h, ext: m.ext }) : '',
     voicePath,
     voiceMs: m.kind === 'voice' ? m.ms : null,
     voiceWave: m.kind === 'voice' ? m.wave : null,
     at: m.at,
     state: 'new',
     opensAt: m.kind === 'text' ? (m.opens ?? null) : null,
+    // Their 'me' is your 'you'.
+    reply: m.re ? flipReply(m.re) : null,
   });
   // A wrapped gift: a note when it can be unwrapped (if that's still ahead).
   if (fresh && m.kind === 'text' && m.opens && new Date(m.opens).getTime() > Date.now()) {
@@ -1461,7 +1640,7 @@ async function keepChat(from: string, m: ChatMessage, audio: Uint8Array | null) 
   // New, and not already in front of you in their chat: their portrait, name and the message (live.ts).
   if (!fresh) return;
   const person = await sharingRepository.person(from);
-  await notifyMessage({ personId: from, name: person?.name ?? 'Someone', portrait: person?.portrait ?? null, text: messagePreview(m, new Date()) }).catch(() => undefined);
+  void notifyMessage({ personId: from, name: person?.name ?? 'Someone', portrait: person?.portrait ?? null, text: messagePreview(m, new Date()) }).catch(() => undefined);
 }
 
 /** DEV ONLY (Developer panel): a message "arrives" from the sample friend through the same path as a real one. */
@@ -1470,15 +1649,95 @@ export function receiveSampleChat(from: string, m: ChatMessage): Promise<void> {
   return keepChat(from, m, null);
 }
 
+/** DEV ONLY: the sample friend removes you, through the same path as a real "I removed you". */
+export async function receiveSampleCut(from: string): Promise<void> {
+  if (!isSampleId(from)) return;
+  const at = new Date().toISOString();
+  if (await sharingRepository.person(from)) await keepChat(from, { kind: 'cut', id: Crypto.randomUUID(), at }, null);
+  else if ((await sharingRepository.cuts(from)).mine) await heardCut(from, at, true);
+}
+
 /** You're looking at the chat: their new messages are read, and their phone hears they've been seen. */
 export async function seeChat(personId: string): Promise<void> {
   const ids = await sharingRepository.markChatRead(personId);
   if (ids.length && (await sharingRepository.person(personId))?.friends) await sendChat(personId, { kind: 'read', ids }).catch(() => undefined);
 }
 
-/** Delete for me: gone from this phone and (at the next backup) your Drive; they keep their copy. */
+/** Delete for me: gone from this phone and, straight away, your Drive; they keep their copy. */
 export async function deleteForMe(id: string): Promise<void> {
   await sharingRepository.deleteMessage(id);
+  backupRepository.syncUrgently();
+}
+
+/**
+ * Removing a friend. Their phone is told when (sealed, through the mailbox, so it arrives even if it's off): if you
+ * both removed each other, each phone deletes everything you shared, and each Drive straight after. If only one of
+ * you did, everything stays (it shows again if you add each other back).
+ */
+export async function removeFriend(personId: string): Promise<void> {
+  const person = await sharingRepository.person(personId);
+  if (!person) return;
+  await leaveCoupleWith(person.id).catch(() => undefined);
+  const at = new Date().toISOString();
+  if (me && person.publicKey && !isSampleId(person.id)) {
+    const id = Crypto.randomUUID();
+    try {
+      const sealed = await sealForThem({ gift: id, from: me, to: person.id, recipientKey: person.publicKey, page: packChat({ kind: 'cut', id, at }) });
+      await leaveEnvelope(person.id, me, id, sealed);
+      await post(person.id, { t: 'mail', gift: id }).catch(() => undefined);
+    } catch {
+      // Not told this time: their next hello to you carries nothing (you're gone), so only your side knows.
+    }
+  }
+  await sharingRepository.removePerson(person.id, at);
+  const { mine, theirs } = await sharingRepository.cuts(person.id);
+  // They had removed you during this friendship already: you've both removed each other.
+  const since = bothRemovedSince(mine, theirs, person.addedAt);
+  if (since) await forgetShared(person.id, since);
+}
+
+/**
+ * Blocking: they're off your friends and on You → Blocked (nothing is told to them). What you shared stays 7 days, so
+ * Unblock brings it all back; after that `sweepBlocked` deletes it from this phone and your Drive.
+ */
+export async function blockFriend(personId: string, name: string): Promise<void> {
+  await leaveCoupleWith(personId).catch(() => undefined);
+  await sharingRepository.block(personId, name);
+}
+
+/** Unblock from You → Blocked: back as they were (a friend again if they were one). */
+export async function unblockPerson(personId: string): Promise<void> {
+  await sharingRepository.unblock(personId);
+  void sayHello().catch(() => undefined);
+}
+
+/** Blocked 7 days ago and not unblocked: what you shared with them is deleted, here and (straight away) in your Drive. */
+export async function sweepBlocked(): Promise<void> {
+  const now = new Date();
+  for (const b of await sharingRepository.blockedPeople()) {
+    if (!dueToForget(b, now)) continue;
+    const at = forgetAt(b.blockedAt);
+    await sharingRepository.purgeHistory(b.id, at);
+    await entriesRepository.dropMention(b.id);
+    await sharingRepository.markBlockForgotten(b.id, at);
+    backupRepository.syncUrgently();
+  }
+}
+
+/** They removed you at `at`. `removedThem`: you had already removed them, so now you both have. */
+async function heardCut(from: string, at: string, removedThem: boolean) {
+  await sharingRepository.setTheirCut(from, at);
+  if (!removedThem) return;
+  const { mine, theirs } = await sharingRepository.cuts(from);
+  const since = bothRemovedSince(mine, theirs, '');
+  if (since) await forgetShared(from, since);
+}
+
+/** Both removed each other: what you shared goes from this phone, and from your Drive straight away. */
+async function forgetShared(personId: string, since: string) {
+  await sharingRepository.purgeHistory(personId, since);
+  await entriesRepository.dropMention(personId);
+  backupRepository.syncUrgently();
 }
 
 /** Delete for everyone: your message, while they haven't seen it yet, goes from both phones and both Drives. */
@@ -1487,5 +1746,6 @@ export async function deleteForEveryone(personId: string, id: string): Promise<v
   if (!m || !m.mine) return;
   if (m.state === 'seen') throw new Error("They've seen it already, so it can only be deleted for you.");
   await sharingRepository.deleteMessage(id);
+  backupRepository.syncUrgently();
   await sendChat(personId, { kind: 'unsend', target: id });
 }

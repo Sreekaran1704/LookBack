@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal } from './AppColumn';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { monthGrid } from '../lib/calendar';
@@ -169,12 +170,13 @@ export function SheetActions({ onCancel, label, icon, onPress, disabled }: { onC
           <Text style={[text, { color: bar.ink }]}>{'Cancel '}</Text>
         </View>
       </PressableScale>
-      <PressableScale onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} style={{ flex: 1 }}>
+      <PressableScale love onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} style={{ flex: 1 }}>
         <View style={{ height: h, borderRadius: h / 2, flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center',
-          backgroundColor: disabled ? withAlpha(bar.ink, 0.1) : colors.gilt, boxShadow: disabled ? undefined : theme.shadow(undefined, 1.6) }}>
+          backgroundColor: disabled ? withAlpha(bar.ink, 0.1) : theme.couple?.accent ?? colors.gilt, boxShadow: disabled ? undefined : theme.shadow(undefined, 1.6) }}>
           {/* Dark walnut ink on the gold (white on gold was too faint: 2026-12-15 review). */}
-          {icon ? <Ionicons name={icon} size={sizes.iconSmall + 2} color={disabled ? bar.muted : WALNUT_DARK} /> : null}
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[text, { color: disabled ? bar.muted : WALNUT_DARK, flexShrink: 1 }]}>{`${label} `}</Text>
+          {/* In couple view: the rose accent with its own lettering. */}
+          {icon ? <Ionicons name={icon} size={sizes.iconSmall + 2} color={disabled ? bar.muted : theme.couple?.onAccent ?? WALNUT_DARK} /> : null}
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[text, { color: disabled ? bar.muted : theme.couple?.onAccent ?? WALNUT_DARK, flexShrink: 1 }]}>{`${label} `}</Text>
         </View>
       </PressableScale>
     </View>

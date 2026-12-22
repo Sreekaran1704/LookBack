@@ -1,7 +1,8 @@
 import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
 import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated';
 import { settingsRepository, type Entry } from '../data';
 import { tapHaptic } from '../lib/haptics';

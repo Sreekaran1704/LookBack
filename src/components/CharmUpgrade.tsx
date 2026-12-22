@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Modal, Text, View, useWindowDimensions } from 'react-native';
+import { Text, View } from 'react-native';
+import { Modal } from './AppColumn';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import Animated, {
   Easing, interpolate, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming,
   Extrapolation,

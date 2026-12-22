@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal } from './AppColumn';
 import { MONTH_DAYS, MONTHS } from '../lib/birthday';
 import { useTheme, withAlpha } from '../theme';
 import { PillButton } from './Buttons';

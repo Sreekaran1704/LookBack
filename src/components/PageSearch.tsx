@@ -3,7 +3,8 @@ import { useLeftHanded } from '../hooks/useHand';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { BackHandler, Keyboard, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Keyboard, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import { scheduleOnRN } from 'react-native-worklets';
 import Animated, {
   FadeIn,

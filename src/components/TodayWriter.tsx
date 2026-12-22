@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useCouplePartnerInView } from '../hooks/useCouple';
+import { BackHandler, Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import Animated, { runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { entriesRepository, newEntryId, type Entry } from '../data';
@@ -81,7 +83,9 @@ export function TodayWriter({ entry, today, measurePage, restingHeight, onWrite,
     void writeShared(shared());
   }, [opened, draft, mentions]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const friends = usePeople().filter((p) => p.friends);
+  // Couple view: only your partner to mention or send it to.
+  const partnerInView = useCouplePartnerInView();
+  const friends = usePeople().filter((p) => p.friends && (!partnerInView || p.id === partnerInView));
   const typing = typingMention(draft);
   const suggestions = typing && friends.length ? mentionSuggestions(friends, typing.query, mentions) : [];
   const addMentions = (people: readonly Mention[]) =>

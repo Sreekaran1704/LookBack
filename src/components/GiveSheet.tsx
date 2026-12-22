@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { BackHandler, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { BackHandler, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import Animated, { FadeIn, FadeOut, interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -9,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { accountRepository, type AccountStatus } from '../data';
 import { giveMemory, remindToAddBack } from '../data/social/postman';
 import { usePeople } from '../hooks/useSharing';
+import { useCouplePartnerInView } from '../hooks/useCouple';
 import { searchFriends } from '../lib/friendSearch';
 import { useTheme } from '../theme';
 import { withAlpha } from '../theme/yearColors';
@@ -38,7 +40,10 @@ export function GiveSheet({ visible, entryId, onClose }: { visible: boolean; ent
   const card = useInkCard();
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
-  const people = usePeople();
+  const everyone = usePeople();
+  // Couple view: only your partner, as on Chat (the others are hidden, not gone, and come back with couple view off).
+  const partnerId = useCouplePartnerInView();
+  const people = useMemo(() => partnerId ? everyone.filter((p) => p.id === partnerId) : everyone, [everyone, partnerId]);
   const [account, setAccount] = useState<AccountStatus | null>(null);
   const [term, setTerm] = useState('');
   const [picked, setPicked] = useState<string[]>([]);

@@ -18,17 +18,20 @@ export function SameDayPages({ date }: { date: string }) {
   const names = sameDayNames(letters);
   if (!names) return null;
   return (
-    <View style={{ gap: spacing.md, marginTop: -spacing.sm }}>
-      <SectionHeader title="On this day" />
-      <Text style={[typography.caption, { color: colors.onDesk, alignSelf: 'stretch' }]}>{names} wrote too.</Text>
+    <View style={{ gap: spacing.md, marginTop: spacing.xxl }}>
+      {/* The heading's own foot room would part "wrote too" from it: the line sits right under the rule. */}
+      <View style={{ marginBottom: -spacing.lg + spacing.xs }}>
+        <SectionHeader title="On this day" />
+      </View>
+      <Text style={[typography.caption, { color: colors.onDeskMuted, alignSelf: 'stretch' }]}>{names} wrote too.</Text>
       {letters.map((letter) => (
         <PressableScale key={letter.id} accessibilityRole="button" accessibilityLabel={`Open the page from ${letter.senderName}`}
-          onPress={() => router.push(`/letter/${letter.id}`)} style={{ marginLeft: spacing.md }}>
+          onPress={() => router.push(`/letter/${letter.id}`)}>
           <Raster>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
               padding: spacing.md, borderRadius: radii.paper, backgroundColor: colors.paper }}>
               <Texture kind="paper" radius={radii.paper} />
-              <View style={{ marginLeft: -spacing.xl }}>
+              <View>
                 <PersonSeal name={letter.senderName} portrait={letter.senderPortrait} hole={colors.paper} size={sizes.circleButton} />
               </View>
               {letter.photoPath ? <Image source={resolvePhotoUri(letter.photoPath)} contentFit="cover"

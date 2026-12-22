@@ -1,6 +1,6 @@
 import { useState } from 'react';
+import { blockFriend } from '../data/social/postman';
 import { Alert, Text, View } from 'react-native';
-import { sharingRepository } from '../data/sharingRepository';
 import { REPORT_REASONS, reportPerson, type ReportReason } from '../data/social/reports';
 import { useTheme } from '../theme';
 import { PillButton } from './Buttons';
@@ -41,7 +41,7 @@ export function ReportSheet({ visible, mode, personId, name, excerpt = null, onC
     try {
       const why = reason ?? (mode === 'report' ? 'other' : null);
       if (why) await reportPerson(personId, why, excerpt);
-      if (blocking) await sharingRepository.block(personId, name);
+      if (blocking) await blockFriend(personId, name);
       statusPill.show(why ? "Thank you. We'll look within a day" : `${name} is blocked`);
       if (blocking) onBlocked?.();
     } catch (error) {
@@ -56,7 +56,7 @@ export function ReportSheet({ visible, mode, personId, name, excerpt = null, onC
       title={mode === 'block' ? `Block ${name}?` : `Report ${name}?`}
       message={
         mode === 'block'
-          ? `No pages, messages or alerts from ${name}, and they're off your friends. Scan their code again to undo. Want to tell us why? (You don't have to.)`
+          ? `No pages, messages or alerts from ${name}, and they're off your friends. Unblock from You within 7 days to keep your chats; after that they're deleted. Want to tell us why? (You don't have to.)`
           : `We read every report within a day. Only the reason and this message are sent.`
       }
       confirmLabel={mode === 'block' ? 'Block' : 'Report'}

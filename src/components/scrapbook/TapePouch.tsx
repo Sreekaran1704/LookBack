@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { View } from 'react-native';
+import { mixHex, useTheme } from '../../theme';
 import { Texture } from './Texture';
 
 /** The pouch's leather, its stitching, and the brass of its rivets (drawing constants, like the rest of scrapbook/). */
@@ -17,6 +19,10 @@ export const POUCH_SHOWING = 0.62;
  * falling into it, a stitched border, two brass rivets at the corners of the mouth.
  */
 export function TapePouch({ width, cassetteHeight, children }: { width: number; cassetteHeight: number; children: ReactNode }) {
+  // Couple view: the pouch is the diary's wine leather, a heart stitched on it.
+  const cover = useTheme().couple?.cover;
+  const leather = cover ?? LEATHER;
+  const deep = cover ? mixHex(cover, '#000000', 0.35) : LEATHER_DEEP;
   const pouchH = cassetteHeight * (1 - POUCH_SHOWING) + width * 0.08;
   const rivet = Math.max(6, width * 0.035);
   return (
@@ -25,7 +31,7 @@ export function TapePouch({ width, cassetteHeight, children }: { width: number; 
       <View style={{ position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' }}>{children}</View>
       <View style={{
         position: 'absolute', left: 0, right: 0, bottom: 0, height: pouchH, borderRadius: 7, borderTopLeftRadius: 4, borderTopRightRadius: 4,
-        backgroundColor: LEATHER, overflow: 'hidden', boxShadow: '0px 4px 8px rgba(40,25,10,0.4), 0px 1px 2px rgba(40,25,10,0.35)',
+        backgroundColor: leather, overflow: 'hidden', boxShadow: '0px 4px 8px rgba(40,25,10,0.4), 0px 1px 2px rgba(40,25,10,0.35)',
       }}>
         <Texture kind="leather" opacity={0.55} />
         {/* Light from above: the lip catches it, the cassette's shadow falls into the mouth, the foot curls away. */}
@@ -34,7 +40,12 @@ export function TapePouch({ width, cassetteHeight, children }: { width: number; 
         {/* Stitching round the edge. */}
         <View style={{ position: 'absolute', left: 5, right: 5, top: 6, bottom: 5, borderRadius: 4, borderWidth: 1.2, borderStyle: 'dashed', borderColor: STITCH }} />
         {/* A tooled line under the mouth. */}
-        <View style={{ position: 'absolute', left: 12, right: 12, top: pouchH * 0.34, height: 1, backgroundColor: LEATHER_DEEP, opacity: 0.6 }} />
+        <View style={{ position: 'absolute', left: 12, right: 12, top: pouchH * 0.34, height: 1, backgroundColor: deep, opacity: 0.6 }} />
+        {cover ? (
+          <View style={{ position: 'absolute', left: 0, right: 0, top: pouchH * 0.42, alignItems: 'center' }}>
+            <Ionicons name="heart-outline" size={Math.round(pouchH * 0.34)} color={STITCH} />
+          </View>
+        ) : null}
       </View>
       {/* Brass rivets holding the mouth's corners. */}
       {[0, 1].map((side) => (

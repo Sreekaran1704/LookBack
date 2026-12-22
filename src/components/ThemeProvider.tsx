@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
+import { useCoupleView } from '../hooks/useCouple';
 import { useIsFocused } from 'expo-router';
 import { settingsRepository } from '../data';
 import { DEFAULT_LOOK, layoutScale, makeTheme, motion, ThemeContext, type Look, type ThemeContextValue } from '../theme';
@@ -68,12 +69,14 @@ function setLook(next: Look) {
 }
 
 /** One context value per look and scale, so the page in front and the settled app share the very same object. */
-const values = new WeakMap<Look, Map<number, ThemeContextValue>>();
-function valueFor(look: Look, scale: number): ThemeContextValue {
+const values = new WeakMap<Look, Map<string, ThemeContextValue>>();
+/** `couple`: couple view is on (the page is tinted pink, makeTheme). */
+function valueFor(look: Look, scale: number, couple: boolean): ThemeContextValue {
   let byScale = values.get(look);
   if (!byScale) values.set(look, (byScale = new Map()));
-  let value = byScale.get(scale);
-  if (!value) byScale.set(scale, (value = { theme: makeTheme(look, scale), look, setLook }));
+  const key = `${scale}|${couple ? 1 : 0}`;
+  let value = byScale.get(key);
+  if (!value) byScale.set(key, (value = { theme: makeTheme(look, scale, couple), look, setLook }));
   return value;
 }
 
@@ -84,12 +87,12 @@ function useScale() {
 
 /** The theme of the look just chosen (for the status bar, which changes with the page in front). */
 export function useFrontTheme() {
-  return valueFor(useSyncExternalStore(front.subscribe, front.get), useScale()).theme;
+  return valueFor(useSyncExternalStore(front.subscribe, front.get), useScale(), useCoupleView()).theme;
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const look = useSyncExternalStore(settled.subscribe, settled.get);
-  const value = valueFor(look, useScale());
+  const value = valueFor(look, useScale(), useCoupleView());
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
@@ -137,7 +140,7 @@ const HoldWaiting = createContext(false);
 export function ThemeHold({ live, children }: { live: boolean; children: ReactNode }) {
   const now = useContext(ThemeContext);
   const outerWaiting = useContext(HoldWaiting);
-  const frontValue = valueFor(useSyncExternalStore(front.subscribe, front.get), useScale());
+  const frontValue = valueFor(useSyncExternalStore(front.subscribe, front.get), useScale(), useCoupleView());
   const [shown, setShown] = useState(now);
   const [kept, setKept] = useState<ReactNode>(children);
   // In front: up to date (set during render, so there's no frame of the old look when it comes to the front).

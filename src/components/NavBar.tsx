@@ -14,7 +14,7 @@ import { useAllEntries, useProfile, useToday } from '../hooks/useData';
 import { portraitFor } from '../lib/portrait';
 import { FilmPortrait } from './scrapbook/FilmPortrait';
 import { tapHaptic } from '../lib/haptics';
-import { PAPER_TABS_H, PaperTabs, Stitches, useBarMetrics, useBarPaper, type PaperTab } from './PaperTabs';
+import { PAPER_TABS_H, PaperTabs, Stitches, useBarMetrics, useNavPaper, type PaperTab } from './PaperTabs';
 import { Texture } from './scrapbook/Texture';
 
 /** A button a screen adds to the bar while it is in front (the year page's "Tidy up" / "Scatter"). */
@@ -242,7 +242,7 @@ const BAR_PORTRAIT_GROW = 4;
 function useMyPortrait(): PaperTab['picture'] {
   const { data: profile } = useProfile();
   const { icon } = useBarMetrics();
-  const bar = useBarPaper();
+  const bar = useNavPaper();
   const code = profile?.portrait ?? null;
   const name = profile?.name ?? '';
   const height = icon + BAR_PORTRAIT_GROW;
@@ -266,7 +266,7 @@ function WriteButton() {
   const written = entries.some((e) => e.localDate === today);
   const { barH, icon } = useBarMetrics();
   const d = Math.round(barH * 1.22);
-  const bar = useBarPaper();
+  const bar = useNavPaper();
   return (
     <Pressable
       onPress={() => {

@@ -18,14 +18,23 @@ async function ensureSam() {
   if (!(await sharingRepository.person(SAMPLE_FRIEND_ID))) await seedSampleFriend();
 }
 
-/** In a moment (you stay on this page, not in Sam's chat), Sam sends a text, then a voice message, a song and a wrapped gift. */
+/**
+ * In a moment (you stay on this page, not in Sam's chat), Sam sends a text, then a voice message, a song, a wrapped
+ * gift, a sticker, and a reply to the first text.
+ */
 export function samSendsMessages(): void {
   const at = () => new Date().toISOString();
+  // A plain id: a reply only keeps one that looks real (lib/chat parseReply).
+  const first = Crypto.randomUUID();
+  const firstText = 'Found the photo from the beach trip 🌊 you have to see it';
   const steps = [
-    () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'text', id: `seed-msg-${Crypto.randomUUID()}`, at: at(), text: 'Found the photo from the beach trip 🌊 you have to see it' }),
+    () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'text', id: first, at: at(), text: firstText }),
     () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'voice', id: `seed-msg-${Crypto.randomUUID()}`, at: at(), ms: 12_000, wave: [], ext: 'm4a' }),
     () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'song', id: `seed-msg-${Crypto.randomUUID()}`, at: at(), song: { id: 'seed-song', title: 'A little sample song', artist: 'LookBack demo', art: '', preview: 'https://audio-ssl.itunes.apple.com/lookback-sample.m4a', startMs: 0, clipMs: 15000, line: 'this one is ours' } }),
     () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'text', id: `seed-msg-${Crypto.randomUUID()}`, at: at(), text: 'never shown', opens: new Date(Date.now() + 2 * 86_400_000).toISOString() }),
+    () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'sticker', id: `seed-msg-${Crypto.randomUUID()}`, at: at(), sticker: '1f973' }),
+    // Sam's own first message, answered: 'me' from Sam's side.
+    () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'text', id: `seed-msg-${Crypto.randomUUID()}`, at: at(), text: 'it is the one with the kite', re: { id: first, text: firstText, by: 'me' } }),
   ];
   void ensureSam().then(() => steps.forEach((step, i) => setTimeout(() => void step().catch(() => undefined), DELAY_MS + i * 1200)));
 }

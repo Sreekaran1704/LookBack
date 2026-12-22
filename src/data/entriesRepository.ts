@@ -26,6 +26,8 @@ export interface EntriesRepository {
   /** Writes back to your past self on a memory that came back (empty text takes the reply away). */
   writeBack(id: string, reply: string): Promise<Entry>;
   labelVoice(id: string, title: string): Promise<void>;
+  /** Takes one friend off every page that mentions them ("with Anitha"); returns how many pages changed. */
+  dropMention(personId: string): Promise<number>;
   /**
    * Saves a voice memory's words ('' = listened to, nothing to write; null = not yet); ignored when the recording has
    * changed since `voicePath`.
@@ -141,6 +143,24 @@ function createSqliteEntriesRepository(): EntriesRepository {
       const db = await getDb();
       const row = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM entries');
       return row?.n ?? 0;
+    },
+
+    async dropMention(personId) {
+      const db = await getDb();
+      const id = personId.toLowerCase();
+      const rows = await db.getAllAsync<{ id: string; mentions: string | null }>("SELECT id, mentions FROM entries WHERE mentions IS NOT NULL AND mentions LIKE ?", `%${id}%`);
+      const now = new Date().toISOString();
+      let n = 0;
+      for (const row of rows) {
+        const list = parseMentions(row.mentions);
+        const kept = list.filter((m) => m.id.toLowerCase() !== id);
+        if (kept.length === list.length) continue;
+        // A new updatedAt, so the backup carries the change to Drive.
+        await db.runAsync('UPDATE entries SET mentions = ?, updated_at = ? WHERE id = ?', encodeMentions(kept), now, row.id);
+        n += 1;
+      }
+      if (n) changes.emit();
+      return n;
     },
 
     async listDates() {

@@ -2,7 +2,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { usePhotoUsable } from '../../hooks/usePhotoUsable';
 import { mentionLine } from '../../lib/mentions';
 import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useWindowDimensions } from '../../hooks/useWindowDimensions';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { GiveSheet } from '../../components/GiveSheet';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
@@ -287,7 +288,7 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
           <BuddySays mood="sleepy" accent={palette.primary} text="This memory isn't here anymore." />
         ) : entry ? (
           <>
-            <DropIn ready={dropping} onLand={setDownHaptic} index={origin ? theme.motion.dropMaxAnimated : 0} style={{ alignItems: 'center', paddingVertical: spacing.lg, gap: spacing.xl }}>
+            <DropIn ready={dropping} onLand={setDownHaptic} index={origin ? theme.motion.dropMaxAnimated : 0} style={{ alignItems: 'center', paddingTop: spacing.lg, paddingBottom: spacing.xs, gap: spacing.xl }}>
               {origin && card ? (
                 // Grows out of its own card in the pile (the same polaroid or note), and flies back to it.
                 <MemoryFlightCard id={entry.id} origin={origin} progress={flightProgress} readingWidth={cardW} skip={swiped}
@@ -297,6 +298,7 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
                   {card}
                 </MemoryFlightCard>
               ) : arrived ? card : null}
+              {(!writing && arrived && hasVoice && voicePlayer && hasPage) || (!isSample && hasVoice && !writing) || entry.reply || writing ? (
               <Animated.View style={[{ alignSelf: 'stretch', gap: spacing.xl }, reveal]}>
               {/* The voice, on the page under the memory (not over the page's words). */}
               {!writing && arrived && hasVoice && voicePlayer && hasPage ? <TapeRecorder width={width - spacing.gutter * 2} player={voicePlayer} label={voiceTitle} deck={deck} lift={cassetteLift} /> : null}
@@ -328,10 +330,12 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
                 </View>
               ) : null}
               </Animated.View>
+              ) : null}
             </DropIn>
             {/* Full width + right-aligned: a shrink-wrapped Caveat label gets under-measured on Android and loses its last word. */}
             {/* Right under it: an answer to write, and when it was sealed. */}
             <Animated.View style={reveal}>
+            {/* Tucked just under the card it belongs to; the next section keeps its own distance. */}
             <View style={{ alignItems: 'center', gap: 2, marginTop: -spacing.lg }}>
               <Text style={[typography.caption, { color: colors.onDeskMuted, fontSize: 14, alignSelf: 'stretch', textAlign: 'center' }]}>sealed on {savedOn} </Text>
             </View>

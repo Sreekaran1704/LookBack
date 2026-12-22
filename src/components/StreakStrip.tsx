@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useMemo, useRef, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import type { Entry } from '../data';
 import { recentDays, streaks } from '../lib/calendar';
 import { atLocalTime, formatDisplayDate, parseLocalDate } from '../lib/dates';

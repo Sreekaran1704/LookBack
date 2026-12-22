@@ -129,7 +129,8 @@ export function Toggle({ value, onChange, label }: { value: boolean; onChange: (
 }
 
 function ToggleMark({ value }: { value: boolean }) {
-  const { colors } = useTheme();
+  const theme = useTheme();
+  const { colors } = theme;
   const reduce = useReducedMotion();
   const on = useSharedValue(value ? 1 : 0);
   useEffect(() => {
@@ -138,12 +139,16 @@ function ToggleMark({ value }: { value: boolean }) {
   // In the diary's gilt, like its other controls (an ink-brown track didn't belong): off a pale gilt wash with a gilt
   // rim, on solid gilt. No check in the knob (the user's call).
   // Colours worked out here, not inside the animated style (a plain JS call there crashes on the UI thread).
-  const off = withAlpha(colors.gilt, 0.16);
-  const offEdge = withAlpha(colors.gilt, 0.6);
-  const gilt = colors.gilt;
+  // Couple view: wine leather on the blush cards (the pink accent on pink was hard to see).
+  const tone = theme.couple?.cover ?? colors.gilt;
+  const off = withAlpha(tone, theme.couple ? 0.12 : 0.16);
+  const offEdge = withAlpha(tone, theme.couple ? 0.7 : 0.6);
+  const gilt = tone;
+  // A light rim when on, in couple view, so it also reads on the deep rose page (Home's share switch).
+  const onEdge = theme.couple ? withAlpha('#FFFFFF', 0.6) : gilt;
   const track = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(on.get(), [0, 1], [off, gilt]),
-    borderColor: interpolateColor(on.get(), [0, 1], [offEdge, gilt]),
+    borderColor: interpolateColor(on.get(), [0, 1], [offEdge, onEdge]),
   }));
   const knob = useAnimatedStyle(() => ({ transform: [{ translateX: on.get() * (TRACK_W - KNOB - 6) }] }));
   return (

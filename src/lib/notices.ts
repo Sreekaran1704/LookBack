@@ -8,7 +8,10 @@ import { countdown } from './chat';
 export type NoticeMessage =
   | { kind: 'text'; text: string; opens?: string | null }
   | { kind: 'voice'; ms: number }
-  | { kind: 'song'; song: { title: string; artist: string; line?: string | null } };
+  | { kind: 'song'; song: { title: string; artist: string; line?: string | null } }
+  | { kind: 'sticker' }
+  | { kind: 'gif' }
+  | { kind: 'image'; ext: string };
 
 const PREVIEW_MAX = 140;
 
@@ -27,6 +30,9 @@ export function clock(ms: number): string {
 
 /** The line a message notification shows under the friend's name. A wrapped gift never shows its words. */
 export function messagePreview(m: NoticeMessage, now: Date): string {
+  if (m.kind === 'sticker') return 'Sent a sticker';
+  if (m.kind === 'gif') return 'Sent a GIF';
+  if (m.kind === 'image') return m.ext === 'gif' ? 'Sent a GIF' : 'Sent a sticker';
   if (m.kind === 'voice') return m.ms > 0 ? `🎤 Voice message · ${clock(m.ms)}` : '🎤 Voice message';
   if (m.kind === 'song') {
     const line = m.song.line ? ` — “${oneLine(m.song.line, 60)}”` : '';

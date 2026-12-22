@@ -4,6 +4,7 @@
 // `kind: 'chat'`: a message of theirs waits sealed in the mailbox. Android gets a data-only push (no notification): it
 // wakes LookBack's headless task, which collects the message and shows it with the sender's portrait; nothing of the
 // message passes through here. An iPhone gets a plain "<name> sent you a message".
+// `kind: 'friend'`: they asked to be friends (by your username): "👋 <name> wants to be friends", which opens Chat.
 // Secrets: FCM_SERVICE_ACCOUNT (the Firebase service account JSON); for iPhones APNS_KEY_ID, APNS_TEAM_ID,
 // APNS_PRIVATE_KEY (an APNs .p8 auth key, PEM text) and APNS_TOPIC (the bundle id, com.yearbook.app). SUPABASE_URL and SUPABASE_SECRET_KEYS are built in
 // (this project uses the new API keys, so there is no SUPABASE_SERVICE_ROLE_KEY).
@@ -71,8 +72,8 @@ async function sendApns(token: string, title: string, body: string, sender: stri
   }
   const jwt = await apnsToken(teamId, keyId, pemKey);
   const payload = JSON.stringify({
-    aps: { alert: { title, body }, sound: 'default', 'thread-id': `page-${sender}` },
-    body: kind === 'chat' ? { kind: 'chat', person: sender } : { kind: 'page-offer', sender },
+    aps: { alert: { title, body }, sound: 'default', 'thread-id': `${kind === 'friend-request' ? 'friend' : 'page'}-${sender}` },
+    body: kind === 'chat' ? { kind: 'chat', person: sender } : { kind, sender },
   });
   let last = { ok: false, status: 0, gone: false };
   for (const host of ['api.push.apple.com', 'api.sandbox.push.apple.com']) {
@@ -113,6 +114,7 @@ Deno.serve(async (req) => {
 
   const { to, name, kind } = await req.json().catch(() => ({}));
   const chat = kind === 'chat';
+  const friend = kind === 'friend';
   if (typeof to !== 'string' || !ID.test(to) || to === sender) return reply(400, { error: 'Who to?' });
   const from = cleanName(name);
   const recipient = to.toLowerCase();
@@ -129,10 +131,10 @@ Deno.serve(async (req) => {
   if (lookup) console.error('push token lookup failed', lookup.message);
   if (!row?.token) return reply(200, { sent: false, reason: lookup ? 'lookup-failed' : 'no-device' });
 
-  const title = chat ? `💬 ${from} sent you a message` : `💌 ${from} has a page for you`;
-  const text = chat ? 'Open LookBack to read it.' : 'Open LookBack to receive it, straight from their phone.';
+  const title = chat ? `💬 ${from} sent you a message` : friend ? `👋 ${from} wants to be friends` : `💌 ${from} has a page for you`;
+  const text = chat ? 'Open LookBack to read it.' : friend ? 'Open LookBack to add them back.' : 'Open LookBack to receive it, straight from their phone.';
   if (row.platform === 'ios') {
-    const sent = await sendApns(row.token, title, text, sender, chat ? 'chat' : 'page-offer');
+    const sent = await sendApns(row.token, title, text, sender, chat ? 'chat' : friend ? 'friend-request' : 'page-offer');
     // Old address (the app was deleted or reinstalled): forget it.
     if (sent.gone) await admin.from('push_tokens').delete().eq('user_id', recipient).eq('token', row.token);
     return reply(200, { sent: sent.ok, status: sent.status });
@@ -150,8 +152,8 @@ Deno.serve(async (req) => {
         : {
           token: row.token,
           notification: { title, body: text },
-          data: { kind: 'page-offer', sender },
-          android: { priority: 'HIGH', notification: { channel_id: 'pages', tag: `page-${sender}` } },
+          data: { kind: friend ? 'friend-request' : 'page-offer', sender },
+          android: { priority: 'HIGH', notification: { channel_id: friend ? 'messages' : 'pages', tag: `${friend ? 'friend' : 'page'}-${sender}` } },
         },
     }),
   });

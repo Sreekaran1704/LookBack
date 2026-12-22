@@ -1,4 +1,5 @@
 import { portraitTarget } from './keepsakeTargets';
+import { CouplePortraits, useHomePartner } from './Couple';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useMemo, useRef, type ComponentProps, type ComponentRef, useState } from 'react';
@@ -27,6 +28,8 @@ import { notchHaptic } from '../lib/haptics';
  * right (it opens You).
  */
 export function HomeGreeting({ today, name, portrait }: { today: string; name: string; portrait: string | null }) {
+  // Couple view: your partner's portrait beside yours.
+  const partner = useHomePartner();
   const { colors, typography, spacing } = useTheme();
   const worn = useCharms().placed.some((a) => a.category === 2);
   const hello = `${greetingFor(new Date().getHours())}${name ? `, ${name}` : ''}`;
@@ -42,7 +45,9 @@ export function HomeGreeting({ today, name, portrait }: { today: string; name: s
       </View>
       <PressableScale onPress={() => router.push('/portrait')} accessibilityRole="button" accessibilityLabel="Your portrait">
         <View ref={portraitTarget} collapsable={false} style={{ padding: 2, borderRadius: 6, borderWidth: 1, borderColor: worn ? colors.gilt : 'transparent' }}>
-          <PersonSeal name={name || 'you'} portrait={portrait} size={72} personal frame={friendNumber} />
+          {partner
+            ? <CouplePortraits name={name} portrait={portrait} partner={partner} size={60} frame={friendNumber} />
+            : <PersonSeal name={name || 'you'} portrait={portrait} size={72} personal frame={friendNumber} />}
         </View>
       </PressableScale>
     </View>

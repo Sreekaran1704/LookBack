@@ -1,4 +1,5 @@
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal } from './AppColumn';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { sheetIn } from './transitions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

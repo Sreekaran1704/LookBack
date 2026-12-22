@@ -3,6 +3,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { createChangeEmitter } from './changes';
 import { fromBase64Url } from '../lib/identity';
 import { getDb } from './db';
+import { parseReply, type Reply } from '../lib/chat';
 import { SAMPLE_PREFIX } from '../lib/sampleIds';
 
 /**
@@ -53,7 +54,7 @@ export interface ChatRow {
   personId: string;
   mine: boolean;
   /** `read` / `unsend` are yours in flight (seen ticks, delete for everyone): kept only until delivered. */
-  kind: 'text' | 'voice' | 'song' | 'react' | 'read' | 'unsend';
+  kind: 'text' | 'voice' | 'song' | 'sticker' | 'gif' | 'image' | 'react' | 'read' | 'unsend' | 'couple';
   body: string;
   voicePath: string | null;
   voiceMs: number | null;
@@ -71,6 +72,8 @@ export interface ChatRow {
   opensAt?: string | null;
   /** Theirs, and you've unwrapped it. */
   unwrapped?: boolean;
+  /** The message this one answers, from this phone's side (`by: 'me'`: it was mine). */
+  reply?: Reply | null;
 }
 /** Someone's latest reaction on a page or message (`from` is 'me' for yours). */
 export interface Reaction {
@@ -80,11 +83,24 @@ export interface Reaction {
   at: string;
 }
 /** Someone who added you and hasn't been added back (or told not now) yet. */
+/** Someone you blocked (You → Blocked). */
+export interface BlockedPerson {
+  id: string;
+  name: string;
+  portrait: string | null;
+  blockedAt: string;
+  /** When what you shared with them was deleted (7 days on), null until then. */
+  forgottenAt: string | null;
+}
+
 export interface FriendRequest {
   id: string;
   name: string;
   key: string | null;
   at: number;
+  /** Their portrait code and username, when they came with the request (null from an older app). */
+  portrait?: string | null;
+  username?: string | null;
 }
 
 /** A page you gave someone, and how it went. */
@@ -125,6 +141,7 @@ interface MessageRow {
   fuse_ms?: number | null;
   opens_at?: string | null;
   unwrapped?: number | null;
+  reply?: string | null;
 }
 function toChat(r: MessageRow): ChatRow {
   let wave: number[] | null = null;
@@ -137,7 +154,7 @@ function toChat(r: MessageRow): ChatRow {
     id: r.id,
     personId: r.person_id,
     mine: r.mine === 1,
-    kind: (['voice', 'song', 'react', 'read', 'unsend'] as const).find((k) => k === r.kind) ?? 'text',
+    kind: (['voice', 'song', 'sticker', 'gif', 'image', 'react', 'read', 'unsend', 'couple'] as const).find((k) => k === r.kind) ?? 'text',
     body: r.body,
     voicePath: r.voice_path,
     voiceMs: r.voice_ms,
@@ -148,7 +165,16 @@ function toChat(r: MessageRow): ChatRow {
     fuseMs: r.fuse_ms ?? null,
     opensAt: r.opens_at ?? null,
     unwrapped: r.unwrapped === 1,
+    reply: readReply(r.reply),
   };
+}
+function readReply(json: string | null | undefined): Reply | null {
+  if (!json) return null;
+  try {
+    return parseReply(JSON.parse(json));
+  } catch {
+    return null;
+  }
 }
 
 interface LetterRow {
@@ -245,19 +271,41 @@ export const sharingRepository = {
     await db.runAsync('UPDATE people SET portrait = ? WHERE id = ?', portrait, id.toLowerCase());
     changes.emit();
   },
+  /** Several portraits at once (from the server's profiles): one transaction, one change for the screens. */
+  async setPortraits(portraits: ReadonlyMap<string, string>): Promise<void> {
+    if (!portraits.size) return;
+    const db = await getDb();
+    let changed = 0;
+    await db.withTransactionAsync(async () => {
+      for (const [id, portrait] of portraits)
+        changed += (await db.runAsync('UPDATE people SET portrait = ? WHERE id = ? AND portrait IS NOT ?', portrait, id.toLowerCase(), portrait)).changes;
+    });
+    if (changed > 0) changes.emit();
+  },
+  /** Everyone you've blocked, as a set (one read for a whole batch of checks). */
+  async blockedIds(): Promise<Set<string>> {
+    const db = await getDb();
+    return new Set((await db.getAllAsync<{ id: string }>('SELECT id FROM blocked')).map((r) => r.id));
+  },
   /** Only when there's none yet (a face made from their own name, until they send the one they drew). */
   async setPortraitIfMissing(id: string, portrait: string): Promise<void> {
     const db = await getDb();
     const r = await db.runAsync('UPDATE people SET portrait = ? WHERE id = ? AND portrait IS NULL', portrait, id.toLowerCase());
     if (r.changes > 0) changes.emit();
   },
-  async removePerson(id: string): Promise<void> {
+  /** When you last removed them and they last removed you (kept after they're gone). */
+  async cuts(id: string): Promise<{ mine: string | null; theirs: string | null }> {
+    const db = await getDb();
+    const row = await db.getFirstAsync<{ mine: string | null; theirs: string | null }>('SELECT mine, theirs FROM cuts WHERE person_id = ?', id.toLowerCase());
+    return { mine: row?.mine ?? null, theirs: row?.theirs ?? null };
+  },
+  async removePerson(id: string, at: string = new Date().toISOString(), { cut = true }: { cut?: boolean } = {}): Promise<void> {
     const db = await getDb();
     await db.runAsync('DELETE FROM people WHERE id = ?', id);
     // What you gave them stays (it shows again if you're friends again and only one of you removed the other).
     await db.runAsync('DELETE FROM outbox WHERE person_id = ?', id);
     await db.runAsync("UPDATE given SET state = 'declined' WHERE person_id = ? AND state IN ('waiting', 'returned')", id);
-    await db.runAsync('INSERT INTO cuts (person_id, mine) VALUES (?, ?) ON CONFLICT(person_id) DO UPDATE SET mine = excluded.mine', id.toLowerCase(), new Date().toISOString());
+    if (cut) await db.runAsync('INSERT INTO cuts (person_id, mine) VALUES (?, ?) ON CONFLICT(person_id) DO UPDATE SET mine = excluded.mine', id.toLowerCase(), at);
     changes.emit();
   },
 
@@ -267,16 +315,41 @@ export const sharingRepository = {
    */
   async block(id: string, name: string): Promise<void> {
     const key = id.toLowerCase();
-    await this.removePerson(key);
     const db = await getDb();
-    await db.runAsync('INSERT OR REPLACE INTO blocked (id, name, blocked_at) VALUES (?, ?, ?)', key, name, new Date().toISOString());
+    // Kept so Unblock can put them back as they were (blocking isn't a removal: no cut, nothing is told to them).
+    const was = await db.getFirstAsync<{ public_key: string | null; portrait: string | null; friends: number | null; added_at: string }>('SELECT public_key, portrait, friends, added_at FROM people WHERE id = ?', key);
+    await this.removePerson(key, undefined, { cut: false });
+    await db.runAsync(
+      'INSERT OR REPLACE INTO blocked (id, name, blocked_at, public_key, portrait, friends, added_at, forgotten_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)',
+      key, name, new Date().toISOString(), was?.public_key ?? null, was?.portrait ?? null, was?.friends ?? 0, was?.added_at ?? null,
+    );
     await db.runAsync('DELETE FROM requests WHERE id = ?', key).catch(() => undefined);
     changes.emit();
   },
+  /** Unblock: they're back as they were before (a friend again if they were one), and what's still kept shows again. */
   async unblock(id: string): Promise<void> {
     const db = await getDb();
-    const r = await db.runAsync('DELETE FROM blocked WHERE id = ?', id.toLowerCase());
-    if (r.changes > 0) changes.emit();
+    const key = id.toLowerCase();
+    const row = await db.getFirstAsync<{ name: string; public_key: string | null; portrait: string | null; friends: number | null; added_at: string | null }>('SELECT name, public_key, portrait, friends, added_at FROM blocked WHERE id = ?', key);
+    if (!row) return;
+    await db.runAsync('DELETE FROM blocked WHERE id = ?', key);
+    if (row.added_at) {
+      await db.runAsync(
+        'INSERT OR IGNORE INTO people (id, name, added_at, public_key, portrait, friends) VALUES (?, ?, ?, ?, ?, ?)',
+        key, row.name, row.added_at, row.public_key, row.portrait, row.friends ?? 0,
+      );
+    }
+    changes.emit();
+  },
+  async blockedPeople(): Promise<BlockedPerson[]> {
+    const db = await getDb();
+    const rows = await db.getAllAsync<{ id: string; name: string; portrait: string | null; blocked_at: string; forgotten_at: string | null }>('SELECT id, name, portrait, blocked_at, forgotten_at FROM blocked ORDER BY blocked_at DESC');
+    return rows.map((r) => ({ id: r.id, name: r.name, portrait: r.portrait ?? null, blockedAt: r.blocked_at, forgottenAt: r.forgotten_at ?? null }));
+  },
+  async markBlockForgotten(id: string, at: string): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('UPDATE blocked SET forgotten_at = ? WHERE id = ?', at, id.toLowerCase());
+    changes.emit();
   },
   async isBlocked(id: string): Promise<boolean> {
     const db = await getDb();
@@ -366,7 +439,24 @@ export const sharingRepository = {
     const id = personId.toLowerCase();
     const old = await db.getAllAsync<{ id: string }>('SELECT id FROM received_letters WHERE sender_id = ? AND received_at < ?', id, since);
     for (const l of old) await sharingRepository.removeLetter(l.id);
+    // Your list of what you gave them goes too, remembered as removed so a Drive sync doesn't bring it back.
+    const givenIds = await db.getAllAsync<{ id: string }>('SELECT id FROM given WHERE person_id = ? AND given_at < ?', id, since);
+    for (const g of givenIds) await db.runAsync('INSERT OR IGNORE INTO removed_letters (id, removed_at) VALUES (?, ?)', g.id, new Date().toISOString());
     const r = await db.runAsync('DELETE FROM given WHERE person_id = ? AND given_at < ?', id, since);
+    // Remembered as removed (like Delete for me), so a Drive sync doesn't bring them back; their files go too.
+    const gone = await db.getAllAsync<{ id: string; voice_path: string | null }>('SELECT id, voice_path FROM messages WHERE person_id = ? AND at < ?', id, since);
+    const now = new Date().toISOString();
+    for (const row of gone) {
+      await db.runAsync('INSERT OR IGNORE INTO removed_letters (id, removed_at) VALUES (?, ?)', row.id, now);
+      await db.runAsync('DELETE FROM reactions WHERE target = ?', row.id);
+      if (!row.voice_path) continue;
+      try {
+        const f = new File(Paths.document, row.voice_path);
+        if (f.exists) f.delete();
+      } catch {
+        // Already gone.
+      }
+    }
     const m = await db.runAsync('DELETE FROM messages WHERE person_id = ? AND at < ?', id, since);
     if (r.changes + m.changes > 0) changes.emit();
     return old.length + r.changes + m.changes;
@@ -383,7 +473,7 @@ export const sharingRepository = {
     const db = await getDb();
     // Not one waiting to be sent, nor a gift still wrapped (a restore would show its words).
     return (await db.getAllAsync<MessageRow>(
-      "SELECT * FROM messages WHERE kind IN ('text', 'voice', 'song') AND state != 'scheduled' AND (opens_at IS NULL OR unwrapped = 1 OR (mine = 1 AND opens_at <= ?)) ORDER BY at",
+      "SELECT * FROM messages WHERE kind IN ('text', 'voice', 'song', 'sticker', 'gif', 'image') AND state != 'scheduled' AND (opens_at IS NULL OR unwrapped = 1 OR (mine = 1 AND opens_at <= ?)) ORDER BY at",
       new Date().toISOString(),
     )).map(toChat);
   },
@@ -395,9 +485,9 @@ export const sharingRepository = {
   async addMessage(m: ChatRow): Promise<boolean> {
     const db = await getDb();
     const r = await db.runAsync(
-      'INSERT OR IGNORE INTO messages (id, person_id, mine, kind, body, voice_path, voice_ms, voice_wave, at, state, send_at, fuse_ms, opens_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT OR IGNORE INTO messages (id, person_id, mine, kind, body, voice_path, voice_ms, voice_wave, at, state, send_at, fuse_ms, opens_at, reply) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       m.id, m.personId.toLowerCase(), m.mine ? 1 : 0, m.kind, m.body, m.voicePath, m.voiceMs, m.voiceWave ? JSON.stringify(m.voiceWave) : null, m.at, m.state,
-      m.sendAt ?? null, m.fuseMs ?? null, m.opensAt ?? null,
+      m.sendAt ?? null, m.fuseMs ?? null, m.opensAt ?? null, m.reply ? JSON.stringify(m.reply) : null,
     );
     if (r.changes > 0) changes.emit();
     return r.changes > 0;
@@ -477,8 +567,17 @@ export const sharingRepository = {
   /** Unread messages per person. */
   async unreadMessages(): Promise<Map<string, number>> {
     const db = await getDb();
-    const rows = await db.getAllAsync<{ person_id: string; n: number }>("SELECT person_id, COUNT(*) AS n FROM messages WHERE mine = 0 AND state = 'new' AND kind IN ('text', 'voice', 'song') GROUP BY person_id");
+    const rows = await db.getAllAsync<{ person_id: string; n: number }>("SELECT person_id, COUNT(*) AS n FROM messages WHERE mine = 0 AND state = 'new' AND kind IN ('text', 'voice', 'song', 'sticker', 'gif', 'image') GROUP BY person_id");
     return new Map(rows.map((r) => [r.person_id, r.n]));
+  },
+  /** Each person's newest message (not a reaction or a tick, nor one still waiting to be sent): the Chat list's order and line. */
+  async latestMessages(): Promise<Map<string, ChatRow>> {
+    const db = await getDb();
+    const rows = await db.getAllAsync<MessageRow>(
+      `SELECT m.* FROM messages m JOIN (SELECT person_id, MAX(at) AS at FROM messages WHERE kind IN ('text', 'voice', 'song', 'sticker', 'gif', 'image') AND state != 'scheduled' GROUP BY person_id) l
+       ON m.person_id = l.person_id AND m.at = l.at WHERE m.kind IN ('text', 'voice', 'song', 'sticker', 'gif', 'image') AND m.state != 'scheduled'`,
+    );
+    return new Map(rows.map((r) => [r.person_id, toChat(r)]));
   },
   /** Where a voice message's recording lives: chat/<id>.<ext>. */
   chatFile(id: string, ext: string): { file: File; path: string } {
@@ -503,11 +602,19 @@ export const sharingRepository = {
 
   async requests(): Promise<FriendRequest[]> {
     const db = await getDb();
-    return (await db.getAllAsync<{ id: string; name: string; public_key: string | null; at: string }>('SELECT * FROM requests ORDER BY at')).map((r) => ({ id: r.id, name: r.name, key: r.public_key, at: Date.parse(r.at) || 0 }));
+    return (await db.getAllAsync<{ id: string; name: string; public_key: string | null; at: string; portrait: string | null; username: string | null }>('SELECT * FROM requests ORDER BY at'))
+      .map((r) => ({ id: r.id, name: r.name, key: r.public_key, at: Date.parse(r.at) || 0, portrait: r.portrait, username: r.username }));
   },
-  async addRequest(r: { id: string; name: string; key: string | null }): Promise<void> {
+  /** A new request, or more about one already here (a portrait or username it came without). */
+  async addRequest(r: { id: string; name: string; key: string | null; portrait?: string | null; username?: string | null; at?: number }): Promise<void> {
     const db = await getDb();
-    const res = await db.runAsync('INSERT OR IGNORE INTO requests (id, name, public_key, at) VALUES (?, ?, ?, ?)', r.id.toLowerCase(), r.name, r.key, new Date().toISOString());
+    const res = await db.runAsync(
+      `INSERT INTO requests (id, name, public_key, at, portrait, username) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET portrait = COALESCE(excluded.portrait, requests.portrait), username = COALESCE(excluded.username, requests.username),
+         public_key = COALESCE(requests.public_key, excluded.public_key)
+       WHERE (excluded.portrait IS NOT NULL AND excluded.portrait IS NOT requests.portrait) OR (excluded.username IS NOT NULL AND excluded.username IS NOT requests.username)`,
+      r.id.toLowerCase(), r.name, r.key, new Date(r.at ?? Date.now()).toISOString(), r.portrait ?? null, r.username ?? null,
+    );
     if (res.changes > 0) changes.emit();
   },
   async removeRequest(id: string): Promise<void> {
