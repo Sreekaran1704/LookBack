@@ -1,6 +1,6 @@
 /**
  * Couple view's washi print (the user's prototype, `prototypes/washi-themes.html`, 2026-12-18): each paper has its own
- * little pair of doodles (Ivory a bunny and a bow, Tobacco a bear and a heart, …) with hearts, sparkles and dots,
+ * little pair of doodles (Butter a bunny and a bow, Peach a bear and a heart, …) with hearts, sparkles and dots,
  * tiled over the page like printed washi paper. Pure: it only writes SVG markup (one 100 × 100 tile), drawn by Skia on
  * the page (`PaperBackground`) and by react-native-svg on the envelope.
  */

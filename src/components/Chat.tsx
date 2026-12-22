@@ -149,7 +149,7 @@ export function Composer({ onSendText, onSendVoice, onSong, onPicture, replying 
       {replying ? (
         <View style={[styles.row, { gap: spacing.sm, marginHorizontal: spacing.xs, marginTop: spacing.xs, marginBottom: 2, paddingLeft: spacing.sm, borderLeftWidth: 3, borderLeftColor: colors.gilt }]}>
           <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={[typography.label, { color: colors.gilt, fontSize: 15 }]}>Replying to {replying.who}</Text>
+            <Text numberOfLines={1} style={[typography.label, { color: colors.giltBright, fontSize: 15 }]}>Replying to {replying.who}</Text>
             <Text numberOfLines={1} style={[typography.print, { color: bar.muted, fontSize: 15, lineHeight: 20 }]}>{replying.text}</Text>
           </View>
           <RoundButton icon="close" label="Don't reply" onPress={() => onCancelReply?.()} />
@@ -277,7 +277,7 @@ function DeliverySheet({ visible, when, onChange, onCancel, onSend }: { visible:
               {when ? `${momentWords(when)} ` : ''}
             </Text>
             <PressableScale onPress={onChange} accessibilityRole="button" accessibilityLabel="Change date or time" hitSlop={8} style={{ alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center' }}>
-              <Text style={[typography.caption, { color: colors.gilt, textDecorationLine: 'underline' }]}>{'Change date or time '}</Text>
+              <Text style={[typography.caption, { color: colors.giltBright, textDecorationLine: 'underline' }]}>{'Change date or time '}</Text>
             </PressableScale>
           </View>
           {DELIVERY_MODES.map((m) => {
@@ -550,7 +550,7 @@ export function SnippetSheet({ visible, title, bubbles, replaces, onAdd, onClose
           }}>
             <Texture kind="paper" opacity={0.6} radius={14} />
             <View style={{ alignItems: 'center', gap: 4, marginBottom: 2 }}>
-              <Text numberOfLines={1} style={[typography.stamp, { color: colors.gilt, textAlign: 'center', alignSelf: 'stretch' }]}>{title}</Text>
+              <Text numberOfLines={1} style={[typography.stamp, { color: colors.wine, textAlign: 'center', alignSelf: 'stretch' }]}>{title}</Text>
               <View style={{ width: 56, height: 1, backgroundColor: withAlpha(colors.gilt, 0.6) }} />
             </View>
             {bubbles.map((b) => (

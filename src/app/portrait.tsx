@@ -109,7 +109,7 @@ function PortraitScreen() {
       <DiaryDock actions={[
         { key: 'back', label: 'Back', icon: 'chevron-back', disabled: saving, onPress: () => router.back() },
         { key: 'undo', label: 'Undo', icon: 'arrow-undo-outline', disabled: !history.length || saving, onPress: () => setHistory(items => items.slice(0, -1)) },
-        { key: 'save', label: saving ? 'Saving' : 'Save', icon: 'checkmark', primary: colors.gilt, disabled: !draft || saving, onPress: () => void save() },
+        { key: 'save', label: saving ? 'Saving' : 'Save', icon: 'checkmark', primary: colors.primary, disabled: !draft || saving, onPress: () => void save() },
       ]} />
     </View>
   );

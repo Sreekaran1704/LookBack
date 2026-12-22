@@ -65,9 +65,9 @@ function FriendCircle({ person, on, onPress }: { person: Person; on: boolean; on
       {on ? (
         <View style={{
           position: 'absolute', left: top + CIRCLE - BADGE + 2, top: top - 2, width: BADGE, height: BADGE, borderRadius: BADGE / 2,
-          alignItems: 'center', justifyContent: 'center', backgroundColor: colors.gilt, borderWidth: 2, borderColor: colors.panel,
+          alignItems: 'center', justifyContent: 'center', backgroundColor: colors.wine, borderWidth: 2, borderColor: colors.panel,
         }}>
-          <Ionicons name="checkmark" size={13} color={colors.paperWhite} />
+          <Ionicons name="checkmark" size={13} color={colors.onWine} />
         </View>
       ) : null}
     </PressableScale>

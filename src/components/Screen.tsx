@@ -159,7 +159,7 @@ export interface BarAction {
   icon: IconName | 'waveform';
   label: string;
   onPress: () => void;
-  /** The page's main action (save): a filled capsule in this color. */
+  /** The page's main action (save): a filled capsule in this color (an `ActionRow` is pale paper, so wine there). */
   primary?: string;
   /** Icon color (e.g. the year's color for play). */
   tint?: string;
@@ -211,7 +211,8 @@ export function ActionRow({ actions, lead, style }: { actions: readonly BarActio
         {lead}
         {actions.map((a) => {
           const on = a.active || !!a.primary;
-          const fg = a.tint && !on ? a.tint : on ? ink : muted;
+          // The row is pale paper in both tones, so its main action is always wine.
+          const fg = a.primary ? colors.onWine : a.tint && !on ? a.tint : on ? ink : muted;
           return (
             <PressableScale
               key={a.key}
@@ -228,12 +229,12 @@ export function ActionRow({ actions, lead, style }: { actions: readonly BarActio
                 transform: [{ translateY: 1.5 }], borderRadius: control.radius,
                 boxShadow: 'inset 0px 2px 4px rgba(30,18,7,0.24)',
               }), alignItems: 'center', justifyContent: 'center' }}>
-                {on ? <WashIn color={a.primary ?? colors.gilt} /> : null}
+                {on ? <WashIn color={a.primary ? colors.wine : colors.gilt} solid={!!a.primary} /> : null}
                 {a.icon === 'waveform'
                   ? <View style={{ height: sizes.icon - 2, justifyContent: 'center' }}><WaveformIcon color={fg} size={sizes.icon - 6} /></View>
                   : <Ionicons name={on ? (a.icon.replace('-outline', '') as IconName) : a.icon} size={sizes.icon - 2} color={fg} />}
                 {/* Full width + centred, so Android never under-measures a shrink-wrapped label. */}
-                <Text numberOfLines={1} style={[typography.small, { fontSize: 13, lineHeight: 16, marginTop: 3, color: on ? ink : muted, fontWeight: on ? '700' : '600', alignSelf: 'stretch', textAlign: 'center', paddingRight: 0 }]}>
+                <Text numberOfLines={1} style={[typography.small, { fontSize: 13, lineHeight: 16, marginTop: 3, color: a.primary ? colors.onWine : on ? ink : muted, fontWeight: on ? '700' : '600', alignSelf: 'stretch', textAlign: 'center', paddingRight: 0 }]}>
                   {a.label}
                 </Text>
               </View>

@@ -24,7 +24,7 @@ export interface ToggleOption<T extends string> {
 }
 
 /**
- * A paper track with a gilt tab that slides to the chosen side ("Day | Lamplight").
+ * A paper track with a wine tab that slides to the chosen side ("Day | Lamplight").
  * The tab springs across; with reduce motion it just moves.
  */
 export function SlidingToggle<T extends string>({
@@ -54,7 +54,7 @@ export function SlidingToggle<T extends string>({
   const tabStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: at.get() * tabW }],
   }));
-  const fill = accent ?? colors.primary;
+  const fill = accent ?? colors.wine;
 
   return (
     <View
@@ -106,7 +106,7 @@ export function SlidingToggle<T extends string>({
               <Ionicons
                 name={o.icon}
                 size={sizes.iconSmall + 2}
-                color={selected ? colors.onPrimary : colors.inkMuted}
+                color={selected ? colors.onWine : colors.inkMuted}
               />
             ) : null}
             {/* Extra room on the right: Android under-measures Caveat and clips the last letter of a short label ("Ligh"). */}
@@ -116,7 +116,7 @@ export function SlidingToggle<T extends string>({
               style={[
                 typography.label,
                 {
-                  color: selected ? colors.onPrimary : colors.inkMuted,
+                  color: selected ? colors.onWine : colors.inkMuted,
                   paddingRight: spacing.md,
                 },
               ]}
@@ -477,10 +477,10 @@ export function CassettePicker({ value, onChange, onPlaying }: {
                 accessibilityState={{ selected: on }}
                 accessibilityLabel={`${style.name}, ${style.note}`}
               >
-                {/* The chosen one: a full gilt ring on a gilt wash (no check badge: the user's call). */}
+                {/* The chosen one: a full wine ring on a gilt wash (no check badge: the user's call). */}
                 <View style={{
                   alignItems: 'center', paddingVertical: spacing.sm, gap: spacing.xs, borderRadius: radii.card,
-                  borderWidth: on ? 2.5 : StyleSheet.hairlineWidth * 2, borderColor: on ? colors.giltBright : withAlpha(colors.ink, 0.14),
+                  borderWidth: on ? 2.5 : StyleSheet.hairlineWidth * 2, borderColor: on ? colors.wine : withAlpha(colors.ink, 0.14),
                   backgroundColor: on ? withAlpha(colors.gilt, 0.2) : withAlpha(colors.ink, 0.04),
                 }}>
                   {thumbWidth > 0 ? <StagedCassette shown={drawn > i + 1} width={thumbWidth} title="LookBack" played={0.3} style={style} spinning={on && playing} /> : null}

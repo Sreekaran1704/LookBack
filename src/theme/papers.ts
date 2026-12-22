@@ -1,8 +1,8 @@
 /**
- * The diary's paper: the color a person chooses, by day and by lamplight. Premium means quiet: by day a pale sheet
- * clearly in the color; by lamplight a deep jewel shade of it (as deep as the navy, never a muddy brown). The
- * color stays on surfaces; lettering is deep ink by day and one antique gold by lamplight (navy keeps its steel blue).
- * `dots` is the paper's own muted accent (dot grid, tape, widget glow), `accent2` a partner color.
+ * One ink, many papers: the theme a person picks is the paper, by day and by lamplight, and the lettering on it is
+ * always the same wine. By day the page is a pale sheet of the color; by lamplight a deep shade of it, lettered in the
+ * paper's strong shade (`tile`). Gold is only for thin rules, stitching and tooling, never for text on a day page (its
+ * contrast there is about 3.4). `dots` is the paper's own muted accent (dot grid, tape, widget glow).
  * Pure module (no React Native imports).
  */
 import { DEFAULT_CASSETTE, isCassetteStyleId, type CassetteStyleId } from './cassettes';
@@ -13,6 +13,8 @@ export type PaperTone = 'light' | 'dark';
 export interface Paper {
   name: string;
   label: string;
+  /** The strong shade: behind the logo and on small cards. Full pages use `light`, much paler, so long text reads easily. */
+  tile: string;
   /** The page in the light tone, and a slightly deeper shade of it. */
   light: string;
   lightDeep: string;
@@ -21,31 +23,37 @@ export interface Paper {
   darkDeep: string;
   /** The dot grid printed on the page (light tone; the dark tone uses pale dots). Also the paper's main accent. */
   dots: string;
-  /** A partner accent that sits well next to `dots` on this paper (the bar's second tape). */
+  /** The partner accent next to `dots` (the bar's second tape, the write button by day): the wine ink. */
   accent2: string;
-  /** Tooling by day (rules, outlines, washes) and the deep ink titles are lettered in. */
+  /** Tooling by day (rules, outlines, washes) and the ink titles are lettered in. */
   giltDay: string;
   titleDay: string;
-  /** Tooling by lamplight, and the brighter shade titles are lettered in. */
+  /** Tooling by lamplight, and the shade titles are lettered in (the paper's own `tile`). */
   giltNight: string;
   titleNight: string;
 }
 
-/** One antique gold for every paper but navy, so the diary has a single accent whatever its color. */
-const GOLD_DAY = '#9C7A3C';
-const GOLD_NIGHT = '#C3A060';
-const GOLD_TITLE_NIGHT = '#DCC28E';
-const gold = { giltDay: GOLD_DAY, giltNight: GOLD_NIGHT, titleNight: GOLD_TITLE_NIGHT };
+/** The one ink of the app by day, on every paper. */
+export const WINE = '#6A1030';
 
+/** What every paper shares: wine lettering by day, and one antique gold for thin rules, stitching and tooling. */
+const shared = { titleDay: WINE, accent2: WINE, giltDay: '#9C7A3C', giltNight: '#C3A060' };
+
+/** By lamplight ink and paper swap: titles are lettered in the paper's own strong shade. */
+const paper = (p: Omit<Paper, 'titleNight' | keyof typeof shared>): Paper => ({ ...p, ...shared, titleNight: p.tile });
+
+/**
+ * In the order the picker shows them (Butter first: `paperByName` falls back to it). The names are saved in each person's
+ * settings, so they never change; only the labels and colors do.
+ */
 export const PAPERS: readonly Paper[] = [
-  { name: 'ivory', label: 'Ivory', light: '#F3EBDB', lightDeep: '#E6DCC6', dark: '#1F1A14', darkDeep: '#15110C', dots: '#A88B5C', accent2: '#7A2E2E', titleDay: '#2A2118', ...gold },
-  { name: 'tobacco', label: 'Tobacco', light: '#EEDDC8', lightDeep: '#E0CCB2', dark: '#26190F', darkDeep: '#1A110A', dots: '#8E6A48', accent2: '#3F5A4A', titleDay: '#3A2414', ...gold },
-  { name: 'oxblood', label: 'Oxblood', light: '#F0DCD9', lightDeep: '#E3C9C5', dark: '#2B1418', darkDeep: '#1D0D10', dots: '#8E4450', accent2: '#A8833F', titleDay: '#4A1A22', ...gold },
-  { name: 'ink', label: 'Ink', light: '#E2E5E9', lightDeep: '#D2D6DC', dark: '#16191E', darkDeep: '#0E1014', dots: '#6B717B', accent2: '#A8833F', titleDay: '#1C2026', ...gold },
-  { name: 'bottle', label: 'Bottle', light: '#DBE7DA', lightDeep: '#C9D9C7', dark: '#10241B', darkDeep: '#0A1812', dots: '#4E7A62', accent2: '#A8833F', titleDay: '#173326', ...gold },
-  // The navy by lamplight is the look everything else is measured against: it keeps its own steel-blue lettering.
-  { name: 'navy', label: 'Navy', light: '#D9E4F0', lightDeep: '#C6D5E6', dark: '#122337', darkDeep: '#0B1726', dots: '#3D78B3', accent2: '#C2804A', titleDay: '#16263D', giltDay: '#3D6E9E', giltNight: '#5A8CBE', titleNight: '#8BAED1' },
-  { name: 'plum', label: 'Plum', light: '#E5DDEE', lightDeep: '#D5CAE2', dark: '#211830', darkDeep: '#160F21', dots: '#76608F', accent2: '#A8833F', titleDay: '#2E2142', ...gold },
+  paper({ name: 'ivory', label: 'Butter', tile: '#FFDD8A', light: '#FBF0D2', lightDeep: '#FDE8B5', dark: '#1F1A14', darkDeep: '#15110C', dots: '#B08A35' }),
+  paper({ name: 'tobacco', label: 'Peach', tile: '#FFC49A', light: '#FBE5D5', lightDeep: '#FDD8BD', dark: '#26190F', darkDeep: '#1A110A', dots: '#B8703F' }),
+  paper({ name: 'oxblood', label: 'Blush', tile: '#FFC2CD', light: '#FBE4E8', lightDeep: '#FDD6DD', dark: '#2B1418', darkDeep: '#1D0D10', dots: '#B5566C' }),
+  paper({ name: 'plum', label: 'Lilac', tile: '#CFC4FF', light: '#EBE6FA', lightDeep: '#E0D8FC', dark: '#211830', darkDeep: '#160F21', dots: '#8468AE' }),
+  paper({ name: 'navy', label: 'Sky', tile: '#B5D6F5', light: '#E0ECF8', lightDeep: '#CFE3F7', dark: '#122337', darkDeep: '#0B1726', dots: '#4A7DB5' }),
+  paper({ name: 'bottle', label: 'Mint', tile: '#BFE6D2', light: '#E0F1E7', lightDeep: '#D3EDDF', dark: '#10241B', darkDeep: '#0A1812', dots: '#4E8A6C' }),
+  paper({ name: 'ink', label: 'Pearl', tile: '#D9D5D6', light: '#EFECEC', lightDeep: '#E6E3E3', dark: '#16191E', darkDeep: '#0E1014', dots: '#7C7580' }),
 ];
 
 /** Looks saved by earlier versions (the pastel papers, and before them the leathers) become the nearest paper. */
@@ -124,7 +132,8 @@ export interface NavColors {
 }
 
 const BAKELITE = '#2A2420';
-const ENGRAVED_DAY = '#2A2118';
+/** The dark ink words are set in on day paper (titles are wine). */
+export const ENGRAVED_DAY = '#2A2118';
 const ENGRAVED_NIGHT = '#F0E4CC';
 /** How much of the paper's deep shade the bakelite keys take at night. */
 const NIGHT_KEY_TINT = 0.75;
@@ -154,7 +163,8 @@ export function navColors(paper: Paper, tone: PaperTone): NavColors {
     active: LED,
     tape: paper.dots,
     tape2: paper.accent2,
-    plus: paper.accent2,
+    // Wine would vanish on the dark night key (contrast 1.2), so by lamplight the button is the paper's strong shade.
+    plus: day ? paper.accent2 : paper.tile,
     rim: day ? mixHex(key, WHITE, 0.45) : mixHex(key, WHITE, 0.08),
     wood,
     woodDark: mixHex(wood, BLACK, day ? 0.35 : 0.45),
@@ -167,7 +177,7 @@ export function navColors(paper: Paper, tone: PaperTone): NavColors {
 /**
  * The leather the streak card is bound in: the paper's own colour (its dots) turned to the opposite side of the colour
  * wheel and turned to the nearest real leather (cognac, oxblood, navy, forest, teal), at the depth of the cognac that
- * partners the navy page (navy → cognac, ivory → navy, oxblood → teal, bottle → oxblood…). Lettered in cream and tooled in gold like the diaries; a little deeper by lamplight.
+ * partners the Sky page (Sky → cognac, Butter → navy, Blush → teal, Mint → oxblood…). Lettered in cream and tooled in gold like the diaries; a little deeper by lamplight.
  */
 const LEATHER_SATURATION = 0.4;
 /** Real leathers: cognac, oxblood, navy, forest green, teal. A complement is turned to the nearest of these hues. */

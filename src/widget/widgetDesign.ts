@@ -1,4 +1,4 @@
-import { cardColors, type Paper } from '../theme/papers';
+import { cardColors, ENGRAVED_DAY, type Paper } from '../theme/papers';
 import { mixHex } from '../theme/yearColors';
 
 export const TITLE = 'CormorantGaramond_600SemiBold_Italic';
@@ -11,7 +11,8 @@ export type WidgetSize = { width: number; height: number; screenInfo?: { fontSca
 export function widgetColors(paper: Paper, dark: boolean) {
   const leather = cardColors(paper, dark ? 'dark' : 'light');
   const page = dark ? mixHex(paper.lightDeep, '#000000', 0.06) : mixHex(paper.light, '#FFFFFF', 0.38);
-  const pageInk = paper.titleDay;
+  // The person's own words: the app's dark ink, not the wine of titles.
+  const pageInk = ENGRAVED_DAY;
   return {
     ...leather,
     highlight: mixHex(leather.face, leather.gilt, 0.1),
@@ -19,7 +20,7 @@ export function widgetColors(paper: Paper, dark: boolean) {
     tooling: mixHex(leather.face, leather.gilt, 0.36),
     page,
     pageInk,
-    pageMuted: mixHex(pageInk, page, 0.38),
+    pageMuted: mixHex(pageInk, page, 0.32),
     rule: mixHex(page, pageInk, 0.18),
     film: mixHex(page, '#FFFFFF', 0.58),
     filmEdge: mixHex(page, pageInk, 0.24),

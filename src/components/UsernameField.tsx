@@ -110,7 +110,7 @@ export function UsernameField({ value, onChange, state, autoFocus, onSubmit, pla
   const bar = useBarPaper();
   const good = state?.kind === 'free' || state?.kind === 'mine';
   const bad = state?.kind === 'taken' || state?.kind === 'problem';
-  const edge = good ? colors.giltBright : bad ? colors.warn : withAlpha(theme.card.gilt, 0.5);
+  const edge = good ? theme.card.gilt : bad ? colors.warn : withAlpha(theme.card.gilt, 0.5);
   return (
     <View style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, height: 56, paddingHorizontal: spacing.md, borderRadius: 14,
@@ -133,7 +133,7 @@ export function UsernameField({ value, onChange, state, autoFocus, onSubmit, pla
           style={[typography.print, { flex: 1, color: theme.card.ink, fontSize: 20, paddingVertical: 0 }]}
         />
         {state?.kind === 'checking' ? <ActivityIndicator size="small" color={theme.card.gilt} /> : null}
-        {good ? <Ionicons name="checkmark-circle" size={22} color={colors.giltBright} /> : null}
+        {good ? <Ionicons name="checkmark-circle" size={22} color={theme.card.gilt} /> : null}
         {bad ? <Ionicons name="close-circle" size={22} color={colors.warn} /> : null}
       </View>
       {state ? (

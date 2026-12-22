@@ -517,7 +517,7 @@ export default function PersonScreen() {
         {/* Compact, like a messaging app (2026-12-15: the big title and stamp left little room for the conversation). */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingTop: insets.top + spacing.sm, paddingHorizontal: spacing.gutter, paddingBottom: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: withAlpha(colors.gilt, 0.45) }}>
           <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={[typography.heading, { color: colors.gilt, fontSize: 26, lineHeight: 32 }]}>{name}{HAND_TAIL}</Text>
+            <Text numberOfLines={1} style={[typography.heading, { color: colors.giltBright, fontSize: 26, lineHeight: 32 }]}>{name}{HAND_TAIL}</Text>
             {subtitle ? <Text numberOfLines={1} style={[typography.caption, { color: colors.onDeskMuted, fontSize: 15, lineHeight: 20 }]}>{subtitle}</Text> : null}
           </View>
           {emblem}
@@ -619,7 +619,7 @@ export default function PersonScreen() {
                         <Text numberOfLines={1} style={[typography.caption, { color: (it.kind === 'song' && it.song) || it.kind === 'sticker' || it.kind === 'gif' || it.kind === 'image' ? colors.onDeskMuted : colors.inkMuted, fontSize: 13, lineHeight: 17, flex: 1, textAlign: 'right' }]}>
                           {it.foot}
                         </Text>
-                        {it.icon ? <Ionicons name={it.icon} size={15} color={it.iconOn ? colors.gilt : it.kind === 'song' && it.song ? colors.onDeskMuted : colors.inkMuted} /> : null}
+                        {it.icon ? <Ionicons name={it.icon} size={15} color={it.iconOn ? colors.wine : it.kind === 'song' && it.song ? colors.onDeskMuted : colors.inkMuted} /> : null}
                         {it.unread ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: colors.sepia }} /> : null}
                       </View>
                     </Bubble>
@@ -669,7 +669,7 @@ export default function PersonScreen() {
             >
               {/* The name on the left, the portrait on the right, like the chat's own header (the user's ask, 2026-12-15). */}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.xl }}>
-                <Text numberOfLines={1} style={[typography.heading, { color: colors.gilt, fontSize: 26, lineHeight: 32, flex: 1 }]}>{`You & ${name}`}{HAND_TAIL}</Text>
+                <Text numberOfLines={1} style={[typography.heading, { color: colors.giltBright, fontSize: 26, lineHeight: 32, flex: 1 }]}>{`You & ${name}`}{HAND_TAIL}</Text>
                 {emblem}
               </View>
               {memThread.length ? (
@@ -737,7 +737,7 @@ export default function PersonScreen() {
             selecting
               ? [
                   { key: 'cancel', label: 'Cancel', icon: 'close', onPress: stopSelecting },
-                  { key: 'quote', label: picked.length ? `Add ${picked.length}` : 'Add', icon: 'bookmark-outline', primary: colors.gilt, disabled: !picked.length, accessibilityLabel: "Add the picked ones to today's memory", onPress: openSnippet },
+                  { key: 'quote', label: picked.length ? `Add ${picked.length}` : 'Add', icon: 'bookmark-outline', primary: colors.primary, disabled: !picked.length, accessibilityLabel: "Add the picked ones to today's memory", onPress: openSnippet },
                 ]
               : [
                   { key: 'back', label: 'Back', icon: 'chevron-back', onPress: memoryMode ? changeMode : open.close },

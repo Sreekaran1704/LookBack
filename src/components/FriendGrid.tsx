@@ -88,8 +88,8 @@ const FriendCell = memo(function FriendCell({ friend, width, onPress, ink }: { f
       {/* Outside the texture so it can fade on and off. */}
       {friend.selected ? (
         <Animated.View entering={FadeIn.duration(reduce ? 1 : 160)} exiting={FadeOut.duration(120)}
-          style={{ position: 'absolute', top: circle - CHECK + 4, left: (width + circle) / 2 - CHECK + 4, width: CHECK, height: CHECK, borderRadius: CHECK / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.gilt, borderWidth: 2, borderColor: bar.bg }}>
-          <Ionicons name="checkmark" size={15} color={colors.paperWhite} />
+          style={{ position: 'absolute', top: circle - CHECK + 4, left: (width + circle) / 2 - CHECK + 4, width: CHECK, height: CHECK, borderRadius: CHECK / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, borderWidth: 2, borderColor: bar.bg }}>
+          <Ionicons name="checkmark" size={15} color={colors.onPrimary} />
         </Animated.View>
       ) : null}
       {/* Full width + centred: Android under-measures a shrink-wrapped label and cuts its last letter. The type's tail

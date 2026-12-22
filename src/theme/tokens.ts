@@ -23,6 +23,8 @@ const palette = {
   letteringFaint: 'rgba(233, 221, 192, 0.46)',
   leatherInk: '#14201A',
   wax: '#7A231C',
+  /** Replaced by papers.ts' WINE in `makeTheme`. */
+  wine: '#6A1030',
   /** The person's own words are blue-black ink; replies to the past self are sepia. */
   inkBlue: '#23304A',
   sepia: '#6B2A22',
@@ -64,9 +66,12 @@ export interface ColorTokens {
   panel: string;
   /** Round buttons and quiet pills (paper discs; text on them uses `ink`). */
   control: string;
-  /** Main action pill. */
+  /** Main buttons on the page, the bar and bar-paper sheets: wine by day, the paper's strong shade by lamplight. */
   primary: string;
   onPrimary: string;
+  /** The accent on pale paper cards, which stay pale by lamplight: wine in both tones, and the lettering on it. */
+  wine: string;
+  onWine: string;
   hairline: string;
   /** Paper objects. Stay light in dark mode (dimmed cream under the lamp). */
   paper: string;
@@ -137,6 +142,8 @@ export const lightColors: ColorTokens = {
   control: palette.page,
   primary: palette.gilt,
   onPrimary: palette.leatherInk,
+  wine: palette.wine,
+  onWine: palette.pageBright,
   hairline: palette.inkFaint,
   paper: palette.page,
   paperWhite: palette.pageBright,

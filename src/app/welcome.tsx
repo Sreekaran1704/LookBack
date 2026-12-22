@@ -118,15 +118,15 @@ export default function WelcomeScreen() {
   // The step's main button lives in the bar, so it is always on screen (never under the keyboard or below the fold).
   const onward: BarAction | null =
     current === 'hello'
-      ? { key: 'begin', icon: 'arrow-forward', label: 'Begin', primary: colors.gilt, onPress: next }
+      ? { key: 'begin', icon: 'arrow-forward', label: 'Begin', primary: colors.primary, onPress: next }
       : current === 'name'
-        ? { key: 'name', icon: 'arrow-forward', label: who ? `${who}'s diary` : 'Skip', primary: who ? colors.gilt : undefined, onPress: next }
+        ? { key: 'name', icon: 'arrow-forward', label: who ? `${who}'s diary` : 'Skip', primary: who ? colors.primary : undefined, onPress: next }
         : current === 'birthday'
-          ? { key: 'birthday', icon: 'arrow-forward', label: "That's it", primary: colors.gilt, onPress: next }
+          ? { key: 'birthday', icon: 'arrow-forward', label: "That's it", primary: colors.primary, onPress: next }
         : current === 'portrait'
-          ? { key: 'portrait', icon: 'arrow-forward', label: 'This is me', primary: colors.gilt, onPress: next }
+          ? { key: 'portrait', icon: 'arrow-forward', label: 'This is me', primary: colors.primary, onPress: next }
           : current === 'paper'
-            ? { key: 'paper', icon: 'arrow-forward', label: 'This one', primary: colors.gilt, onPress: next }
+            ? { key: 'paper', icon: 'arrow-forward', label: 'This one', primary: colors.primary, onPress: next }
             : null;
   const barActions: BarAction[] = [
     ...(step > 0 && current !== 'done' ? [{ key: 'back', icon: 'chevron-back' as const, label: 'Back', onPress: back }] : []),

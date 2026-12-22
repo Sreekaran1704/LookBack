@@ -63,20 +63,22 @@ interface PillButtonProps {
 }
 
 /**
- * Pill: paper by default, `dark` (ink) for the main action, amber for reminder status, green for saved.
+ * Pill: paper by default, `dark` (solid wine) for the main action, amber for reminder status, green for saved.
  * Without onPress it's a static badge.
  */
 export function PillButton({ label, icon, tone = 'paper', large = false, onPress, disabled, accessibilityLabel, color, grow = false, outline = false }: PillButtonProps) {
   const theme = useTheme();
   const { colors, sizes, spacing, typography } = theme;
-  // The same stitched cream paper as the bar and every other control; what matters is marked with a highlighter wash.
-  const wash = color ? (outline ? null : color) : { paper: null, dark: colors.gilt, amber: colors.amber, green: colors.green }[tone];
-  const ink = color && outline ? color : colors.ink;
+  // The same stitched cream paper as the bar and every other control; the main action is solid wine set into it (the
+  // capsule stays pale by lamplight, so wine reads in both tones), a status is marked with a highlighter wash.
+  const wash = color ? (outline ? null : color) : { paper: null, dark: colors.wine, amber: colors.amber, green: colors.green }[tone];
+  const solid = !color && tone === 'dark';
+  const ink = solid ? colors.onWine : color && outline ? color : colors.ink;
   const content = (
     <>
       <Texture kind="paper" opacity={0.5} radius={control.radius} />
       <Stitches />
-      {wash ? <WashIn color={wash} /> : null}
+      {wash ? <WashIn color={wash} solid={solid} /> : null}
       {icon ? <Ionicons name={icon} size={large ? sizes.icon - 2 : sizes.iconSmall + 1} color={ink} /> : null}
       <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[typography.small, { color: ink, fontSize: large ? 16 : 15, lineHeight: large ? 20 : 19, fontWeight: '700', flexShrink: 1, paddingRight: 0 }, (large || grow) && !icon ? styles.fill : null]}>
         {/* The tail: Android under-measures the hand and would drop the last word ("Reply to your past"). */}

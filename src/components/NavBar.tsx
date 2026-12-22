@@ -255,18 +255,20 @@ function useMyPortrait(): PaperTab['picture'] {
 /**
  * The round button in the middle of the bar, a little bigger than the places beside it and standing up out of it:
  * write today's page (once written, edit it). Made like the bar beside it (its paper, grain, gilt stitching and ink,
- * by day and by lamplight); the highlighter wash says today is still waiting to be written. Pressed, it dips into
+ * by day and by lamplight); solid in the main button's color while today is still waiting to be
+ * written. Pressed, it dips into
  * the bar.
  */
 function WriteButton() {
   const theme = useTheme();
-  const { colors, typography, control } = theme;
+  const { colors, typography } = theme;
   const today = useToday();
   const { data: entries = [] } = useAllEntries();
   const written = entries.some((e) => e.localDate === today);
   const { barH, icon } = useBarMetrics();
   const d = Math.round(barH * 1.22);
   const bar = useNavPaper();
+  const ink = written ? bar.ink : colors.onPrimary;
   return (
     <Pressable
       onPress={() => {
@@ -276,21 +278,16 @@ function WriteButton() {
       accessibilityRole="button"
       accessibilityLabel={written ? "Edit today's page" : "Write today's page"}
       style={({ pressed }) => ({
-        width: d, height: d, borderRadius: d / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: bar.bg,
+        width: d, height: d, borderRadius: d / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: written ? bar.bg : theme.nav.plus,
         boxShadow: theme.shadow(undefined, pressed ? 0.6 : 1.6),
         transform: [{ translateY: -barH * 0.28 + (pressed ? 2 : 0) }, { scale: pressed ? theme.motion.buttonPressScale : 1 }],
       })}
     >
-      <Texture kind="paper" opacity={bar.texture} radius={d / 2} />
+      {written ? <Texture kind="paper" opacity={bar.texture} radius={d / 2} /> : null}
       <Stitches radius={d / 2} />
-      {written ? null : (
-        <View pointerEvents="none" style={{ position: 'absolute', left: control.washInset + 2, right: control.washInset + 2, top: control.washInset + 2, bottom: control.washInset + 2, transform: [{ rotate: '-8deg' }] }}>
-          <View style={{ flex: 1, borderRadius: d, backgroundColor: withAlpha(colors.gilt, 0.3) }} />
-        </View>
-      )}
       {/* The outline pencil at the bar's own icon size: the filled one at 23 looked far too long beside the others. */}
-      <Ionicons name={written ? 'create-outline' : 'pencil-outline'} size={icon - 2} color={bar.ink} />
-      <Text style={[typography.small, { color: bar.ink, fontSize: 12, lineHeight: 15, fontWeight: '700', paddingRight: 0 }]}>{written ? 'Edit' : 'Write'}</Text>
+      <Ionicons name={written ? 'create-outline' : 'pencil-outline'} size={icon - 2} color={ink} />
+      <Text style={[typography.small, { color: ink, fontSize: 12, lineHeight: 15, fontWeight: '700', paddingRight: 0 }]}>{written ? 'Edit' : 'Write'}</Text>
     </Pressable>
   );
 }

@@ -455,8 +455,8 @@ function Chip({ label, icon, on = false, onPress }: { label: string; icon: keyof
     <PressableScale accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} onPress={onPress}>
       <View style={{
         flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.xs + 2,
-        borderRadius: radii.pill, backgroundColor: on ? colors.gilt : withAlpha(colors.panel, 0.92),
-        borderWidth: StyleSheet.hairlineWidth, borderColor: on ? colors.gilt : colors.hairline,
+        borderRadius: radii.pill, backgroundColor: on ? colors.primary : withAlpha(colors.panel, 0.92),
+        borderWidth: StyleSheet.hairlineWidth, borderColor: on ? colors.primary : colors.hairline,
       }}>
         <Ionicons name={on ? (icon.replace('-outline', '') as keyof typeof Ionicons.glyphMap) : icon} size={sizes.iconSmall} color={on ? colors.onPrimary : colors.ink} />
         <Text style={[typography.small, { color: on ? colors.onPrimary : colors.ink, fontWeight: on ? '700' : '600' }]}>{label}</Text>

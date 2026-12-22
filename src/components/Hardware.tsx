@@ -101,13 +101,13 @@ export function SlideSwitch<T extends string>({ options, value, onChange }: { op
 }
 
 /**
- * A thing to do: a printed label and a small ink drawing in a stitched frame. The main one sits on a highlighter
- * wash; one that takes something away is in red ink on a red wash. (Kept stitched: the person preferred these.)
+ * A thing to do: a printed label and a small ink drawing in a stitched frame. The main one is solid
+ * wine; one that takes something away is in red ink on a red wash. (Kept stitched: the person preferred these.)
  */
 export function HardwareButton({ label, icon, onPress, tone = 'plain', disabled = false, grow = false }: { label: string; icon?: IconName; onPress: () => void; tone?: 'plain' | 'primary' | 'danger'; disabled?: boolean; grow?: boolean }) {
   const { typography, colors } = useTheme();
-  const ink = tone === 'danger' ? colors.wax : colors.ink;
-  const wash = tone === 'primary' ? colors.gilt : tone === 'danger' ? colors.wax : null;
+  const ink = tone === 'danger' ? colors.wax : tone === 'primary' ? colors.onWine : colors.ink;
+  const wash = tone === 'primary' ? colors.wine : tone === 'danger' ? colors.wax : null;
   return (
     <Pressable
       onPress={onPress}
@@ -119,7 +119,7 @@ export function HardwareButton({ label, icon, onPress, tone = 'plain', disabled 
       style={({ pressed }) => [styles.frame, { flex: grow ? 1 : undefined, backgroundColor: colors.panel, opacity: disabled ? 0.45 : pressed ? 0.6 : 1, paddingHorizontal: 14, transform: [{ translateY: pressed ? 1 : 0 }] }]}
     >
       <ThreadStitches />
-      {wash ? <WashIn color={wash} marker /> : null}
+      {wash ? <WashIn color={wash} marker={tone === 'danger'} solid={tone === 'primary'} /> : null}
       <View style={styles.place}>
         {icon ? <Ionicons name={icon} size={18} color={ink} /> : null}
         <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[typography.small, { flexShrink: 1, color: ink, fontSize: 15, lineHeight: 19, fontWeight: '700', paddingRight: 0 }]}>

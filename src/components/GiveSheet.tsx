@@ -132,13 +132,13 @@ export function GiveSheet({ visible, entryId, onClose }: { visible: boolean; ent
   const detailLine = people.some((p) => !p.friends) ? (typography.small.lineHeight ?? 21) - spacing.xs : 0;
   const rowH = friendRowHeight(cell, spacing, typography.print.lineHeight ?? 24) + detailLine;
   const gridH = spacing.md + ROWS * rowH + (ROWS - 1) * spacing.lg + spacing.md;
-  // Send beside the search lights up (a plain fade to gilt) once someone is picked.
+  // Send beside the search lights up (a plain fade to the main button's color) once someone is picked.
   const lit = useSharedValue(0);
   useEffect(() => {
     lit.set(withTiming(ready ? 1 : 0, { duration: 180, easing: EASE_OUT }));
   }, [ready, lit]);
   const offInk = withAlpha(card.ink, 0.08);
-  const sendBg = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(lit.get(), [0, 1], [offInk, colors.gilt]) }));
+  const sendBg = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(lit.get(), [0, 1], [offInk, colors.primary]) }));
 
   return (
     // Drawn over the page itself, not in a Modal: a Modal opens a new Android window on every tap (~80 ms before
@@ -196,8 +196,8 @@ export function GiveSheet({ visible, entryId, onClose }: { visible: boolean; ent
                       <PressableScale onPress={send} disabled={!ready} accessibilityRole="button"
                         accessibilityLabel={ready ? `Send to ${picked.length === 1 ? people.find((p) => p.id === picked[0])?.name ?? 'them' : `${picked.length} friends`}` : 'Pick who to send it to'}>
                         <Animated.View style={[{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: control.height, paddingHorizontal: spacing.lg, borderRadius: radii.pill }, sendBg]}>
-                          <Ionicons name="paper-plane" size={sizes.iconSmall + 2} color={ready ? colors.paperWhite : card.muted} />
-                          <Text style={[typography.label, { color: ready ? colors.paperWhite : card.muted }]}>{picked.length > 1 ? `Send · ${picked.length} ` : 'Send '}</Text>
+                          <Ionicons name="paper-plane" size={sizes.iconSmall + 2} color={ready ? colors.onPrimary : card.muted} />
+                          <Text style={[typography.label, { color: ready ? colors.onPrimary : card.muted }]}>{picked.length > 1 ? `Send · ${picked.length} ` : 'Send '}</Text>
                         </Animated.View>
                       </PressableScale>
                     </View>

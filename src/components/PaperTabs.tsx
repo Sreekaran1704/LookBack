@@ -17,7 +17,7 @@ export interface PaperTab {
   onPress: () => void;
   /** The page you're on (or a switched-on action): it sits on the highlighter wash. */
   active?: boolean;
-  /** The page's main action (save, write back): washed in this color. */
+  /** The page's main action (save, write back): filled with this color, lettered in `onPrimary`. */
   primary?: string;
   /** Kept for callers; the bar is one paper. */
   color?: string;
@@ -76,7 +76,7 @@ export function useBarMetrics(): { barH: number; icon: number; label: number; ma
  * card paper as the Settings cards and buttons, with its grain and paper shadow, stitched round just inside its edge,
  * and equal places, each a small ink drawing with a printed label. The page you're on has the same highlighter wash as
  * a chosen option; with `slide` (the pager's position) it slides along with your finger as you swipe between pages. A
- * page's main action is washed in its own color.
+ * page's main action is a solid button.
  */
 export function PaperTabs({
   items,
@@ -165,7 +165,7 @@ export function ThreadStitches({ radius = control.radius, inset = control.stitch
   return (
     <>
       <View pointerEvents="none" style={{ position: 'absolute', left: inset, right: inset, top: inset + 0.8, bottom: inset - 0.8, borderRadius: Math.max(0, radius - inset), borderWidth: THREAD, borderStyle: 'dashed', borderColor: withAlpha(colors.ink, 0.1) }} />
-      <View pointerEvents="none" style={{ position: 'absolute', left: inset, right: inset, top: inset, bottom: inset, borderRadius: Math.max(0, radius - inset), borderWidth: THREAD, borderStyle: 'dashed', borderColor: withAlpha(colors.giltBright, 0.6) }} />
+      <View pointerEvents="none" style={{ position: 'absolute', left: inset, right: inset, top: inset, bottom: inset, borderRadius: Math.max(0, radius - inset), borderWidth: THREAD, borderStyle: 'dashed', borderColor: withAlpha(colors.gilt, 0.6) }} />
     </>
   );
 }
@@ -188,9 +188,11 @@ export function Stitches({ radius = control.radius, inset = control.stitchInset,
 
 /**
  * What's chosen or what matters: a flat, quiet tint. With `edge` (the bar's page you're on) it's lighter and outlined
- * by a fine line of the same color, so it reads as a clear place rather than a dark patch under the ink.
+ * by a fine line of the same color, so it reads as a clear place rather than a dark patch under the ink. `solid` is a
+ * main button: filled, so what sits on it needs its own light or dark ink.
  */
-export function Wash({ color, edge = false, marker = false }: { color: string; edge?: boolean; marker?: boolean }) {
+export function Wash({ color, edge = false, marker = false, solid = false }: { color: string; edge?: boolean; marker?: boolean; solid?: boolean }) {
+  if (solid) return <View style={{ flex: 1, borderRadius: control.radius - control.washInset + 2, backgroundColor: color }} />;
   if (marker) {
     // The old highlighter stroke: a little deeper along its foot, the way a marker leaves more ink at the end.
     return (
@@ -220,10 +222,10 @@ export function Wash({ color, edge = false, marker = false }: { color: string; e
 }
 
 /** The wash laid on inside a control, the same distance in and at the same angle everywhere. */
-export function WashIn({ color, insetY = control.washInset, edge = false, marker = false }: { color: string; insetY?: number; edge?: boolean; marker?: boolean }) {
+export function WashIn({ color, insetY = control.washInset, edge = false, marker = false, solid = false }: { color: string; insetY?: number; edge?: boolean; marker?: boolean; solid?: boolean }) {
   return (
     <View pointerEvents="none" style={{ position: 'absolute', left: control.washInset, right: control.washInset, top: insetY, bottom: insetY, transform: [{ rotate: marker ? MARKER_TILT : control.washTilt }] }}>
-      <Wash color={color} edge={edge} marker={marker} />
+      <Wash color={color} edge={edge} marker={marker} solid={solid} />
     </View>
   );
 }
@@ -278,14 +280,14 @@ function BarItem({ tab, index, slide, barH }: { tab: PaperTab; index: number; sl
       accessibilityState={{ selected: tab.active, disabled: tab.disabled }}
       style={({ pressed }) => ({ flex: 1, height: barH, alignItems: 'center', justifyContent: 'center', opacity: tab.disabled ? 0.4 : pressed ? 0.6 : 1 })}
     >
-      {!slide && on ? <WashIn color={tab.primary ?? colors.gilt} insetY={control.washInset + 2} edge={!tab.primary} /> : null}
+      {!slide && on ? <WashIn color={tab.primary ?? colors.gilt} insetY={control.washInset + 2} edge={!tab.primary} solid={!!tab.primary} /> : null}
       {slide ? (
         <>
           {content(muted, false)}
           <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }, litStyle]}>{content(ink, true, true)}</Animated.View>
         </>
       ) : (
-        content(on ? ink : muted, on)
+        content(tab.primary ? colors.onPrimary : on ? ink : muted, on)
       )}
     </Pressable>
   );

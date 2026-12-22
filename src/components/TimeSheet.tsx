@@ -52,10 +52,10 @@ function TimeCard({ title, hour, minute, onSet, onClose }: { title: string; hour
                 {HAND_TAIL}
               </Text>
               <View style={{ height: ROW * ROWS, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}>
-                {/* The gilt band the chosen row sits in. */}
+                {/* The wine band the chosen row sits in. */}
                 <View pointerEvents="none" style={{
                   position: 'absolute', left: 0, right: 0, top: ROW * 2, height: ROW, borderRadius: ROW / 2,
-                  backgroundColor: withAlpha(colors.giltBright, 0.16), borderWidth: 1.5, borderColor: withAlpha(colors.giltBright, 0.8),
+                  backgroundColor: withAlpha(colors.wine, 0.16), borderWidth: 1.5, borderColor: withAlpha(colors.wine, 0.8),
                 }} />
                 <Wheel items={HOURS} index={h} onChange={setH} width={84} label="Hour" />
                 <Text style={[typography.title, { color: colors.ink, width: 18, textAlign: 'center' }]}>:</Text>

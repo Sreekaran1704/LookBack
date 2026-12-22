@@ -513,7 +513,7 @@ function LiftedCharm({
           {`${lineFor(item, today)} `}
         </Text>
         {writtenToday(item, today) ? (
-          <CharmNext item={item} ink={colors.paperWhite} />
+          <CharmNext item={item} ink={colors.paperWhite} accent={colors.gilt} />
         ) : null}
         <View
           style={{

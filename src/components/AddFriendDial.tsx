@@ -10,7 +10,6 @@ import { BarButton, BarCapsule, BarCard, HAND_TAIL, useInkCard, type BarSlot } f
 import { Stitches } from './PaperTabs';
 import { Texture } from './scrapbook/Texture';
 import { EASE_IN, EASE_OUT } from './transitions';
-import { WALNUT_DARK } from '../theme/keepsake';
 
 /**
  * The box is a bento of tiles sized by how much each matters (the user's ask, 2026-12-18): the most important choice
@@ -41,15 +40,15 @@ interface Choice {
 /** The round Add friend button's size. */
 const ROUND = 48;
 
-/** The gilt count on a choice's icon and on the Add friend button (friend requests waiting). */
+/** The count on a choice's icon and on the Add friend button (friend requests waiting). */
 function CountBadge({ count }: { count: number }) {
   const { colors, typography } = useTheme();
   if (count <= 0) return null;
   return (
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={{ position: 'absolute', top: -6, right: -8, minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10,
-        backgroundColor: colors.gilt, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.paperWhite }}>
-      <Text style={[typography.small, { color: WALNUT_DARK, fontSize: 12, lineHeight: 15, fontVariant: ['lining-nums'] }]}>{count > 99 ? '99+' : String(count)}</Text>
+        backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.paperWhite }}>
+      <Text style={[typography.small, { color: colors.onPrimary, fontSize: 12, lineHeight: 15, fontVariant: ['lining-nums'] }]}>{count > 99 ? '99+' : String(count)}</Text>
     </View>
   );
 }
@@ -104,7 +103,7 @@ export function AddFriendDial({ bottom, choices, slot, badge = 0 }: { bottom: nu
       <Animated.View pointerEvents={open ? 'box-none' : 'none'} accessibilityElementsHidden={!open} importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
         style={[{ position: 'absolute', left: spacing.gutter, right: spacing.gutter, bottom: bottom + (slot?.height ?? ROUND) + spacing.md, maxWidth: 410, alignSelf: 'center', transformOrigin: 'right bottom' }, sheet]}>
         <BarCard raster={false} radius={20} style={{ paddingTop: spacing.lg, paddingBottom: spacing.sm, paddingHorizontal: spacing.md }}>
-          <Text accessibilityRole="header" style={[typography.stamp, { color: colors.gilt, letterSpacing: 2, paddingHorizontal: spacing.xs, marginBottom: spacing.md }]}>ADD A FRIEND</Text>
+          <Text accessibilityRole="header" style={[typography.stamp, { color: colors.giltBright, letterSpacing: 2, paddingHorizontal: spacing.xs, marginBottom: spacing.md }]}>ADD A FRIEND</Text>
           <Bento choices={choices} onPick={pick} />
         </BarCard>
       </Animated.View>
@@ -133,7 +132,7 @@ export function AddFriendDial({ bottom, choices, slot, badge = 0 }: { bottom: nu
   );
 }
 
-/** A gilt-ringed disc with the choice's icon in gilt, like a medallion pressed into the tile. */
+/** A gilt-ringed disc with the choice's icon in the title color, like a medallion pressed into the tile. */
 function Medallion({ icon, size, count }: { icon: Choice['icon']; size: number; count?: number }) {
   const { colors } = useTheme();
   return (
@@ -141,7 +140,7 @@ function Medallion({ icon, size, count }: { icon: Choice['icon']; size: number; 
       backgroundColor: withAlpha(colors.gilt, 0.12), borderWidth: 1, borderColor: withAlpha(colors.gilt, 0.55) }}>
       <View pointerEvents="none" style={{ position: 'absolute', left: 3, right: 3, top: 3, bottom: 3, borderRadius: size / 2,
         borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(colors.gilt, 0.3) }} />
-      <Ionicons name={icon} size={Math.round(size * 0.46)} color={colors.gilt} />
+      <Ionicons name={icon} size={Math.round(size * 0.46)} color={colors.giltBright} />
       <CountBadge count={count ?? 0} />
     </View>
   );
@@ -175,7 +174,7 @@ function Tile({ choice, rank, onPick, style }: { choice: Choice; rank: 0 | 1 | 2
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md }}>
           <Medallion icon={choice.icon} size={TILE_ICON[0]} count={choice.count} />
           <View style={{ flex: 1, gap: 2 }}>{name}{detail}</View>
-          <Ionicons name="arrow-forward" size={20} color={withAlpha(colors.gilt, 0.85)} />
+          <Ionicons name="arrow-forward" size={20} color={withAlpha(colors.giltBright, 0.85)} />
         </View>
       ) : rank === 1 ? (
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm }}>

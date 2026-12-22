@@ -57,9 +57,9 @@ export function PersonButton({ id, name, portrait, label, onPress, disabled, mai
     >
       <Texture kind="paper" opacity={0.5} radius={control.radius} />
       <Stitches />
-      {main ? <WashIn color={colors.gilt} /> : null}
+      {main ? <WashIn color={colors.wine} solid /> : null}
       <PersonSeal id={id} name={name} portrait={portrait} size={44} />
-      <Text numberOfLines={1} style={[typography.print, { color: colors.ink, flex: 1, fontWeight: '700' }]}>
+      <Text numberOfLines={1} style={[typography.print, { color: main ? colors.onWine : colors.ink, flex: 1, fontWeight: '700' }]}>
         {label}
       </Text>
     </Pressable>

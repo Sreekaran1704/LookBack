@@ -145,8 +145,8 @@ function FoundCard({ person, status }: { person: FoundPerson; status: string | n
       <Text numberOfLines={1} style={[typography.print, { color: theme.card.gilt, alignSelf: 'stretch', textAlign: 'center' }]}>{`@${person.username ?? ''} `}</Text>
       {status ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <Ionicons name={status === 'That’s you' ? 'person-outline' : 'checkmark-circle'} size={16} color={colors.giltBright} />
-          <Text style={[typography.small, { color: colors.giltBright }]}>{`${status} `}</Text>
+          <Ionicons name={status === 'That’s you' ? 'person-outline' : 'checkmark-circle'} size={16} color={theme.card.gilt} />
+          <Text style={[typography.small, { color: theme.card.gilt }]}>{`${status} `}</Text>
         </View>
       ) : null}
     </Animated.View>

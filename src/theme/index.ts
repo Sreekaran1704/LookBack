@@ -14,7 +14,7 @@ import {
   type ColorTokens,
 } from './tokens';
 import { cassetteStyle, LOVE_CASSETTE, type CassetteStyle } from './cassettes';
-import { cardColors, DAY_CARD_LIFT, DEFAULT_LOOK, navColors, paperByName, type CardColors, type Look, type NavColors, type Paper } from './papers';
+import { cardColors, DAY_CARD_LIFT, DEFAULT_LOOK, navColors, paperByName, WINE, type CardColors, type Look, type NavColors, type Paper } from './papers';
 import { mixHex, withAlpha, yearPalette, type YearPalette } from './yearColors';
 import { scaledSpacing, type Spacing } from './layout';
 
@@ -61,18 +61,20 @@ const CARD_DIM_NIGHT = 0.06;
  * Couple view (the user's prototype `prototypes/washi-themes.html`, 2026-12-18; replaced a single pink look): the page
  * stays the chosen paper by day or lamplight, printed with that paper's washi doodles (`washiPrint.ts`), and the couple
  * pieces take their colours from the paper the same way the prototype does: a dye (its dots, deepened), the envelope's
- * back (its day ink / its deepest shade), a cream sheet, and a slip like the bar.
+ * back (a deep shade of its own / its deepest shade), a cream sheet, and a slip like the bar. Only the heading is the
+ * app's wine: mixed into the dyes it turned Mint grey and Sky purple.
  */
 function couplePalette(paper: Paper, lamplit: boolean): CouplePalette {
-  const dye = lamplit ? mixHex(paper.dots, paper.dark, 0.51) : mixHex(paper.dots, paper.titleDay, 0.35);
+  const deep = mixHex(paper.dark, paper.dots, COUPLE_DEEP);
+  const dye = lamplit ? mixHex(paper.dots, paper.dark, 0.51) : mixHex(paper.dots, deep, 0.35);
   const sheet = mixHex(paper.light, '#FFFFFF', 0.41);
   const slip = lamplit ? mixHex(paper.dark, '#493F34', 0.28) : mixHex(paper.light, '#FFFFFF', 0.3);
-  const slipInk = lamplit ? COUPLE_NIGHT_INK : paper.titleDay;
+  const slipInk = lamplit ? COUPLE_NIGHT_INK : deep;
   return {
     paper: paper.name,
     cover: dye,
     dye,
-    back: lamplit ? paper.darkDeep : paper.titleDay,
+    back: lamplit ? paper.darkDeep : deep,
     sheet,
     accent: dye,
     onAccent: sheet,
@@ -82,7 +84,7 @@ function couplePalette(paper: Paper, lamplit: boolean): CouplePalette {
     title: lamplit ? paper.titleNight : paper.titleDay,
     gilt: lamplit ? paper.giltNight : paper.giltDay,
     heart: COUPLE_HEART,
-    print: lamplit ? paper.titleNight : paper.titleDay,
+    print: lamplit ? paper.titleNight : deep,
     printOpacity: lamplit ? 0.13 : 0.2,
     bar: null,
   };
@@ -90,6 +92,8 @@ function couplePalette(paper: Paper, lamplit: boolean): CouplePalette {
 
 /** Light lettering on the night slip, and the red wax heart every couple piece shares. */
 const COUPLE_NIGHT_INK = '#F0E4CC';
+/** How much of the dots' colour lifts the paper's night shade into its deep day shade. */
+const COUPLE_DEEP = 0.25;
 const COUPLE_HEART = '#BB483E';
 
 /** The whole theme for a look: the chosen leather as the desk (the cover every page sits on), by day or lamplight. */
@@ -101,7 +105,7 @@ export function makeTheme(look: Look, scale = 1, couple = false): Theme {
   const lamplit = look.tone === 'dark';
   const dark = lamplit;
   // The chosen paper colors the surfaces only (the page, a whisper in the cards). Lettering and tooling come from the
-  // paper's gilt: deep ink and antique gold by day, gold (navy: steel blue) by lamplight.
+  // one ink: wine titles and buttons by day, the paper's strong shade by lamplight; gold is only thin tooling.
   const colors: ColorTokens = dark
     ? {
         ...darkColors,
@@ -110,7 +114,10 @@ export function makeTheme(look: Look, scale = 1, couple = false): Theme {
         gilt: paper.giltNight,
         giltBright: paper.titleNight,
         stitch: withAlpha(paper.giltNight, STITCH_ALPHA),
-        primary: paper.giltNight,
+        primary: paper.tile,
+        onPrimary: paper.dark,
+        wine: WINE,
+        onWine: paper.light,
         panel: mixHex(paper.lightDeep, '#000000', CARD_DIM_NIGHT),
         control: mixHex(paper.lightDeep, '#000000', CARD_DIM_NIGHT),
       }
@@ -121,7 +128,10 @@ export function makeTheme(look: Look, scale = 1, couple = false): Theme {
         gilt: paper.giltDay,
         giltBright: paper.titleDay,
         stitch: withAlpha(paper.giltDay, STITCH_ALPHA),
-        primary: paper.giltDay,
+        primary: WINE,
+        onPrimary: paper.light,
+        wine: WINE,
+        onWine: paper.light,
         panel: mixHex(paper.light, '#FFFFFF', DAY_CARD_LIFT),
         control: mixHex(paper.light, '#FFFFFF', DAY_CARD_LIFT),
       };
@@ -155,7 +165,7 @@ export interface CouplePalette {
   cover: string;
   /** The envelope's front and the washi tape: the paper's dots, deepened. */
   dye: string;
-  /** The envelope's back (the paper's day ink; its deepest shade by lamplight). */
+  /** The envelope's back (a deep shade of the paper; its deepest by lamplight). */
   back: string;
   /** Cream note paper (the letter, the Miss you slip, lettering on the dye). */
   sheet: string;

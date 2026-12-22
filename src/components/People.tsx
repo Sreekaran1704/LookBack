@@ -92,7 +92,7 @@ export function NearbyPeople({ state, people, onRetry, onPick, actionLabel, busy
           </View>
         ) : compact ? (
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, alignSelf: 'stretch' }}>
-            <Ionicons name="people-outline" size={18} color={colors.gilt} style={{ marginTop: 2 }} />
+            <Ionicons name="people-outline" size={18} color={colors.wine} style={{ marginTop: 2 }} />
             <Text style={[typography.caption, { color: colors.inkMuted, flex: 1 }]}>Looking for people nearby…</Text>
           </View>
         ) : (
@@ -114,7 +114,7 @@ export function VisibleNearby({ state, name, onRetry, compact = false }: { state
   if (compact && state === 'on')
     return (
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, alignSelf: 'stretch' }}>
-        <Ionicons name="radio-outline" size={18} color={colors.gilt} style={{ marginTop: 2 }} />
+        <Ionicons name="radio-outline" size={18} color={colors.wine} style={{ marginTop: 2 }} />
         <Text style={[typography.caption, { color: colors.inkMuted, flex: 1 }]}>People beside you can find you as {name} while this page is open.</Text>
       </View>
     );

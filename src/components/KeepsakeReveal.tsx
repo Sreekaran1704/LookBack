@@ -148,8 +148,9 @@ export const writtenToday = (item: Charm, today: string) =>
  * "You earned · Gem settings"; from the next day it counts down to the one after. Nothing once it is final and the
  * last form wasn't earned today.
  */
-export function CharmNext({ item, ink }: { item: Charm; ink: string }) {
+export function CharmNext({ item, ink, accent }: { item: Charm; ink: string; /** The number and form's color: the title color, unless it lies on a dark veil. */ accent?: string }) {
   const { typography, spacing, colors } = useTheme();
+  const strong = accent ?? colors.giltBright;
   // Callers show this only once today is written, so a milestone reached is one reached today.
   const earned = item.milestones[item.stage] === item.progress;
   const at = item.milestones[item.stage + 1];
@@ -178,19 +179,19 @@ export function CharmNext({ item, ink }: { item: Charm; ink: string }) {
       </View>
       {earned ? (
         <View>
-          <Text style={[typography.stamp, { color: colors.gilt }]}>{'YOU EARNED' + HAND_TAIL}</Text>
+          <Text style={[typography.stamp, { color: strong }]}>{'YOU EARNED' + HAND_TAIL}</Text>
           <Text style={[typography.label, { color: ink }]}>{name + HAND_TAIL}</Text>
         </View>
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
           {/* No trailing space after the number (it opened a wide gap): a little padding keeps the italic's tip. */}
-          <Text style={[typography.title, { color: colors.gilt, fontSize: 46, lineHeight: 52, fontVariant: ['lining-nums'], paddingRight: 4 }]}>
+          <Text style={[typography.title, { color: strong, fontSize: 46, lineHeight: 52, fontVariant: ['lining-nums'], paddingRight: 4 }]}>
             {String(left)}
           </Text>
           <View style={{ flexShrink: 1 }}>
             <Text style={[typography.stamp, { color: ink }]}>{(left === 1 ? 'DAY TO GO' : 'DAYS TO GO') + HAND_TAIL}</Text>
             {/* What those days unlock, so the number means something. */}
-            <Text style={[typography.label, { color: colors.gilt }]}>{`to ${name}` + HAND_TAIL}</Text>
+            <Text style={[typography.label, { color: strong }]}>{`to ${name}` + HAND_TAIL}</Text>
           </View>
         </View>
       )}

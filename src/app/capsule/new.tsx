@@ -252,7 +252,7 @@ export default function NewCapsuleScreen() {
           </Animated.View>
         ) : null}
         {sealed ? null : <VoiceStrip rec={rec} value={rec.recording ? null : voice} player={voicePlayer}
-          onRemove={() => setAsking('voice')} accent={colors.giltBright} />}
+          onRemove={() => setAsking('voice')} accent={colors.wine} />}
         {sealed ? null : (
           <ActionBar withNavBar={false} actions={[
             { key: 'close', label: 'Close', icon: 'close', disabled: saving, onPress: () => router.back() },

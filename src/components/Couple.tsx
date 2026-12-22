@@ -225,8 +225,8 @@ export function MissYouButton({ ink, label = false, pill = false }: { ink: strin
     return () => clearTimeout(timer);
   }, [ready, c.lastMiss]);
   if (c.status !== 'together') return null;
-  const accent = theme.couple?.accent ?? colors.gilt;
-  const onAccent = theme.couple?.onAccent ?? colors.panel;
+  const accent = theme.couple?.accent ?? colors.primary;
+  const onAccent = theme.couple?.onAccent ?? colors.onPrimary;
   if (pill) {
     return (
       <PressableScale disabled={!ready} onPress={() => { sendHaptic(); void missYou(); }} hitSlop={6}
@@ -655,7 +655,7 @@ export function CoupleHome({ today }: { today: string }) {
         <Lovebirds width={110} ink={pal.title} />
       </View>
       {c.ending ? (
-        <Text style={[typography.small, { color: colors.gilt }]}>
+        <Text style={[typography.small, { color: colors.giltBright }]}>
           {c.ending.by === 'me' ? `💔 Ending in ${timeLeft(endsAt(c.ending), now)} · You → Couple mode to come back` : `💔 ${partner.name} is ending it · ${timeLeft(endsAt(c.ending), now)} left`}
         </Text>
       ) : null}

@@ -109,7 +109,7 @@ function ScheduleCard({ initial, onSet, onClose }: { initial: Date | null; onSet
                 onPress={() => { setDayIndex(i); setCalendar(false); selectHaptic(); }} />
             ))}
             <PressableScale onPress={() => setCalendar((v) => !v)} accessibilityRole="button" accessibilityLabel="Pick a custom date" accessibilityState={{ expanded: calendar }} style={{ flex: 1 }}>
-              <View style={[tileStyle(theme, calendar), { borderStyle: calendar ? 'solid' : 'dashed', borderColor: calendar ? colors.giltBright : withAlpha(theme.card.gilt, 0.8) }]}>
+              <View style={[tileStyle(theme, calendar), { borderStyle: calendar ? 'solid' : 'dashed', borderColor: calendar ? theme.card.gilt : withAlpha(theme.card.gilt, 0.8) }]}>
                 <Ionicons name="calendar-outline" size={20} color={theme.card.gilt} />
                 <Text style={[typography.caption, { color: theme.card.inkMuted, fontSize: 13, lineHeight: 16 }]}>Custom</Text>
               </View>
@@ -153,7 +153,7 @@ function ScheduleCard({ initial, onSet, onClose }: { initial: Date | null; onSet
 
 /**
  * The foot of a bar-paper sheet, made like the rest of the app: Cancel a stitched bar-paper capsule (like Chat's Search /
- * Add friend), the action a filled gilt capsule with white words (like Give's Send). Equal halves.
+ * Add friend), the action a filled capsule in the main button's color (like Give's Send). Equal halves.
  */
 export function SheetActions({ onCancel, label, icon, onPress, disabled }: { onCancel: () => void; label: string; icon?: React.ComponentProps<typeof Ionicons>['name']; onPress: () => void; disabled?: boolean }) {
   const theme = useTheme();
@@ -172,11 +172,10 @@ export function SheetActions({ onCancel, label, icon, onPress, disabled }: { onC
       </PressableScale>
       <PressableScale love onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} style={{ flex: 1 }}>
         <View style={{ height: h, borderRadius: h / 2, flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center',
-          backgroundColor: disabled ? withAlpha(bar.ink, 0.1) : theme.couple?.accent ?? colors.gilt, boxShadow: disabled ? undefined : theme.shadow(undefined, 1.6) }}>
-          {/* Dark walnut ink on the gold (white on gold was too faint: 2026-12-15 review). */}
-          {/* In couple view: the rose accent with its own lettering. */}
-          {icon ? <Ionicons name={icon} size={sizes.iconSmall + 2} color={disabled ? bar.muted : theme.couple?.onAccent ?? WALNUT_DARK} /> : null}
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[text, { color: disabled ? bar.muted : theme.couple?.onAccent ?? WALNUT_DARK, flexShrink: 1 }]}>{`${label} `}</Text>
+          backgroundColor: disabled ? withAlpha(bar.ink, 0.1) : theme.couple?.accent ?? colors.primary, boxShadow: disabled ? undefined : theme.shadow(undefined, 1.6) }}>
+          {/* In couple view: the paper's dye with its own lettering. */}
+          {icon ? <Ionicons name={icon} size={sizes.iconSmall + 2} color={disabled ? bar.muted : theme.couple?.onAccent ?? colors.onPrimary} /> : null}
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[text, { color: disabled ? bar.muted : theme.couple?.onAccent ?? colors.onPrimary, flexShrink: 1 }]}>{`${label} `}</Text>
         </View>
       </PressableScale>
     </View>
@@ -187,7 +186,7 @@ function tileStyle(theme: ReturnType<typeof useTheme>, chosen: boolean) {
   return {
     height: TILE_H, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 2,
     backgroundColor: theme.card.face, borderWidth: chosen ? 2 : 1,
-    borderColor: chosen ? theme.colors.giltBright : withAlpha(theme.card.gilt, 0.35),
+    borderColor: chosen ? theme.card.gilt : withAlpha(theme.card.gilt, 0.35),
   } as const;
 }
 
@@ -323,7 +322,7 @@ function MonthPicker({ today, chosen, onPick }: { today: Date; chosen: Date; onP
               <PressableScale key={d.date} disabled={!open} onPress={() => onPick(new Date(Number(d.date.slice(0, 4)), Number(d.date.slice(5, 7)) - 1, d.day))}
                 accessibilityLabel={d.date} accessibilityState={{ disabled: !open, selected: on }}>
                 <View style={{ width: cell, height: cell, borderRadius: cell / 2, alignItems: 'center', justifyContent: 'center',
-                  backgroundColor: on ? theme.card.face : 'transparent', borderWidth: on ? 1.5 : 0, borderColor: colors.giltBright }}>
+                  backgroundColor: on ? theme.card.face : 'transparent', borderWidth: on ? 1.5 : 0, borderColor: theme.card.gilt }}>
                   <Text style={[typography.print, { fontVariant: ['lining-nums'], color: !d.inMonth ? 'transparent' : on ? theme.card.ink : open ? bar.ink : withAlpha(bar.muted, 0.35) }]}>
                     {d.inMonth ? d.day : ''}
                   </Text>

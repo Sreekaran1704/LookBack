@@ -471,7 +471,7 @@ export default function EntryScreen() {
         ) : null}
         {/* The page's buttons at the foot, where a thumb reaches them; they ride up with the keyboard. The voice strip
             only shows while recording (Done); listening is the cassette on the page, re-recording and removing are in More. */}
-        <VoiceStrip rec={rec} value={null} player={voicePlayer} onRemove={() => setAskRemoveVoice(true)} accent={colors.giltBright} dictation={speaking} />
+        <VoiceStrip rec={rec} value={null} player={voicePlayer} onRemove={() => setAskRemoveVoice(true)} accent={colors.wine} dictation={speaking} />
         <ActionBar withNavBar={false} actions={actions} />
       </KeyboardAvoidingView>
 

@@ -487,7 +487,7 @@ function BoundPicture() {
       <Texture kind="leather" radius={radii.panel} />
       <View style={{ flex: 1, borderRadius: radii.paper, borderWidth: StyleSheet.hairlineWidth,
         borderColor: colors.gilt, alignItems: 'center', justifyContent: 'center' }}>
-        <Ionicons name="book-outline" size={sizes.buddySmall} color={colors.giltBright} />
+        <Ionicons name="book-outline" size={sizes.buddySmall} color={colors.gilt} />
       </View>
     </View>
   );
