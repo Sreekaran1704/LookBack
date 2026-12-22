@@ -1,5 +1,6 @@
 /**
- * Paints the app icon, Android adaptive icon layers, splash image and favicon into ./assets.
+ * Paints the bunny's poses, the cassette stamp and the widget previews into ./assets. The app icon, splash, favicon and
+ * notification pictures are the LetterPlus logo files, copied as they are: this script must never write them.
  * Uses CanvasKit (Skia for Node, already installed with react-native-skia) so the bunny here is
  * drawn with the same shapes, gradients and blurs as the in-app Buddy (src/components/scrapbook/Buddy.tsx).
  *
@@ -10,7 +11,7 @@
  */
 import { createRequire, registerHooks } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +27,7 @@ registerHooks({
 });
 const { cassetteArtwork, cassetteSvgDocument } = await import('../src/theme/cassetteArtwork.ts');
 const { WAX_SEAL, widgetColors, widgetLayout } = await import('../src/widget/widgetDesign.ts');
-import { CASSETTE_STYLES, DEFAULT_CASSETTE, cassetteStyle, iconNameFor } from '../src/theme/cassettes.ts';
+import { CASSETTE_STYLES, cassetteStyle } from '../src/theme/cassettes.ts';
 const { PAPERS } = await import('../src/theme/papers.ts');
 import {
   CASSETTE_HUB_RADIUS, CASSETTE_HUB_X, CASSETTE_HUB_Y,
@@ -1201,7 +1202,6 @@ function appCassette(canvas, x, y, w, { shadow = true, tilt = -4, bandText = tru
 
 /** The visible box: the whole square for the full icon, the middle two-thirds for an Android adaptive layer. */
 const FULL_BOX = (s) => [0, 0, s];
-const ADAPTIVE_BOX = (s) => [s / 6, s / 6, (s * 2) / 3];
 
 /** A gradient paint: `stops` are [hex, alpha, position]. */
 function grad(kind, a, b, stops) {
@@ -1631,12 +1631,6 @@ function cassetteIcon(canvas, s, state, { box = FULL_BOX(s), bg = true, style = 
   else breakMetal(canvas, s, state, ctx);
 }
 
-/**
- * The app icon is the cassette the person picked (src/theme/cassettes.ts), and it breaks as days go unwritten, so it is
- * noticed (src/lib/appIcon.ts). Every style × state is an icon set (a full iOS icon and an Android adaptive foreground,
- * the cassette alone inside the safe zone so circle and squircle masks never cut it). The clear one, whole, is the
- * main icon; the rest are the alternate icons in app.json, named by iconNameFor() and kept in assets/icons/.
- */
 // CASSETTE_PREVIEW=/path/sheet.png renders a contact sheet without writing production assets.
 if (process.env.CASSETTE_PREVIEW) {
   const cell = 360;
@@ -1663,49 +1657,7 @@ if (process.env.WIDGET_PREVIEWS_ONLY) {
   process.exit(0);
 }
 
-const ICON_STATES = ['Default', 'Waiting', 'Missed', 'Gone'];
-mkdirSync(path.join(root, 'assets', 'icons'), { recursive: true });
-for (const style of CASSETTE_STYLES) {
-  for (const state of ICON_STATES) {
-    const name = iconNameFor(style.id, state);
-    const st = state.toLowerCase();
-    render(S, (c) => cassetteIcon(c, S, st, { style }), `icons/${name}.png`);
-    render(S, (c) => cassetteIcon(c, S, st, { box: ADAPTIVE_BOX(S), bg: false, style }), `icons/${name}-foreground.png`);
-  }
-}
-// The app's main icon (what a fresh install shows, and the Play Store icon): the default cassette, whole.
-const MAIN_STYLE = cassetteStyle(DEFAULT_CASSETTE);
-const iconBytes = render(S, (c) => cassetteIcon(c, S, 'default', { style: MAIN_STYLE }), 'icon.png');
-render(S, (c) => cassetteIcon(c, S, 'default', { box: ADAPTIVE_BOX(S), bg: false, style: MAIN_STYLE }), 'android-icon-foreground.png');
-// Android adaptive icon background layer (the main icon's).
-render(S, (c) => iconBg(c, S, MAIN_STYLE), 'android-icon-background.png');
-// Themed icon: one-colour silhouette of the cassette (shell with the window, hubs, sticker line and foot holes cut out).
-render(
-  S,
-  (c) => {
-    const { x, y, w } = CASS_IN(ADAPTIVE_BOX(S));
-    const u = w / 100;
-    const RR = (l, t, r, b, rd) => CK.RRectXY(CK.LTRBRect(x + l * u, y + t * u, x + r * u, y + b * u), rd * u, rd * u);
-    const ink = paint({ hex: '#FFFFFF' });
-    const cut = paint();
-    cut.setBlendMode(CK.BlendMode.Clear);
-    const { label, window, corner } = cassetteLayout('clear');
-    c.drawRRect(RR(0, 0, 100, 63, corner), ink);
-    c.drawRRect(RR(label.x, label.y, label.x + label.width, label.y + label.height, label.radius), cut);
-    c.drawRRect(RR(window.x, window.y, window.x + window.width, window.y + window.height, window.radius), cut);
-    for (const hx of CASSETTE_HUB_X) {
-      c.drawCircle(x + hx * u, y + CASSETTE_HUB_Y * u, CASSETTE_HUB_RADIUS * u, ink);
-      c.drawCircle(x + hx * u, y + CASSETTE_HUB_Y * u, 3.5 * u, cut);
-    }
-    c.drawPath(svg(`M ${x + 16 * u} ${y + 63 * u} L ${x + 20 * u} ${y + 50.5 * u} L ${x + 80 * u} ${y + 50.5 * u} L ${x + 84 * u} ${y + 63 * u} Z`), cut);
-    c.drawPath(svg(`M ${x + 17.5 * u} ${y + 63 * u} L ${x + 21 * u} ${y + 52 * u} L ${x + 79 * u} ${y + 52 * u} L ${x + 82.5 * u} ${y + 63 * u} Z`), ink);
-    [27, 73].forEach((hx) => c.drawRRect(RR(hx - 1.7, 57.5, hx + 1.7, 60.7, 0.5), cut));
-    [37.5, 62.5].forEach((hx) => c.drawCircle(x + hx * u, y + 59.1 * u, 1.6 * u, cut));
-  },
-  'android-icon-monochrome.png',
-);
-
-/** The app icon (the intact cassette) as a rounded tile at (x, y), `size` across, on a transparent sheet. */
+/** The intact cassette as a rounded tile at (x, y), `size` across, on a transparent sheet. */
 function cassetteTile(c, x, y, size, state = 'default') {
   c.save();
   c.clipRRect(CK.RRectXY(CK.XYWHRect(x, y, size, size), size * 0.2, size * 0.2), CK.ClipOp.Intersect, true);
@@ -1715,34 +1667,9 @@ function cassetteTile(c, x, y, size, state = 'default') {
   c.restore();
 }
 
-// The app's mark (src/components/scrapbook/Buddy.tsx, the widget too): the app icon itself, as a rounded tile filling
+// The cassette stamp (src/components/scrapbook/Buddy.tsx, the widget too): a rounded tile filling
 // 96% of the picture (the old stamp's ring sat there too, so every page that shows it keeps its layout).
 render(600, (c) => cassetteTile(c, 12, 12, 576), 'stamp.png');
-
-// Splash: nothing but the dark background (a transparent sheet), so the app opens straight into the intro's cassette.
-render(S, (c) => c.clear(color('#000000', 0)), 'splash-icon.png');
-
-// Favicon: the icon, small.
-{
-  const surface = CK.MakeSurface(48, 48);
-  const c = surface.getCanvas();
-  const img = CK.MakeImageFromEncoded(iconBytes);
-  c.drawImageRectOptions(img, CK.XYWHRect(0, 0, S, S), CK.XYWHRect(0, 0, 48, 48), CK.FilterMode.Linear, CK.MipmapMode.Linear, null);
-  surface.flush();
-  writeFileSync(path.join(root, 'assets', 'favicon.png'), surface.makeImageSnapshot().encodeToBytes());
-  console.log('wrote assets/favicon.png');
-}
-
-render(256, (c) => {
-  const clip = svg('M 128 0 A 128 128 0 1 1 127.9 0 Z');
-  c.save();
-  c.clipPath(clip, CK.ClipOp.Intersect, true);
-  c.scale(256 / S, 256 / S);
-  cassetteIcon(c, S, 'default');
-  c.restore();
-}, 'notification-large.png');
-
-if (process.env.CASSETTE_ICONS_ONLY) process.exit(0);
 
 // The bunny the app shows on screen: one picture per mood (pre-rendered, so screens show a plain
 // image instead of re-drawing dozens of blurred layers), plus the bow on its own to be tinted with
@@ -1844,7 +1771,3 @@ function renderWidgetPreviews() {
 }
 
 renderWidgetPreviews();
-
-// Notifications. Status-bar icon: Android wants a 96x96 all-white silhouette (it tints it): the cassette.
-render(96, (c) => cassette(c, 96 * 0.08, (96 - 96 * 0.84 * 0.63) / 2, (96 * 0.84) / 100, { mono: true }), 'notification-icon.png');
-// Large picture next to the text: the app icon, in a circle.

@@ -28,7 +28,7 @@ import { WhatsNewSheet } from '../components/WhatsNewSheet';
 import { KeepsakeRevealHost } from '../components/KeepsakeReveal';
 import { preloadLook, ScreenThemeHold, ThemeProvider, useFrontTheme } from '../components/ThemeProvider';
 import { afterCalmFrames } from '../components/calmFrames';
-import { scheduleAppIconSync, syncAppIcon } from '../device/appIcon';
+import { retireIconTask, syncAppIcon } from '../device/appIcon';
 import { backupRepository, capsulesRepository, entriesRepository, settingsRepository } from '../data';
 import { startPostman, sweepBlocked } from '../data/social/postman';
 import { startCouple } from '../data/social/couple';
@@ -50,9 +50,9 @@ const APP_VERSION = Constants.expoConfig?.version ?? '0';
 /** How long the native splash takes to fade into the intro (the intro waits for it before moving). */
 const SPLASH_FADE_MS = 150;
 
-// The native splash (the bunny) stays up until the intro, which starts from the same picture, is on screen.
+// The native splash (the logo) stays up until the intro, which starts from the same picture, is on screen.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
-// A quick fade: the intro's bunny sits exactly where the splash bunny was, and only starts moving after this.
+// A quick fade: the intro's logo sits exactly where the splash's was, and only starts moving after this.
 SplashScreen.setOptions({ duration: SPLASH_FADE_MS, fade: true });
 
 /** Background work (reminders, backup) waits until the intro has finished, so it can't cost frames there. */
@@ -96,14 +96,14 @@ export default function RootLayout() {
       try {
         await entriesRepository.count(); // opens + migrates the database
         // Every entry goes into memory now, so the home screen and the intro have them in their first frame.
-        // The bunny's pictures are decoded now too, so it is on screen in the intro's first frame.
+        // The bunny's pictures are decoded now too, so they are ready when a page shows them.
         // The paper look too, so the first frame is already on the person's own paper.
         await Promise.all([preloadEntries(), preloadShowKeepsakes().catch(() => true), preloadLook(), configureNotifications(), preloadBuddy().catch(() => undefined)]);
         if (!cancelled) setReady(true);
         setTimeout(() => {
           refresh();
           backupRepository.syncIfDue(); // quiet daily backup when connected; never throws
-          void scheduleAppIconSync(); // the icon's mood keeps up while the app stays closed
+          void retireIconTask(); // the old half-hourly icon job (2.1.0 and before)
           // Open your inbox, so people can give you pages (and pages waiting for them can go).
           startPostman().catch(() => undefined);
           // Couple mode: your page goes to your partner, and an end that's due happens.
@@ -129,7 +129,7 @@ export default function RootLayout() {
         void sweepBlocked().catch(() => undefined);
         backupRepository.syncIfDue();
       } else if (state === 'background' && !isRequestingNotificationPermission()) {
-        // The icon's bunny changes mood only while the app is closed (see device/appIcon).
+        // The icon follows the chosen paper, switched only once the app is left (see device/appIcon).
         syncAppIcon();
       }
     });

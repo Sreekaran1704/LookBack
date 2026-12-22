@@ -1,4 +1,3 @@
-import type { IconState } from '../lib/appIcon';
 import type { CassetteStyle } from '../theme/cassettes';
 import type { Paper } from '../theme/papers';
 import { cassetteSvg } from './cassetteSvg';
@@ -16,7 +15,6 @@ export interface TodayWidgetProps {
   letters: number;
   streak: number;
   yearProgress: number;
-  state: IconState;
   paper: Paper;
   dark: boolean;
   cassette: CassetteStyle;
@@ -46,7 +44,6 @@ export function TodayWidget({ size, ...p }: TodayWidgetProps & { size: WidgetSiz
       title: p.dateLabel,
       line: p.entryId ? 'Today’s recording' : '',
       detail: 'C·365',
-      state: p.entryId ? 'Default' : p.state,
       letters: p.letters,
       played: p.yearProgress,
       hand: HAND,

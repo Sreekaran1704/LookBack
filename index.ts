@@ -1,19 +1,19 @@
 // App entry: expo-router, plus the headless jobs that run without a screen (Android): the home-screen widget and the
-// half-hourly app icon check. Both must be defined here, at the top level, so they exist when Android starts the app
+// old half-hourly icon job (it only takes itself off now; see src/device/appIcon.ts). Both must be defined here, at the top level, so they exist when Android starts the app
 // in the background.
 import 'expo-router/entry';
 import * as BackgroundTask from 'expo-background-task';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { registerWidgetTaskHandler } from 'react-native-android-widget';
-import { ICON_TASK, syncAppIcon } from './src/device/appIcon';
+import { ICON_TASK, retireIconTask } from './src/device/appIcon';
 import { widgetTaskHandler } from './src/widget';
 
 registerWidgetTaskHandler(widgetTaskHandler);
 
 TaskManager.defineTask(ICON_TASK, async () => {
   try {
-    await syncAppIcon();
+    await retireIconTask();
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed;

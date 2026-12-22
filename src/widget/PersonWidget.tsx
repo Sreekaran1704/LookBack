@@ -43,7 +43,6 @@ export function PersonWidget({ size, ...p }: PersonWidgetProps & { size: WidgetS
       title: letter.day,
       line: '',
       detail: '',
-      state: 'Default',
       letters: 0,
       played: 0.3,
       hand: HAND,

@@ -1,6 +1,5 @@
 import { entriesRepository, settingsRepository, widgetPhoto } from '../data';
 import { sharingRepository } from '../data/sharingRepository';
-import { iconStateFor } from '../lib/appIcon';
 import { addDays, formatMonthDay, matchesOnThisDay, toLocalDate, yearProgress } from '../lib/dates';
 import { formatVoiceMs } from '../lib/voice';
 import { cassetteStyle, makeTheme } from '../theme';
@@ -33,7 +32,6 @@ export async function loadTodayWidget(now: Date = new Date()): Promise<TodayWidg
     dateLabel: formatMonthDay(todayDate),
     weekday: now.toLocaleDateString('en-US', { weekday: 'long' }),
     yearProgress: yearProgress(todayDate),
-    state: iconStateFor(dates, todayDate, now.getHours()),
     letters: dates.filter((d) => d < todayDate && matchesOnThisDay(d, todayDate)).length,
     streak,
     paper: theme.paper,

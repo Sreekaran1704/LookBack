@@ -12,6 +12,7 @@ import { MONTH_DAYS, MONTHS } from '../lib/birthday';
 import { ActionBar, type BarAction } from '../components/Screen';
 import { SlideSwitch } from '../components/Hardware';
 import { PaperPicker } from '../components/Pickers';
+import { applyChosenIcon } from '../device/appIcon';
 import { PortraitBuddy, usePortraitFace, usePortraitHop } from '../components/PortraitBuddy';
 import { PortraitChoices } from '../components/PortraitChoices';
 import { Buddy } from '../components/scrapbook/Buddy';
@@ -259,7 +260,7 @@ function PaperStep({ onNext, accent }: { onNext: () => void; accent: string }) {
   return (
     <Page title="Choose your paper" body="Night is the same paper by lamplight.">
       <View style={{ backgroundColor: colors.panel, borderRadius: radii.panel, padding: spacing.lg, gap: spacing.lg, boxShadow: theme.shadow(undefined, 1) }}>
-        <PaperPicker value={look.paper} tone={look.tone} onChange={(paper) => setLook({ ...look, paper })} />
+        <PaperPicker value={look.paper} tone={look.tone} onChange={(paper) => { setLook({ ...look, paper }); void applyChosenIcon(paper); }} />
         <SlideSwitch<PaperTone> options={TONES} value={look.tone} onChange={(tone) => setLook({ ...look, tone })} />
       </View>
     </Page>

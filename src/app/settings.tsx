@@ -9,7 +9,6 @@ import { setLeftHanded, useLeftHanded } from '../hooks/useHand';
 import { PageHeader, usePageContentStyle } from '../components/Screen';
 import { useStatusPill } from '../components/StatusPill';
 import { PaperBackground } from '../components/scrapbook/PaperBackground';
-import { cycleAppIcon } from '../device/appIcon';
 import { clearSampleEntries, seedSampleEntries } from '../dev/seed';
 import { clearSampleFriend, seedSampleFriend } from '../dev/seedFriend';
 import { useToday } from '../hooks/useData';
@@ -117,7 +116,6 @@ function DeveloperGroup() {
       <ListRow icon="gift-outline" label="Show the charm pop-up" onPress={() => revealKeepsake(toLocalDate(new Date()))} />
       <ListRow icon="analytics-outline" label="Smart reminders: show state"
         onPress={async () => Alert.alert('Smart reminders', await (await import('../dev/smartReminders')).smartReminderState())} />
-      <ListRow icon="happy-outline" label="Next icon mood" onPress={async () => statusPill.show(`Icon: ${await cycleAppIcon()} (see your app drawer)`)} />
       <ListRow icon="chatbubble-outline" label="Sam sends messages"
         onPress={async () => { (await import('../dev/notifyDemo')).samSendsMessages(); statusPill.show('Sam is writing…'); }} />
       <ListRow icon="mail-outline" label="Sam gives a memory"

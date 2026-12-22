@@ -134,7 +134,7 @@ export const RELEASES: WhatsNewRelease[] = [
       { picture: 'people', title: 'A page for a friend', body: 'Scan a friend’s code to share a page. Send voice notes, reactions and songs in chat.' },
       { picture: 'portrait', title: 'Your little portrait', body: 'Choose everything from your hair to your earrings. Your portrait travels with every page you share.' },
       { picture: 'mailbox', title: 'Private, and yours', body: 'Your diary lives on your phone. A private backup in Google Drive lets you bring it to a new one.' },
-      { picture: 'cassettes', title: 'Pick your tape', body: 'Choose one of six cassettes in You → Look. Your app icon changes when today’s page is empty.' },
+      { picture: 'cassettes', title: 'Pick your tape', body: 'Choose one of six cassettes in You → Look.' },
       { picture: 'widgets', title: 'On your home screen', body: 'Add a widget for today’s memory or the latest page from someone you love.' },
       { picture: 'search', title: 'Find any moment', body: 'Find a page by word, friend or month. Or turn through a whole year, one page at a time.' },
     ],
@@ -151,7 +151,7 @@ export const RELEASES: WhatsNewRelease[] = [
       { picture: 'people', title: 'Friends, pages and chat', body: 'Scan a friend\u2019s code, give them a page straight from your phone to theirs, and chat with voice notes, reactions and songs.' },
       { picture: 'portrait', title: 'Make yourself', body: 'Draw a little portrait of you, from hair to earrings. It goes with every page you give, and it\u2019s kept safe in your Drive.' },
       { picture: 'mailbox', title: 'Private, and yours', body: 'Your diary lives on your phone and in a private folder in your own Google Drive. A new phone gets everything back.' },
-      { picture: 'cassettes', title: 'Pick your tape', body: 'Six cassettes in You \u2192 Look. Yours is the app icon, and it changes through the day when today\u2019s page is still empty.' },
+      { picture: 'cassettes', title: 'Pick your tape', body: 'Six cassettes in You \u2192 Look.' },
       { picture: 'widgets', title: 'Widgets, newly made', body: 'Today and From your person, in your diary\u2019s leather and paper: today\u2019s photo, words or tape at a glance, and the latest page from someone you love.' },
       { picture: 'search', title: 'Find any moment', body: 'Search your diary for a word, a friend or a month, and turn through a whole year of pages, bound.' },
     ],
@@ -159,7 +159,7 @@ export const RELEASES: WhatsNewRelease[] = [
   {
     version: '1.5.1',
     cards: [
-      { picture: 'cassettes', title: 'Finer tapes', body: 'Every cassette is made with more care: wound tape, real hubs, tiny screws, and its words engraved into the shell. Your app icon too.' },
+      { picture: 'cassettes', title: 'Finer tapes', body: 'Every cassette is made with more care: wound tape, real hubs, tiny screws, and its words engraved into the shell.' },
       { picture: 'lookback', title: 'A new way in', body: 'Opening the app, the tape winds on and draws out onto today\u2019s page. Home now scrolls straight up and down, too.' },
     ],
   },
@@ -196,7 +196,7 @@ export const RELEASES: WhatsNewRelease[] = [
   {
     version: '1.3.2',
     cards: [
-      { picture: 'cassettes', title: 'Pick your cassette', body: 'Six tapes to choose from in You → Look. Yours becomes the app icon and every tape in your diary.' },
+      { picture: 'cassettes', title: 'Pick your cassette', body: 'Six tapes to choose from in You → Look. Yours becomes every tape in your diary.' },
       { picture: 'recording', title: 'Recording, on tape', body: 'Your voice now records like a real deck: reels turning, the REC lamp on, your waveform underneath.' },
       { picture: 'mailbox', title: 'Pages that find them anywhere', body: "Give a page to someone far away, even when their phone is off. It waits sealed for them, and only their phone can open it." },
       { picture: 'people', title: 'Shared, person by person', body: 'Everything someone gave you now sits together. Tap a person to read all their pages.' },

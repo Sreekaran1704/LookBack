@@ -39,7 +39,7 @@ export function LookCard({ palette }: { palette: YearPalette }) {
       <SectionLabel title="Paper" />
       <Panel seed="look-paper" accent={palette.secondary} accent2={palette.primary}>
         <View style={{ paddingVertical: spacing.sm }}>
-          <PaperPicker nudge={false} value={look.paper} tone={look.tone} onChange={(paper) => setLook({ ...look, paper })} />
+          <PaperPicker nudge={false} value={look.paper} tone={look.tone} onChange={(paper) => { setLook({ ...look, paper }); void applyChosenIcon(paper); }} />
         </View>
       </Panel>
       <View style={{ height: spacing.lg }} />
@@ -54,7 +54,6 @@ export function LookCard({ palette }: { palette: YearPalette }) {
       <Panel seed="look-cassette" accent={palette.secondary} accent2={palette.primary} raster={!playing}>
         <CassettePicker value={look.cassette} onPlaying={setPlaying} onChange={(cassette) => {
           setLook({ ...look, cassette, cassetteChosen: true });
-          void applyChosenIcon(cassette);
         }} />
       </Panel>
     </View>

@@ -1,7 +1,5 @@
-import type { IconState } from '../lib/appIcon';
-
 /**
- * The cassette the person picks (You → Look): it is the app icon and every cassette in the app (home, the tape
+ * The cassette the person picks (You → Look): it is every cassette in the app (home, the tape
  * recorder, memory pages, the intro, the widget). Pure, so it is tested in __tests__/cassettes.test.ts, and the icon
  * script (scripts/make-icons.mjs) draws each one from the same colors.
  *
@@ -183,22 +181,4 @@ export function cassetteStyle(id: string | null | undefined): CassetteStyle {
 
 export function isCassetteStyleId(id: unknown): id is CassetteStyleId {
   return typeof id === 'string' && CASSETTE_STYLES.some((s) => s.id === id);
-}
-
-/**
- * The launcher alias for a style in a state (`expo-alternate-app-icons` names, see app.json). The app's main icon is the
- * ivory cassette, whole (drawn by make-icons, what a fresh install shows), but no style maps to it: ivory has its own
- * "IvoryDefault". The clear cassette's cracked states keep their first names (Waiting, Missed, Gone) and its whole one is
- * "ClearDefault" (1.5.4; before that it was the main icon). Names are never removed: a phone on an alias that an update
- * drops can lose its launcher icon. Every other style is its name then its state ("RetroDefault", "RetroMissed").
- */
-export function iconNameFor(style: CassetteStyleId, state: IconState): string {
-  if (style === 'clear') return state === 'Default' ? 'ClearDefault' : state;
-  return `${style.charAt(0).toUpperCase()}${style.slice(1)}${state}`;
-}
-
-/** Every alternate icon name, in the order app.json lists them. */
-export function alternateIconNames(): string[] {
-  const states: IconState[] = ['Default', 'Waiting', 'Missed', 'Gone'];
-  return CASSETTE_STYLES.flatMap((s) => states.map((st) => iconNameFor(s.id, st)));
 }

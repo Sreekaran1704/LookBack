@@ -1,31 +1,44 @@
-import { addDays, type LocalDate } from './dates';
+/**
+ * The app icon is the logo on the person's paper (You → Look), the same by day and by lamplight. Pure, so it is tested
+ * in __tests__/appIcon.test.ts. The names match the alternate icons in app.json (`expo-alternate-app-icons`).
+ */
+const PAPER_ICONS: Record<string, string> = {
+  ivory: 'PaperIvory',
+  tobacco: 'PaperTobacco',
+  oxblood: 'PaperOxblood',
+  plum: 'PaperPlum',
+  navy: 'PaperNavy',
+  bottle: 'PaperBottle',
+  ink: 'PaperInk',
+};
 
 /**
- * The app icon is a 90s cassette with a character: it falls apart the longer today's page goes unwritten, so it is
- * noticed. Pure, so it is tested in __tests__/appIcon.test.ts.
- *
- *   Default  pristine (today is written, or it's still early and yesterday was written, or nothing yet)
- *   Waiting  a little tape slipping out, "today?" on the label (evening, and today is still empty)
- *   Missed   the shell cracked, a loop of tape hanging out (a whole day was missed)
- *   Gone     broken apart, its tape unspooled and wound round the whole icon (four days or more without a page)
- *
- * The names match the alternate icons in app.json (`expo-alternate-app-icons`).
+ * The cassette icons of 2.1.0 and before (six cassettes, each whole or breaking as days went unwritten). They all show
+ * the logo on Butter now. **Never remove one**: on Android each is a launcher alias, and a phone still on a name that an
+ * update drops loses LookBack from its home screen (its default alias is switched off).
  */
-export type IconState = 'Default' | 'Waiting' | 'Missed' | 'Gone';
+export const OLD_ICON_NAMES = [
+  'ClearDefault', 'Waiting', 'Missed', 'Gone',
+  'RetroDefault', 'RetroWaiting', 'RetroMissed', 'RetroGone',
+  'BlackDefault', 'BlackWaiting', 'BlackMissed', 'BlackGone',
+  'IvoryDefault', 'IvoryWaiting', 'IvoryMissed', 'IvoryGone',
+  'BlueDefault', 'BlueWaiting', 'BlueMissed', 'BlueGone',
+  'MetalDefault', 'MetalWaiting', 'MetalMissed', 'MetalGone',
+] as const;
 
-/** From this hour, an empty page makes the tape start slipping out. */
-export const WAITING_FROM_HOUR = 18;
-/** Days since the last page from which the cassette is broken apart. */
-export const GONE_AFTER_DAYS = 4;
+export const PAPER_ICON_NAMES: readonly string[] = Object.values(PAPER_ICONS);
 
-export function iconStateFor(entryDates: readonly LocalDate[], today: LocalDate, hour: number): IconState {
-  if (entryDates.length === 0) return 'Default'; // never nag someone who hasn't started
-  if (entryDates.includes(today)) return 'Default';
-  const past = entryDates.filter((d) => d < today);
-  if (past.length === 0) return hour >= WAITING_FROM_HOUR ? 'Waiting' : 'Default';
-  const last = past.reduce((a, b) => (a > b ? a : b));
-  if (last === addDays(today, -1)) return hour >= WAITING_FROM_HOUR ? 'Waiting' : 'Default';
-  let gap = 2;
-  while (gap < GONE_AFTER_DAYS && addDays(today, -gap) !== last) gap += 1;
-  return gap >= GONE_AFTER_DAYS ? 'Gone' : 'Missed';
+/** The icon for a paper's id (its saved name); Butter for one this version doesn't know, like `paperByName`. */
+export function iconNameFor(paper: string): string {
+  return PAPER_ICONS[paper] ?? 'PaperIvory';
+}
+
+/**
+ * The icon to switch to, or null if the one showing is already right. The main icon (`current` null) and every old name
+ * already show Butter, so on Butter they stay: a switch can make a launcher move the icon, so none happens for nothing.
+ */
+export function iconToSwitchTo(current: string | null, paper: string): string | null {
+  const want = iconNameFor(paper);
+  const showing = current && PAPER_ICON_NAMES.includes(current) ? current : iconNameFor('ivory');
+  return showing === want ? null : want;
 }
