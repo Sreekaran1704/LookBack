@@ -1,140 +1,107 @@
 <p align="center">
-  <img src="assets/icon.png" width="128" alt="LookBack's bunny" />
+  <img src="assets/icon.png" width="112" alt="The Lettersplus logo: a handwritten l torn out of black writing paper" />
 </p>
 
-<h1 align="center">LookBack</h1>
+<h1 align="center">Lettersplus</h1>
 
 <p align="center">
-  <b>One small thing a day. It comes back to you on the same day next year.</b><br/>
-  A cosy leather-and-gold diary for Android: a few words, a photo or a voice note each day, and a letter from your past self when the date comes round again.
+  <b>Seal it today. Open it in a year.</b><br/>
+  An Android diary of letters to yourself.
 </p>
 
----
+<p align="center">
+  <a href="https://play.google.com/store/apps/details?id=com.yearbook.app"><b>Get it on Google Play</b></a>
+  &nbsp;·&nbsp; <a href="https://sreekaran1704.github.io/LookBack/">Website</a>
+  &nbsp;·&nbsp; <a href="https://sreekaran1704.github.io/LookBack/privacy/">Privacy policy</a>
+</p>
 
-## What it is
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/site/year-night.webp" />
+  <img src="docs/site/year-day.webp" alt="Four moments from the year in review: 2026 spelled out in small paper slips, its letters on a calendar, the first letter of the year open above a pile of envelopes, and the year bound as a black hardcover" />
+</picture>
 
-Every day you add one small thing to your diary: a line about your day, a quote, a photo or a short voice note. A year later, on the same date, it comes back as a sealed envelope from your past self, and a little bunny lets you know it's arrived.
+<p align="center"><sub>When a year ends, its letters fly into place and are bound. (This year is made up.)</sub></p>
 
-### Your diary
+Write a few words, tuck in a photo, or say it out loud. On the same day next year, it comes back to you in its envelope.
 
-- **On this day.** Memories from earlier years arrive as envelopes sealed with wax and gold. Tap one and the flap opens and the memory slides out. Several years make a deck you can swipe through.
-- **A real scrapbook.** Each memory becomes a polaroid, a torn note, a ticket stub or a taped photo, held on with washi tape, a clip or a pin, with a sticker. You write straight onto it and choose the sticker, the tape and their colours as you go. Long words on a polaroid go on its back; tap it to turn it over.
-- **Voice memories.** Record up to a minute on a little cassette deck. Your voice becomes a polaroid with its waveform on it; tap to listen.
-- **Your years on a shelf.** Every year is a diary standing in a wooden cupboard, showing its age. Tap one and it flies off the shelf and opens onto that year's pile of memories; "Tidy up" sorts them by month.
-- **Charms and streaks.** Every day you write hangs a charm on that month's little leather diary. Your streak shows on Home as a strip of gold-stamped days, and this month's charms are worn on your portrait.
-- **Scan a handwritten page.** It becomes the page's photo, and its words are typed out for you to check, spelling fixed.
-- **Your voice, in words.** Turn it on and every voice memory is written out on its polaroid.
-- **Find anything.** Search your diary by word, friend or month, or by meaning ("a rainy day" finds the page about getting soaked), see each year as a calendar of stamps, and when the year ends, get it back bound as "Your year".
-- **Letters to future you.** Write something now and choose when it opens.
-- **Pick your paper and cassette.** Cream, peach, rose, lemon, mint, sky or lavender, by day or by lamplight, and one of six cassettes, which also becomes the app icon.
-- **Your portrait.** Make yourself as a frame of film: skin, face, eyes, hair (including afro, coils, locs and braids), head coverings, clothes and film stock. Every option is open to everyone.
+Lettersplus used to be called LookBack. If you wrote in it, everything is where you left it.
 
-### Friends
+## What's inside
 
-- **Add friends by username.** Pick your @username once, find a friend by theirs, or scan each other's code. Requests wait in one place, and you're friends once you've both said yes.
-- **Couple mode.** With someone special: each day's page goes to them, theirs arrives in an envelope on Home (words, a cassette or a photo peeking out), a couple streak counts the days you both wrote to each other, and you can send a Miss you. The paper gets its own little print and the cassette turns into a love tape. Couple view hides everyone else; ending it deletes what you shared, from your Drive too.
-- **Give a page.** It goes straight from your phone to theirs, end-to-end encrypted. If their phone can't be reached, it waits sealed so that only their phone can open it, for a week at most.
-- **Chat.** As soon as you're friends: messages, voice messages, songs, reactions, and stickers and GIFs straight from your keyboard. Swipe a message right to reply. Each message says Sent, Delivered or Opened as it happens, and your newest chat is at the top. Save a bit of a chat to today's page as a little snapshot.
-- **Send it later, or locked.** Pick a time for a message to go, or send it now wrapped as a gift that can't be opened until then.
-- **Alerts that look like your friend.** "Sam sent you a message", with their portrait, even when LookBack is closed (the server never sees the words).
-- **Who you were with.** Mention friends on a page and send it to them when you seal it.
-- **Block, and delete for good.** Block someone quietly and change your mind within 7 days. Deleted messages, and everything two friends shared once both remove each other, leave your Drive backup at once.
+**A letter from last year.** It arrives sealed, on the same date. Read it, then write back to the person you were.
 
-### Around the app
+**Later.** Pick the day a letter opens. Nobody opens it before then, not even you.
 
-- **Gentle reminders.** One notification on days that have a memory from an earlier year, at the time you choose. Never on other days.
-- **A cassette that misses you.** The app icon cracks, dents or snaps (depending on your cassette) the longer today's page stays empty.
-- **Home-screen widgets.** Today's page in one tap, and "From your person": the latest page from someone you love.
-- **Any screen.** From a narrow cover screen to an open foldable or a tablet, the diary keeps its shape.
-- **Private by design.** Scanning, voice to text and search by meaning all run on your phone; nothing you write or say leaves it.
-- **Smooth.** Runs at 120 Hz on phones that support it.
+**A book for every year.** Each year is a hardcover on a shelf, in front of a window with the real sky, moon and weather outside.
 
-## Install (Android)
+**Your voice.** Record up to a minute on a cassette, or speak and let it write while you talk. Scan a page you wrote by hand, and its words are typed out for you to check.
 
-1. On your phone, open the [latest release](https://github.com/Sreekaran1704/LookBack/releases/latest) and download `LookBack-<version>.apk`.
-2. Open it. If Android asks, allow your browser to install unknown apps.
-3. Open LookBack. The bunny asks a few things (your name, your portrait, your paper, reminders, backup) and you're set.
+**Search by meaning.** "A rainy day" finds the letter about getting soaked.
 
-Needs Android 7 or newer on a 64-bit (arm64) phone, which is almost every phone from the last several years. New versions install over the old one and keep your memories.
+**Glitter.** Every day you write adds a part to this month's charm. It finds its place on your shelf, your diary, your cassette or your character.
 
-To check the download, compare its SHA-256 with the one in the release notes:
+**Friends who write back.** Find them by username. Send letters, voices and songs, or a wrapped message that can't be opened until the day you pick.
 
-```bash
-shasum -a 256 LookBack-1.4.0.apk
+**Love letters.** Share yours with one person, once you both say yes. Any day can stay yours alone.
+
+**Five papers, day or night.** Pearl, Sky, Blush, Peach and Butter, in daylight or by lamplight.
+
+## Yours, and private
+
+- Your letters stay **on your phone**. No ads, no tracking.
+- Reading a scan, writing out your voice and searching by meaning all **run on the phone**. Their models are downloaded; your letters are never uploaded for them.
+- **Backup is optional**, to a "Lettersplus" folder in your own Google Drive. The app can only see the files it made there. Without a backup, uninstalling the app deletes your letters.
+- What you send a friend is **sealed for their phone alone**. If their phone can't be reached, it waits on the server, still sealed, for a week at most.
+
+The [privacy policy](https://sreekaran1704.github.io/LookBack/privacy/) says exactly what is kept, where, and how to delete it.
+
+## How it's built
+
+Expo SDK 58, React Native 0.88 and TypeScript, with Reanimated and Skia for everything that moves.
+
+- **One take, not screens.** Motion runs on the drawing thread at up to 120 Hz. The year above is one continuous scene that follows your thumb.
+- **A true sky.** The sun, moon, bright stars and planets are worked out for your place and time, then light the shelf and the books on it.
+- **Phone to phone.** Letters go directly over WebRTC when both phones can meet. Otherwise they wait in a sealed mailbox (X25519, XChaCha20-Poly1305, signed with Ed25519). Supabase only introduces the two phones.
+- **Merging, not overwriting.** Backup is a two-way merge, and a deleted letter stays deleted.
+- **Rules kept apart from screens.** Dates, letters, chat, backup and light are plain functions in `src/lib/`.
+
+```
+src/app/              the screens (expo-router): Home, Flashback, Chatter and You, and what opens from them
+src/components/       what they are made of
+src/lib/              the rules, as plain functions
+src/theme/            papers, colors, type and light
+src/data/             letters, photos, voice, Drive backup and sharing, behind small repositories
+src/ml/               the models that run on the phone
+src/notifications/    which days bring a letter back
+src/widget/           the home screen widgets
+modules/              small native Android modules: touch, sound, keyboard pictures, notifications, nearby
+plugins/, scripts/    build settings; the Blender scenes and scripts behind the cassettes, charms and books
+supabase/             the server: tables, functions and checks
 ```
 
-## Your memories are yours
+## Run it yourself
 
-- Your diary is stored **on your phone**. No ads, no analytics, and nobody but you can read your memories or messages.
-- **Backup is optional** and goes to **your own Google Drive**, into a visible "LookBack" folder. The app can only see files it created itself (the `drive.file` permission), nothing else in your Drive. Connect the same account on a new phone to bring everything back, including pages from friends and your chats.
-- If you never connect Drive, there is no copy anywhere else, so uninstalling the app deletes your memories.
-- **Friends are optional.** To introduce two phones, LookBack runs a small service (Supabase) that keeps your sharing account (your Google email and an id) and a push address for alerts. Pages and messages are sealed on your phone with your friend's phone key before they leave; when a page has to wait for them, the service only holds bytes it can't open, and deletes them once they're picked up. Delete your sharing account from the You page at any time.
-
-Full details are in the [privacy policy](docs/privacy/index.html).
-
-> Google Drive backup and friends are still in Google's testing mode, so for now they only work for accounts that have been added as testers. Everything else works for everyone.
-
-## Build it yourself
-
-Expo SDK 58 · React Native 0.88 · TypeScript · expo-router · expo-sqlite · Reanimated · Skia · react-native-svg · expo-audio · react-native-webrtc · Supabase
+You need Node, the Android SDK, and a phone with USB debugging turned on.
 
 ```bash
 npm install
 ```
 
 ```bash
-npm run check
-```
-
-That runs the type check, lint and tests. To run it on an Android phone connected over USB (with USB debugging on):
-
-```bash
 npx expo run:android --variant release
 ```
 
-The first build takes about ten minutes; later ones are quick.
+The diary works without any setup. To turn on Drive backup, friends and chat, copy `.env.example` to `.env` and fill it in:
 
-Copy `.env.example` to `.env` to switch on the optional parts. Without them the app still works, and it says the feature isn't switched on in this build.
+- **Drive backup:** a Google OAuth *Web application* client id, and an *Android* client in the same project for your package name and signing key.
+- **Friends and chat:** a Supabase project URL and its publishable key, never a service-role key. Run `supabase/migrations/` in order and deploy `supabase/functions/`.
 
-- **Drive backup:** a Google OAuth *Web application* client id, plus an *Android* OAuth client in the same Google Cloud project for the package `com.yearbook.app` and your signing key's SHA-1.
-- **Friends and chat:** a Supabase project URL and its publishable key (never a service-role key). Set the project up by running the SQL files in `supabase/migrations/` in order and deploying `supabase/functions/`.
+`npm run check` runs the type check and lint. The unit tests aren't published here.
 
-After changing an `EXPO_PUBLIC_*` value, clear Metro's cache (`rm -rf $TMPDIR/metro-*`) so the old value doesn't stay in the bundle.
+## Thanks to
 
-### Signed release
-
-Release builds are signed with a private key that never goes in the repo. Its path and passwords live in `~/.gradle/gradle.properties` (`LOOKBACK_UPLOAD_STORE_FILE`, `LOOKBACK_UPLOAD_KEY_ALIAS`, `LOOKBACK_UPLOAD_STORE_PASSWORD`, `LOOKBACK_UPLOAD_KEY_PASSWORD`). Raise `version` and `android.versionCode` in `app.json`, then:
-
-```bash
-npx expo prebuild --platform android
-```
-
-```bash
-cd android && ./gradlew assembleRelease -PlookbackRelease=true -PreactNativeArchitectures=arm64-v8a
-```
-
-Without those properties the build is signed with the debug key instead.
-
-### Where things are
-
-```
-src/app/(tabs)/       Home, Years, Chat and You (the pages the bar swipes between)
-src/app/              writing page, a memory, a year's diary, calendar, your year, charms,
-                      letters to future you, a friend's chat and profile, portrait maker, first run
-src/components/       the bar, sheets, page chrome, chat, the cupboard, search, songs
-src/components/scrapbook/   paper, polaroids, notes, tape, stickers, envelopes, diaries, portraits, the bunny
-src/data/             SQLite, photos, voice, Google Drive backup and sharing, behind small repositories
-src/data/social/      phone keys, the postman (direct WebRTC pages) and the sealed mailbox
-src/lib/              pure, tested logic: dates, on-this-day, polaroids, charms, chat, backup merging, encryption
-src/notifications/    which days get a reminder, and scheduling them
-src/widget/           the home-screen widgets
-supabase/             the introduction service: migrations, edge functions, tests
-plugins/              config plugins: 120 Hz, release signing
-scripts/make-icons.mjs  draws the icons, cassettes, the bunny's poses, the splash and the widget previews
-```
-
-The bunny, the icons, the cassettes and the paper textures are all drawn in code; there are no image assets to license.
+[Open-Meteo](https://open-meteo.com) for the weather, [Noto Emoji](https://github.com/googlefonts/noto-emoji) (CC BY 4.0), and [SymSpell](https://github.com/wolfgarbe/SymSpell)'s word lists (MIT). Lettering: Cormorant Garamond, IM Fell English and Caveat.
 
 ## License
 
-MIT
+[MIT](LICENSE)

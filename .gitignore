@@ -61,3 +61,12 @@ release/
 private/
 
 /film/
+
+# Generated when the app is built
+modules/*/android/build/
+
+# Store pictures, posters, design studies and planning notes: kept on this machine
+docs/play-store/
+docs/ai-trial/
+docs/plan-ai-features.md
+prototypes/
