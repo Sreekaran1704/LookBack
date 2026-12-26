@@ -1,6 +1,6 @@
 import type { Entry } from '../data/types';
 import { yearStats } from './calendar';
-import { formatDisplayDate, formatLocalDate, isLeapYear, parseLocalDate, romanYear, type LocalDate } from './dates';
+import { addDays, daysInMonth, formatLocalDate, formatMonthDay, isLeapYear, parseLocalDate, type LocalDate } from './dates';
 import { hashString } from './seeded';
 import { groupByMonth, monthName } from './yearSpread';
 
@@ -60,80 +60,84 @@ export function reviewAvailable(year: number, today: LocalDate): boolean {
   return first <= today && today <= last;
 }
 
-export interface ReviewCard {
-  key: string;
-  title: string;
-  detail?: string;
-  entry?: Entry;
+/** Which of the letters it stops at: the first, one with a picture or a voice from between, the newest. */
+type Stop = 'first' | 'kept' | 'last';
+/** One place the year's take comes to rest at. Between two of them the same slips and letters move on; nothing is swapped. */
+export type YearScene =
+  | { kind: 'year'; days: number; letters: number }
+  | { kind: 'days'; letters: number; /** Not one day without. */ every: boolean }
+  | { kind: 'run'; dates: LocalDate[] }
+  | { kind: 'month'; month: number; letters: number; /** Another month has as many. */ shared: boolean }
+  | { kind: 'letter'; entryId: string; date: LocalDate; stop: Stop }
+  | { kind: 'bound'; letters: number; words: number; photos: number; voices: number; replies: number };
+
+/** The days of the longest run, the newest one when two are as long. */
+export function longestRun(dates: readonly LocalDate[]): LocalDate[] {
+  let best: LocalDate[] = [];
+  let run: LocalDate[] = [];
+  for (const date of [...new Set(dates)].sort()) {
+    run = run.length && addDays(run.at(-1)!, 1) === date ? [...run, date] : [date];
+    if (run.length >= best.length) best = run;
+  }
+  return best;
 }
 
-export function reviewCards(entries: readonly Entry[], year: number): ReviewCard[] {
-  const review = buildYearReview(entries, year);
-  const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  const shown = review.picks.length <= 3 ? review.picks
-    : [review.picks[0]!, review.picks[Math.floor(review.picks.length / 2)]!, review.picks.at(-1)!];
+/**
+ * The year, told by its own letters: every day of it as a slip of paper, the days you wrote, the longest run on one thread, the fullest month, up to three
+ * letters opened, and all of them bound. What there is nothing to say about is left out, and nothing missed is ever counted. No letters, no story.
+ */
+export function yearScenes(entries: readonly Entry[], year: number, today: LocalDate): YearScene[] {
+  const r = buildYearReview(entries, year);
+  if (!r.pages) return [];
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  const own = entries.filter((e) => parseLocalDate(e.localDate).year === year);
+  const dates = [...new Set(own.map((e) => e.localDate))];
+  const run = longestRun(dates);
+  const days = daysSoFar(year, today);
+  const every = dates.length >= days;
+  const months = groupByMonth(own).map((m) => new Set(m.entries.map((e) => e.localDate)).size);
+  const most = Math.max(...months);
+  const between = r.picks.map((id) => byId.get(id)!).find((e) => hasMedia(e) && e.id !== r.firstPage && e.id !== r.lastPage);
+  const stops: [Stop, string | null | undefined][] = [['first', r.firstPage], ['kept', between?.id], ['last', r.lastPage === r.firstPage ? null : r.lastPage]];
   return [
-    { key: 'cover', title: `${year}, bound`, detail: romanYear(year) },
-    { key: 'pages', title: `You kept ${review.pages} ${review.pages === 1 ? 'page' : 'pages'}`, detail: `of ${review.daysInYear} days` },
-    { key: 'streak', title: review.longestStreak === 1 ? 'One day at a time' : `Your longest run was ${review.longestStreak} days`, detail: 'One little page at a time' },
-    ...(review.busiestMonth ? [{
-      key: 'month', title: `${monthName(review.busiestMonth.month)} was your fullest month`,
-      detail: `${review.busiestMonth.pages} ${review.busiestMonth.pages === 1 ? 'page' : 'pages'}`,
-    }] : []),
-    ...shown.flatMap((id) => {
-      const entry = byId.get(id);
-      return entry ? [{ key: id, title: formatDisplayDate(entry.localDate), entry }] : [];
-    }),
-    {
-      key: 'close',
-      title: review.replies === 0 ? 'Your last page is bound' : `You wrote back to yourself ${review.replies} ${review.replies === 1 ? 'time' : 'times'}`,
-      detail: `See you in ${year + 1}`,
-    },
+    { kind: 'year', days, letters: dates.length },
+    { kind: 'days', letters: dates.length, every },
+    ...(run.length > 1 ? [{ kind: 'run' as const, dates: run }] : []),
+    // One month that was written in is the whole year again: nothing to compare.
+    ...(r.busiestMonth && !every && most > 1 && months.length > 1 ? [{ kind: 'month' as const, month: r.busiestMonth.month, letters: most, shared: months.filter((n) => n === most).length > 1 }] : []),
+    ...stops.flatMap(([stop, id]) => (id ? [{ kind: 'letter' as const, entryId: id, date: byId.get(id)!.localDate, stop }] : [])),
+    { kind: 'bound', letters: dates.length, words: r.words, photos: r.photos, voices: r.voices, replies: r.replies },
   ];
 }
 
-/** Pages in each month, January first (12 numbers): the bars that grow on the "pages" slide. */
-export function monthCounts(entries: readonly Pick<Entry, 'localDate'>[], year: number): number[] {
-  const counts = Array.from({ length: 12 }, () => 0);
-  for (const e of entries) {
-    const { year: y, month } = parseLocalDate(e.localDate);
-    if (y === year) counts[month - 1]! += 1;
-  }
-  return counts;
+/** The days a year has had: all of them once it is over. */
+export function daysSoFar(year: number, today: LocalDate): number {
+  const at = parseLocalDate(today);
+  if (at.year !== year) return isLeapYear(year) ? 366 : 365;
+  return dayOfYear(today);
+}
+export function dayOfYear(date: LocalDate): number {
+  const { year, month, day } = parseLocalDate(date);
+  let n = day;
+  for (let m = 1; m < month; m += 1) n += daysInMonth(year, m);
+  return n;
 }
 
-/** One slide of the Wrapped-style story, in order. */
-export type WrappedSlide =
-  | { kind: 'intro'; year: number }
-  | { kind: 'pages'; pages: number; daysInYear: number; months: number[] }
-  | { kind: 'streak'; longest: number }
-  | { kind: 'month'; month: number; pages: number }
-  | { kind: 'words'; words: number; photos: number; voices: number }
-  | { kind: 'moment'; entryId: string; index: number }
-  | { kind: 'replies'; replies: number }
-  | { kind: 'outro'; year: number; pages: number };
-
-/** Most moments a story shows (the picks are spread across the year). */
-export const WRAPPED_MOMENTS = 3;
-
-/**
- * The year's story, slide by slide: the year, how many pages (bars per month), the longest run, the fullest month, the
- * words / photos / voice notes, up to three moments, how often you wrote back (only if you did), and goodbye.
- * Slides with nothing to say are left out (no "0 photos"). An empty year is just the intro and the goodbye.
- */
-export function wrappedSlides(entries: readonly Entry[], year: number): WrappedSlide[] {
-  const r = buildYearReview(entries, year);
-  const slides: WrappedSlide[] = [{ kind: 'intro', year }];
-  if (r.pages > 0) {
-    slides.push({ kind: 'pages', pages: r.pages, daysInYear: r.daysInYear, months: monthCounts(entries, year) });
-    if (r.longestStreak > 1) slides.push({ kind: 'streak', longest: r.longestStreak });
-    if (r.busiestMonth) slides.push({ kind: 'month', month: r.busiestMonth.month, pages: r.busiestMonth.pages });
-    if (r.words > 0 || r.photos > 0 || r.voices > 0) slides.push({ kind: 'words', words: r.words, photos: r.photos, voices: r.voices });
-    const picks = r.picks.length <= WRAPPED_MOMENTS ? r.picks
-      : [r.picks[0]!, r.picks[Math.floor(r.picks.length / 2)]!, r.picks.at(-1)!];
-    picks.forEach((entryId, index) => slides.push({ kind: 'moment', entryId, index }));
-    if (r.replies > 0) slides.push({ kind: 'replies', replies: r.replies });
+const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : more}`;
+/** What each place says: the title, then one thought under it. An opened letter has its own date on it, so nothing repeats it. */
+export function sceneWords(scene: YearScene, year: number, over: boolean): { title: string; line: string } {
+  switch (scene.kind) {
+    case 'year': return { title: `${scene.days} days went by`, line: scene.letters >= scene.days ? 'You kept every one.' : scene.letters === 1 ? 'You kept one of them.' : 'You kept some of them.' };
+    case 'days': return scene.letters === 1 ? { title: 'One letter', line: `The other days are only dates. This one comes back to you in ${year + 1}.` }
+      : scene.every ? { title: `${scene.letters} letters`, line: `Not one day is only a date. They come back to you in ${year + 1}.` }
+      : { title: `${scene.letters} letters`, line: `The other days are only dates. These come back to you in ${year + 1}.` };
+    case 'run': return { title: `${scene.dates.length} days in a row`, line: `${formatMonthDay(scene.dates[0]!)} to ${formatMonthDay(scene.dates.at(-1)!)}, without dropping the thread.` };
+    case 'month': return { title: `${monthName(scene.month)} was full`, line: scene.shared ? `${scene.letters} letters. No month got more.` : `${scene.letters} letters. No other month got as many.` };
+    case 'letter': return { title: scene.stop === 'first' ? 'It began here' : scene.stop === 'kept' ? 'You kept this too' : over ? 'The last word' : 'The last word so far', line: '' };
+    case 'bound': return {
+      title: `${year}, bound`,
+      line: [many(scene.letters, 'letter'), scene.words ? many(scene.words, 'word') : '', scene.photos ? many(scene.photos, 'photo') : '', scene.voices ? many(scene.voices, 'recording') : '',
+        scene.replies ? `${scene.replies.toLocaleString('en-US')} written back` : ''].filter(Boolean).join(' · '),
+    };
   }
-  slides.push({ kind: 'outro', year, pages: r.pages });
-  return slides;
 }

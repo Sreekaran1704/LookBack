@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
+import { router } from '../../lib/router';
 import { Text, View } from 'react-native';
 import { resolvePhotoUri } from '../../data';
 import { useReceivedLetters } from '../../hooks/useSharing';

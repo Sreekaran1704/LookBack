@@ -4,6 +4,12 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.BufferedOutputStream
@@ -17,12 +23,55 @@ import java.nio.ByteOrder
  * float32 to a file (a minute is ~3.8 MB, too much to pass to JS as a list). Runs on a background thread.
  */
 class LookBackAudioModule : Module() {
+  private var listener: Listener? = null
+  private val context get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+
   override fun definition() = ModuleDefinition {
     Name("LookBackAudio")
 
     /** Decodes `input` to 16 kHz mono float32 at `output`; returns the number of samples. */
     AsyncFunction("decodeTo16kMono") { input: String, output: String ->
       decode(Uri.parse(input).path ?: input, Uri.parse(output).path ?: output)
+    }
+
+    Events("onWords", "onLevel", "onEnd")
+
+    Function("canListen") { Listener.available(context) }
+
+    /** The languages Android's on-phone reader has ({ ready, fetchable }). */
+    AsyncFunction("listenLanguages") { promise: Promise ->
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !Listener.available(context)) promise.resolve(mapOf("ready" to emptyList<String>(), "fetchable" to emptyList<String>()))
+      else Listener.languages(context) { ready, fetchable -> promise.resolve(mapOf("ready" to ready, "fetchable" to fetchable)) }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("fetchLanguage") { language: String ->
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Listener.fetch(context, language)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("startListening") { language: String, names: List<String> ->
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        listener?.cancel()
+        listener = Listener(context, language, names,
+          { sendEvent("onWords", mapOf("said" to it)) },
+          { sendEvent("onLevel", mapOf("db" to it)) },
+          { said, error -> listener = null; sendEvent("onEnd", mapOf("said" to said, "error" to error)) },
+        ).also { it.begin() }
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("stopListening") {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) listener?.stop()
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("cancelListening") {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) listener?.cancel()
+      listener = null
+    }.runOnQueue(Queues.MAIN)
+
+    OnDestroy {
+      val left = listener
+      listener = null
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Handler(Looper.getMainLooper()).post { left?.cancel() }
     }
   }
 

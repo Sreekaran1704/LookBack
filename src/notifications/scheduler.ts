@@ -53,7 +53,7 @@ export function ensureLiveChannels(): Promise<void> {
   liveChannels ??= (async () => {
     await Notifications.setNotificationChannelAsync(MESSAGES_CHANNEL_ID, {
       name: 'Messages',
-      description: 'A message or a memory from a friend, with their portrait.',
+      description: 'A message or a memory from a friend, with their character.',
       importance: AndroidImportance.HIGH,
       lockscreenVisibility: AndroidNotificationVisibility.PRIVATE,
       sound: CHIME,
@@ -117,7 +117,7 @@ export async function configureNotifications(): Promise<void> {
         enableVibrate: true,
       });
       writingChannelReady = true;
-      // Alerts that someone has a page for you (sent by Firebase while LookBack is closed, like Blip's).
+      // Alerts that someone has a page for you (sent by Firebase while Lettersplus is closed, like Blip's).
       await Notifications.setNotificationChannelAsync(PAGES_CHANNEL_ID, {
         name: 'Pages from your people',
         description: 'When someone you trust has a page for you. It comes straight from their phone when you open it.',
@@ -241,7 +241,7 @@ export async function sendTestNotification(): Promise<boolean> {
   const content = matches.length
     ? describeMemories(matches, today)
     : {
-        title: '💌 A little letter from your past self',
+        title: '💌 A letter from your past self',
         body: 'One year ago today: (no memory for today yet — seed sample data first) 🐰',
         year: new Date().getFullYear() - 1,
         photoPath: null,

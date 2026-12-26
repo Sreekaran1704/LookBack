@@ -13,7 +13,7 @@ export async function shareReviewPng(bytes: Uint8Array): Promise<void> {
   for (const file of folder.list()) {
     if (file instanceof File && (file.modificationTime ?? Date.now()) < Date.now() - CACHE_AGE_MS) file.delete();
   }
-  const file = new File(folder, `LookBack-${Crypto.randomUUID()}.png`);
+  const file = new File(folder, `Lettersplus-${Crypto.randomUUID()}.png`);
   file.create();
   file.write(bytes);
   await overOurApp(() => Sharing.shareAsync(file.uri, { mimeType: 'image/png', UTI: 'public.png' }));

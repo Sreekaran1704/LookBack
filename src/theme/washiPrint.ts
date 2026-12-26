@@ -57,6 +57,20 @@ export function washiTileBody(paper: string, color: string): string {
     + '<circle cx="53" cy="10" r="1.8"/><circle cx="8" cy="54" r="1.6"/><circle cx="41" cy="87" r="2"/></g>';
 }
 
+/**
+ * The tile pressed into a page without ink: a lit edge up and to the left, a shaded one down and to the right, and the paper itself
+ * between them, so it is felt more than seen and any word reads over it.
+ */
+export function washiPressed(paper: string, page: string, lit: string, shade: string): string {
+  const edge = (by: number, color: string) => {
+    // The colors come as #RRGGBBAA (`withAlpha`); an SVG drawing wants the two apart.
+    const a = color.length > 7 ? parseInt(color.slice(7), 16) / 255 : 1;
+    const hex = color.slice(0, 7);
+    return `<g opacity="${a.toFixed(2)}" transform="translate(${by} ${by})">${washiTileBody(paper, hex)}</g>`;
+  };
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">${edge(0.8, shade)}${edge(-0.8, lit)}${washiTileBody(paper, page)}</svg>`;
+}
+
 /** One whole 100 × 100 tile as an SVG document, at `opacity` (in the drawing: Skia drops a group's opacity round it). */
 export function washiTile(paper: string, color: string, opacity = 1): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><g opacity="${opacity}">${washiTileBody(paper, color)}</g></svg>`;

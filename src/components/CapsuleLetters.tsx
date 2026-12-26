@@ -1,153 +1,123 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
-import Animated, { ZoomIn, useReducedMotion } from 'react-native-reanimated';
-import { useToday } from '../hooks/useData';
-import { useCapsules } from '../hooks/useCapsules';
-import { capsuleDate, daysUntil, sealedLabel, type Capsule } from '../lib/capsule';
-import { useTheme } from '../theme';
-import { withAlpha } from '../theme/yearColors';
-import { ActionRow, CardTitle } from './CardParts';
-import { PressableScale } from './PressableScale';
+import { StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { useProfile } from '../hooks/useData';
+import { useEnvelopeFit } from '../hooks/useFit';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
+import { LATER } from '../lib/capsule';
+import { formatDisplayDate, parseLocalDate, type LocalDate } from '../lib/dates';
+import { mixHex, useTheme } from '../theme';
+import { ENVELOPE_RATIO, EnvelopeAddress, EnvelopeFlap, EnvelopeFoil, EnvelopePost, FLAP_RATIO, INSIDE_SHADE } from './scrapbook/Envelope';
 import { Raster } from './scrapbook/Raster';
-import { Texture } from './scrapbook/Texture';
-import { Panel } from './Screen';
 
-/**
- * A sealed letter: a cream envelope with its top flap folded shut and a wax seal (a heart pressed into it) where the
- * flap meets. `stamping` presses the seal on with a little thud of a spring, as when you seal one.
- */
-export function CapsuleEnvelope({ stamping = false, width }: { stamping?: boolean; width?: number }) {
-  const theme = useTheme();
-  const { colors, sizes, radii } = theme;
-  const reduced = useReducedMotion();
-  const w = width ?? sizes.albumHeight * 1.2;
-  const h = w * 0.62;
-  const seal = w * 0.22;
+/** Later's own mark: a clock face in a ring of wax. A letter that waits for its time; a heart belongs to Love letters. */
+export function ClockSeal({ size }: { size: number }) {
+  const { colors } = useTheme();
   return (
-    <View accessible={false} style={{ width: w, height: h, transform: [{ rotate: '-2deg' }] }}>
-      <View style={{ width: w, height: h, borderRadius: radii.paper, backgroundColor: colors.paperWhite, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.gilt, overflow: 'hidden', boxShadow: theme.shadow(undefined, 2) }}>
-        <Texture kind="paper" opacity={0.5} radius={radii.paper} />
-        {/* The bottom flaps' folds, meeting in the middle. */}
-        <View style={{ position: 'absolute', left: -w * 0.1, bottom: -h * 0.62, width: w * 0.72, height: w * 0.72, transform: [{ rotate: '45deg' }], borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(colors.gilt, 0.6) }} />
-        <View style={{ position: 'absolute', right: -w * 0.1, bottom: -h * 0.62, width: w * 0.72, height: w * 0.72, transform: [{ rotate: '45deg' }], borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(colors.gilt, 0.6) }} />
-        {/* The top flap, closed over them. */}
-        <View style={{ position: 'absolute', alignSelf: 'center', left: w / 2 - w * 0.36, top: -w * 0.42, width: w * 0.72, height: w * 0.72, transform: [{ rotate: '45deg' }], backgroundColor: colors.paper, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.gilt }} />
+    <Svg width={size} height={size} viewBox="0 0 100 100">
+      <Circle cx={50} cy={50} r={49} fill={colors.wax} />
+      <Circle cx={50} cy={50} r={37} fill={colors.paperWhite} />
+      <Path d="M50 19v7M50 74v7M19 50h7M74 50h7" stroke={colors.ink} strokeWidth={5} strokeLinecap="round" />
+      <Path d="M50 30V50L64 59" stroke={colors.ink} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    </Svg>
+  );
+}
+
+/** Later at a glance, for a row: an envelope with its flap drawn plainly and the clock big at its corner. Everything is a share of its width. */
+export function LaterPicture({ width }: { width: number }) {
+  const { colors } = useTheme();
+  const height = width * 0.78;
+  const clock = width * 0.52;
+  return (
+    <View style={{ width, height }}>
+      <Svg width={width} height={height} viewBox="0 0 100 78">
+        <Rect x={3} y={3} width={86} height={58} rx={5} fill={colors.paperWhite} stroke={colors.ink} strokeWidth={3.4} />
+        <Path d="M5 7L46 38L87 7" fill="none" stroke={colors.ink} strokeWidth={3.4} strokeLinejoin="round" strokeLinecap="round" />
+      </Svg>
+      <View style={{ position: 'absolute', right: 0, bottom: 0 }}><ClockSeal size={clock} /></View>
+    </View>
+  );
+}
+
+/** Later's envelope is this share of the page's column, everywhere it is shown whole. */
+export const LATER_WIDTH = 0.82;
+export function useLaterWidth(): number {
+  const { spacing } = useTheme();
+  return (useWindowDimensions().width - spacing.gutter * 2) * LATER_WIDTH;
+}
+const SHADE = '#000000';
+/** The clock, against the envelope's width, and where the pocket's front begins. */
+const CLOCK = 0.17;
+const POCKET = 0.42;
+
+interface Face {
+  width: number;
+  opensOn?: LocalDate;
+  /** Once it's here: the year it was written on the stamp, the day it came in the postmark. */
+  arrived?: { writtenOn: LocalDate; on: LocalDate };
+  /** Under your name, instead of the day it opens. */
+  line?: string;
+}
+
+/** What lies behind the letter: the envelope's shadow, its inside and the open flap. `flap`: 0 shut, 1 open (without it, shut). */
+export function LaterBack({ width, flap }: { width: number; flap?: SharedValue<number> }) {
+  const theme = useTheme();
+  const { colors } = theme;
+  const fit = useEnvelopeFit(width);
+  const height = width * ENVELOPE_RATIO;
+  const flapH = height * FLAP_RATIO;
+  const openFlap = useAnimatedStyle(() => ({ transform: [{ scaleY: Math.max(0, (flap?.get() ?? 0) * 2 - 1) }] }));
+  return (
+    <View pointerEvents="none" style={{ width, height }}>
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: mixHex(colors.paper, SHADE, INSIDE_SHADE), borderRadius: fit.corner, boxShadow: theme.shadow(undefined, 1.2) }]} />
+      {flap ? (
+        <Animated.View style={[{ position: 'absolute', top: -flapH, width, height: flapH, transformOrigin: 'bottom' }, openFlap]}>
+          <View style={{ transform: [{ scaleY: -1 }] }}><EnvelopeFlap width={width} /></View>
+        </Animated.View>
+      ) : null}
+    </View>
+  );
+}
+
+/** What lies in front of it: the pocket with your address, the flap folded shut, and the clock pressed in wax (`press`: 0 in the hand, 1 pressed). */
+export function LaterFront({ width, opensOn, arrived, line, flap, press }: Face & { flap?: SharedValue<number>; press?: SharedValue<number> }) {
+  const { colors } = useTheme();
+  const { data: profile } = useProfile();
+  const fit = useEnvelopeFit(width);
+  const height = width * ENVELOPE_RATIO;
+  const flapH = height * FLAP_RATIO;
+  const clock = width * CLOCK;
+  const shut = useAnimatedStyle(() => ({ transform: [{ scaleY: Math.max(0, 1 - (flap?.get() ?? 0) * 2) }] }));
+  const shutOnly = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - (flap?.get() ?? 0) * 3) }));
+  const wax = useAnimatedStyle(() => {
+    const p = press?.get() ?? 1;
+    return { opacity: Math.min(1, p * 3), transform: [{ scale: 1 + (1 - p) * 0.9 }] };
+  });
+  return (
+    <View pointerEvents="none" style={{ width, height }}>
+      <View style={[StyleSheet.absoluteFill, { top: height * POCKET, backgroundColor: colors.paperWhite, borderBottomLeftRadius: fit.corner, borderBottomRightRadius: fit.corner, overflow: 'hidden' }]}>
+        <EnvelopeAddress width={width} name={profile?.name?.trim().split(/\s+/)[0] ?? ''} line={line ?? LATER.address(opensOn)} stamped={!!arrived} />
+        {arrived ? <EnvelopePost width={width} year={parseLocalDate(arrived.writtenOn).year} color={colors.wax} day={formatDisplayDate(arrived.on).replace(/,? \d{4}$/, '')} stampTilt={3} postmarkTilt={-9} /> : null}
       </View>
-      <Animated.View entering={stamping && !reduced ? ZoomIn.delay(250).springify().damping(9).mass(0.8) : undefined}
-        style={{
-          position: 'absolute', left: w / 2 - seal / 2, top: h * 0.6 - seal / 2, width: seal, height: seal, borderRadius: seal,
-          backgroundColor: colors.wax, alignItems: 'center', justifyContent: 'center', boxShadow: '0px 2px 5px rgba(0,0,0,0.35)',
-          backgroundImage: 'radial-gradient(circle at 35% 30%, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0) 60%)',
-        }}>
-        <Ionicons name="heart" size={seal * 0.45} color={withAlpha(colors.paperWhite, 0.7)} />
+      <Animated.View style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: height * POCKET + 1, backgroundColor: colors.paperWhite, borderTopLeftRadius: fit.corner, borderTopRightRadius: fit.corner }, shutOnly]} />
+      <Animated.View style={[StyleSheet.absoluteFill, shutOnly]}><EnvelopeFoil width={width} /></Animated.View>
+      <Animated.View style={[{ position: 'absolute', top: 0, width, height: flapH, transformOrigin: 'top' }, shut]}>
+        <EnvelopeFlap width={width} foil />
+        <Animated.View style={[{ position: 'absolute', left: (width - clock) / 2, top: flapH - clock * 0.72, borderRadius: clock, boxShadow: '0px 2px 5px rgba(0,0,0,0.35)' }, wax]}><ClockSeal size={clock} /></Animated.View>
       </Animated.View>
     </View>
   );
 }
 
-export function CapsuleArrival({ capsule }: { capsule: Capsule }) {
-  const { spacing, typography, colors } = useTheme();
-  const label = `A letter you sealed on ${capsuleDate(capsule.writtenOn)}`;
-  return (
-    <PressableScale accessibilityRole="button" accessibilityLabel={`${label}. Open it`}
-      style={{ gap: spacing.sm, paddingVertical: spacing.md }} onPress={() => router.push(`/capsule/${capsule.id}`)}>
-      <CapsuleEnvelope />
-      <Text style={[typography.caption, { color: colors.onDesk, textAlign: 'center' }]}>{label}</Text>
-    </PressableScale>
-  );
-}
-
-export function FutureLettersCard() {
-  const capsules = useCapsules();
-  const today = useToday();
-  return (
-    <Panel seed="future-letters">
-      <CardTitle icon="mail-outline" title="Letters to your future self" />
-            {capsules.map((capsule) => (
-        <ActionRow key={capsule.id} divider
-          label={`${capsuleDate(capsule.writtenOn)} · ${capsule.openedAt && capsule.opensOn <= today ? 'opened' : sealedLabel(capsule, today)}`}
-          onPress={() => router.push(`/capsule/${capsule.id}`)}
-        />
-      ))}
-      <ActionRow label="Write one" divider={capsules.length > 0} onPress={() => router.push('/capsule/new')} />
-    </Panel>
-  );
-}
-
-/** How many sealed envelopes Home shows in a row before "and N more". */
-const HOME_ENVELOPES = 3;
-
-/**
- * Home's invitation to write to your future self, so nobody has to find it in a settings card: a sealed envelope with
- * a gilt wax seal and one clear button, then (once some are written) the sealed ones in a row, each counting down to
- * its day. A texture: nothing inside moves.
- */
-export function FutureLettersHome({ accent }: { accent: string }) {
-  const theme = useTheme();
-  const { colors, spacing, typography, radii, sizes } = theme;
-  const today = useToday();
-  const sealed = useCapsules().filter((c) => c.opensOn > today);
-  const soonest = sealed[0];
+/** A letter to your future self, sealed: one still picture (nothing in it moves). */
+export function LaterEnvelope(face: Face) {
+  const height = face.width * ENVELOPE_RATIO;
   return (
     <Raster>
-      <View style={{ borderRadius: radii.card, backgroundColor: colors.panel, padding: spacing.lg, gap: spacing.md, boxShadow: theme.shadow(undefined, 1), overflow: 'hidden' }}>
-        <Texture kind="paper" opacity={0.4} radius={radii.card} />
-        {sealed.length === 0 ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.lg }}>
-            <MiniEnvelope accent={accent} />
-            <View style={{ flex: 1, gap: spacing.xs }}>
-              <Text style={[typography.heading, { color: colors.ink }]}>{'Dear future me '}</Text>
-              <Text style={[typography.caption, { color: colors.inkMuted }]}>Seal a letter for a day to come.</Text>
-            </View>
-          </View>
-        ) : (
-          <View style={{ gap: spacing.sm }}>
-            <Text style={[typography.caption, { color: colors.inkMuted }]}>
-              {soonest ? `${sealed.length} sealed · the next one ${sealedLabel(soonest, today)}` : ''}
-            </Text>
-            <View style={{ flexDirection: 'row', gap: spacing.md }}>
-              {sealed.slice(0, HOME_ENVELOPES).map((c) => (
-                <PressableScale key={c.id} accessibilityRole="button" accessibilityLabel={`A sealed letter, ${sealedLabel(c, today)}`}
-                  style={{ flex: 1, alignItems: 'center', gap: spacing.xs }} onPress={() => router.push(`/capsule/${c.id}`)}>
-                  <MiniEnvelope accent={accent} small />
-                  <Text numberOfLines={1} style={[typography.small, { color: colors.ink, alignSelf: 'stretch', textAlign: 'center' }]}>
-                    {daysUntil(c, today) === 1 ? 'tomorrow' : `${daysUntil(c, today)} days`}
-                  </Text>
-                </PressableScale>
-              ))}
-              {sealed.length > HOME_ENVELOPES ? (
-                <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                  <Text style={[typography.small, { color: colors.inkMuted }]}>{`+${sealed.length - HOME_ENVELOPES} more`}</Text>
-                </View>
-              ) : null}
-            </View>
-          </View>
-        )}
-        <PressableScale accessibilityRole="button" accessibilityLabel="Write a letter to your future self" onPress={() => router.push('/capsule/new')}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, minHeight: sizes.pillHeight, borderRadius: radii.pill, backgroundColor: colors.wax }}>
-            <Ionicons name="create-outline" size={sizes.icon} color={colors.paperWhite} />
-            <Text style={[typography.label, { color: colors.paperWhite }]}>{sealed.length ? 'Write another' : 'Write to future me'}</Text>
-          </View>
-        </PressableScale>
+      <View accessible={false} style={{ width: face.width, height }}>
+        <LaterBack width={face.width} />
+        <View style={StyleSheet.absoluteFill}><LaterFront {...face} /></View>
       </View>
     </Raster>
-  );
-}
-
-/** A small cream envelope: the flap's fold lines, and a wax seal pressed where they meet. */
-export function MiniEnvelope({ accent, small = false }: { accent: string; small?: boolean }) {
-  const { colors, sizes, radii } = useTheme();
-  const w = small ? sizes.buddySmall + 8 : sizes.buddy;
-  const h = w * 0.66;
-  const seal = w * 0.3;
-  return (
-    <View style={{ width: w, height: h, borderRadius: radii.paper, backgroundColor: colors.paperWhite, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.gilt, overflow: 'hidden', alignItems: 'center' }}>
-      {/* The flap: two folds meeting in the middle. */}
-      <View style={{ position: 'absolute', top: -h * 0.42, width: w * 0.74, height: w * 0.74, transform: [{ rotate: '45deg' }], borderWidth: StyleSheet.hairlineWidth, borderColor: colors.gilt, backgroundColor: colors.paper }} />
-      <View style={{ position: 'absolute', top: h * 0.5 - seal / 2, width: seal, height: seal, borderRadius: seal, backgroundColor: colors.wax, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: accent }}>
-        <Ionicons name="heart" size={seal * 0.5} color={colors.paperWhite} />
-      </View>
-    </View>
   );
 }

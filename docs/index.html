@@ -3,61 +3,71 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>LookBack · One year ago today</title>
-<meta name="description" content="LookBack is a leather-bound diary for one small thing a day. On the same day next year, it comes back to you as a letter from your past self." />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet" />
-<style>
-  :root { --paper:#FCE4EC; --card:#FFFDF8; --ink:#2A2118; --muted:#7A6A58; --accent:#E57BA2; --line:#F3CCDA; }
-  @media (prefers-color-scheme: dark) { :root { --paper:#25141F; --card:#3A2030; --ink:#F6ECEF; --muted:#CDB8C1; --line:#4B2B3D; } }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.65 Nunito, system-ui, sans-serif;
-         background-image: radial-gradient(var(--line) 1.4px, transparent 1.5px); background-size: 22px 22px; }
-  main { max-width: 720px; margin: 0 auto; padding: 48px 16px 64px; }
-  .card { background:var(--card); border-radius: 14px; padding: 32px 24px; box-shadow: 0 2px 0 rgba(0,0,0,.06), 0 12px 28px rgba(91,62,31,.12); }
-  h1, h2 { font-family: Caveat, cursive; font-weight: 700; line-height: 1.1; }
-  h1 { font-size: 56px; margin: 0; }
-  h2 { font-size: 30px; margin: 28px 0 6px; color: var(--accent); }
-  .sub { font-family: Caveat, cursive; font-size: 26px; color: var(--muted); margin: 2px 0 20px; }
-  ul { padding-left: 20px; } li { margin: 6px 0; }
-  a { color: var(--accent); }
-  .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
-  .links a { display: inline-block; padding: 10px 18px; border-radius: 999px; border: 2px solid var(--accent);
-             text-decoration: none; font-weight: 700; }
-  .links a.main { background: var(--accent); color: #fff; }
-  .note { font-family: Caveat, cursive; font-size: 24px; color: var(--muted); text-align: center; margin-top: 28px; }
-</style>
+<title>Lettersplus</title>
+<meta name="description" content="Lettersplus is a diary of letters to yourself. Seal one today, and it comes back to you on the same day next year." />
+<meta name="theme-color" content="#EFECEC" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#16191E" media="(prefers-color-scheme: dark)" />
+<link rel="icon" href="site/icon.png" />
+<link rel="stylesheet" href="site/site.css" />
 </head>
 <body>
+<header><a class="brand" href="./" aria-label="Lettersplus, home"><img src="site/icon.png" alt="" width="40" height="40" />Lettersplus</a></header>
 <main>
-  <div class="card">
-    <h1>LookBack</h1>
-    <p class="sub">one small thing a day · meet it again next year</p>
-
-    <p>LookBack is a leather-bound diary for one small thing a day. Write a few words, tuck in a photo, or record
-      your voice. On the very same day next year, it comes back to you as a letter from your past self.</p>
-
-    <h2>What's inside</h2>
-    <ul>
-      <li><strong>Letters from your past self</strong>: last year's page arrives sealed, on the same date.</li>
-      <li><strong>Write back</strong>: answer your past self, in sepia ink under the original.</li>
-      <li><strong>Voice on tape</strong>: up to a minute, played on a little leather tape recorder.</li>
-      <li><strong>A diary for every year</strong>, standing on a bookshelf.</li>
-      <li><strong>Give a page to someone you love</strong>: straight from your phone to theirs, encrypted.</li>
-    </ul>
-
-    <h2>Private by design</h2>
-    <p>Your diary stays on your phone. No ads, no tracking. Backup, if you want it, goes to a “LookBack” folder in
-      your own Google Drive, and pages you give never touch a server.</p>
-
-    <div class="links">
-      <a class="main" href="https://github.com/Sreekaran1704/LookBack/releases/latest">Download for Android</a>
-      <a href="privacy/">Privacy policy</a>
-      <a href="privacy/#delete">Delete your account</a>
-      <a href="https://github.com/Sreekaran1704/LookBack">Source on GitHub</a>
+  <section class="open">
+    <div>
+      <h1><span>Seal it today.</span> <span>Open it in a year.</span></h1>
+      <p>Lettersplus is a diary of letters to yourself. Write a few words, tuck in a photo, or say it out loud. On the same
+        day next year, it comes back to you in its envelope.</p>
+      <a class="button" href="https://play.google.com/store/apps/details?id=com.yearbook.app">Get it on Google Play</a>
+      <p class="was">It used to be called LookBack. If you wrote in it, everything is where you left it.</p>
     </div>
-  </div>
-  <p class="note">made by one person, with care ♡</p>
+    <div class="post" aria-hidden="true">
+      <div class="letter">
+        <p class="date">The 26th of December, 2026</p>
+        <p class="words">Dear me,<br />you’ll forget today,<br />so here it is…</p>
+      </div>
+      <div class="envelope">
+        <svg viewBox="0 0 300 204">
+          <defs>
+            <linearGradient id="lit" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16" /><stop offset=".5" stop-color="#fff" stop-opacity="0" /><stop offset="1" stop-opacity=".14" /></linearGradient>
+            <radialGradient id="wax" cx=".34" cy=".3" r=".85"><stop offset="0" style="stop-color:var(--wax-light)" /><stop offset="1" style="stop-color:var(--wax)" /></radialGradient>
+          </defs>
+          <rect width="300" height="204" rx="7" style="fill:var(--envelope)" />
+          <path d="M3 201 L118 92 M297 201 L182 92" fill="none" style="stroke:var(--fold)" stroke-opacity=".28" />
+          <path d="M2 4 L143 117 Q150 122 157 117 L298 4" transform="translate(0 4)" style="fill:var(--envelope-deep)" opacity=".7" />
+          <path d="M0 7 Q0 0 7 0 H293 Q300 0 300 7 L157 114 Q150 119 143 114 Z" style="fill:var(--envelope);stroke:var(--fold)" stroke-width="1.2" />
+          <rect width="300" height="204" rx="7" fill="url(#lit)" />
+          <ellipse cx="150" cy="117" rx="25" ry="24" opacity=".35" />
+          <path d="M150 88 C162 86 175 96 175 110 C178 124 167 137 153 137 C138 140 125 130 125 115 C123 101 135 89 150 88Z" fill="url(#wax)" />
+          <circle cx="150" cy="112.500" r="17" fill="none" style="stroke:var(--wax-light)" stroke-width="1.4" />
+          <path d="M150 122 C141 115 139 111 141.500 107.500 C144 104 148.500 105.500 150 109 C151.500 105.500 156 104 158.500 107.500 C161 111 159 115 150 122Z" fill="#F0DDE2" opacity=".9" />
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <ul class="inside">
+    <li><h2>A letter from last year</h2><p>It arrives sealed, on the same date. Write back to the person you were.</p></li>
+    <li><h2>Or pick the day yourself</h2><p>Seal it in Later. Nobody opens it before then, not even you.</p></li>
+    <li><h2>A book for every year</h2><p>They stand on a shelf, in front of the real sky and weather outside.</p></li>
+    <li><h2>Say it out loud</h2><p>Speak, and it writes while you talk.</p></li>
+    <li><h2>Friends who write back</h2><p>Letters, voices and songs, sealed so only their phone can open them.</p></li>
+    <li><h2>Love letters</h2><p>Share yours with one person, once you both say yes.</p></li>
+  </ul>
+
+  <section class="private">
+    <h2>Yours, and private</h2>
+    <p>Your letters stay on your phone. No ads, no tracking. Backup, if you want it, goes to a “Lettersplus” folder in your
+      own Google Drive. What you send a friend is sealed for their phone alone; if it’s off, it waits, still sealed, for a
+      week at most.</p>
+  </section>
 </main>
+<footer>
+  <nav aria-label="More">
+    <a href="privacy/">Privacy policy</a>
+    <a href="privacy/#delete">Delete your account</a>
+    <a href="https://github.com/Sreekaran1704/LookBack">Source on GitHub</a>
+  </nav>
+</footer>
 </body>
 </html>

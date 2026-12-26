@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Modal } from '../AppColumn';
@@ -97,13 +98,14 @@ interface Props {
 
 export function ShredAway({ entry, onDone, onCancel }: Props) {
   const theme = useTheme();
-  const { colors, typography, spacing, motion } = theme;
+  const { colors, typography, spacing, motion, sizes } = theme;
   const { width: W, height: H } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const [pageH, setPageH] = useState(0);
   const [torn, setTorn] = useState(false);
   // A voice memory's tape is pulled out (and snaps) before its page can be torn.
+  const [smashed, setSmashed] = useState(false);
   const [stage, setStage] = useState<'tape' | 'page'>(entry.voicePath && !reduceMotion ? 'tape' : 'page');
   const done = useRef(false);
   const tornRef = useRef(false);
@@ -130,7 +132,8 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
   const mid = pageW / 2;
   // Low on the screen, where a thumb reaches the cassette and the tab (both sat at a quarter of the way down, with the
   // lower half empty): the page's foot rests just above Keep it, but never so high its tab meets the title.
-  const titleFoot = insets.top + spacing.xl + 90;
+  // The line may take two.
+  const titleFoot = insets.top + spacing.xl + (typography.headline.lineHeight ?? 40) * 2;
   const top = Math.max(titleFoot + TAB_H, H - insets.bottom - FOOT_ROOM - pageH);
   const cassetteBox = H * 0.42;
   const cassetteTop = Math.max(titleFoot, H - insets.bottom - FOOT_ROOM - cassetteBox);
@@ -237,15 +240,16 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
       transform: [{ translateY: t + Math.min(t, FLAP_MAX) }, { rotate: `${(1 - holding.get()) * sway.get() * SWAY_DEG}deg` }, { scale: 1 + holding.get() * 0.06 }],
     };
   });
-  const hintStyle = useAnimatedStyle(() => ({ opacity: interpolate(tear.get(), [0, 30], [1, 0], Extrapolation.CLAMP) }));
 
   const holes = pageH > 0 ? Math.floor(pageH / HOLE_GAP) : 0;
   const perforations = [mid - STRIP / 2, mid + STRIP / 2].map((x) =>
     Array.from({ length: holes }, (_, i) => (
-      <View key={`${x}-${i}`} style={{ position: 'absolute', left: x - HOLE / 2, top: HOLE_GAP * (i + 0.5) - HOLE / 2, width: HOLE, height: HOLE, borderRadius: HOLE / 2, backgroundColor: colors.deskDeep, opacity: 0.85 }} />
+      <View key={`${x}-${i}`} style={{ position: 'absolute', left: x - HOLE / 2, top: HOLE_GAP * (i + 0.5) - HOLE / 2, width: HOLE, height: HOLE, borderRadius: HOLE / 2, backgroundColor: withAlpha(colors.ink, 0.5) }} />
     )),
   );
-  const page = <ScrapObject entry={entry} width={pageW} numberOfLines={6} raster={false} />;
+  // The tape broken a moment ago is gone from its page too.
+  const tapeless = smashed ? { ...entry, voicePath: null, voiceWave: null, voiceMs: null } : entry;
+  const page = <ScrapObject entry={tapeless} width={pageW} numberOfLines={6} raster={false} />;
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onCancel ?? finish}>
@@ -254,12 +258,10 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
         <PaperBackground variant="dots" desk />
         <View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(DIM, 0.25) }]} />
 
-        <View style={{ position: 'absolute', left: spacing.gutter, right: spacing.gutter, top: insets.top + spacing.xl, gap: spacing.xs }}>
-          <Text style={[typography.headline, { color: colors.giltBright, textAlign: 'center', alignSelf: 'stretch' }]}>{stage === 'tape' ? 'Break the tape ' : torn ? 'Torn out. ' : 'Pull the strip '}</Text>
-          <Text style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
-            {stage === 'tape' ? 'First the voice. Strike the cassette until it breaks.' : torn ? "It won't come back." : 'Take the tab and pull it all the way down to tear the page out.'}
-          </Text>
-        </View>
+        {/* One line says what to do, the tab itself says where. */}
+        <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[typography.headline, { position: 'absolute', left: spacing.gutter, right: spacing.gutter, top: insets.top + spacing.xl, color: colors.giltBright }]}>
+          {stage === 'tape' ? 'Tap the tape until it breaks ' : torn ? 'Torn out ' : 'Pull the tab all the way down '}
+        </Text>
 
         {/* Measures the page once (off screen). */}
         <View style={{ position: 'absolute', left: -W * 2, width: pageW, opacity: 0 }} onLayout={(e) => {
@@ -272,14 +274,16 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
 
         {stage === 'tape' ? (
           <View style={{ position: 'absolute', left: 0, top: cassetteTop, width: W, height: cassetteBox, justifyContent: 'flex-end' }}>
-            <CassetteSmash width={W} title={formatDisplayDate(entry.localDate)} detail={formatVoiceMs(entry.voiceMs)} onBroken={() => setStage('page')} />
+            <CassetteSmash width={W} title={formatDisplayDate(entry.localDate)} detail={formatVoiceMs(entry.voiceMs)} onBroken={() => { setSmashed(true); setStage('page'); }} />
           </View>
         ) : null}
 
         {/* Shown only once measured: its place depends on its height. */}
         {pageH > 0 && stage === 'page' ? (
           <GestureDetector gesture={pan}>
-            <View style={{ position: 'absolute', left, top: top - TAB_H, width: pageW, height: pageH + TAB_H * 2 }}>
+            {/* A screen reader can't pull a strip: there it is one button. */}
+            <View accessible accessibilityRole="button" accessibilityLabel="Tear the page out" accessibilityActions={[{ name: 'activate' }]} onAccessibilityAction={comeAway}
+              style={{ position: 'absolute', left, top: top - TAB_H, width: pageW, height: pageH + TAB_H * 2 }}>
               <View style={{ position: 'absolute', left: 0, top: TAB_H, width: pageW, height: pageH }} pointerEvents="none">
                 {/* Left and right halves of the page, either side of the strip. */}
                 <Animated.View style={[{ position: 'absolute', left: 0, top: 0, width: mid - STRIP / 2, height: pageH, overflow: 'hidden', transformOrigin: 'right bottom' }, leftHalf]}>
@@ -327,9 +331,8 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
                     borderRadius: 10,
                     borderTopLeftRadius: 3,
                     borderTopRightRadius: 3,
-                    backgroundColor: colors.paperWhite,
-                    borderWidth: 1,
-                    borderColor: withAlpha(colors.ink, 0.2),
+                    // The one thing to touch here, in the red of what it does.
+                    backgroundColor: theme.states.danger.rest,
                     alignItems: 'center',
                     justifyContent: 'center',
                     transformOrigin: 'top',
@@ -338,17 +341,10 @@ export function ShredAway({ entry, onDone, onCancel }: Props) {
                   tabStyle,
                 ]}
               >
-                <Text style={[typography.stamp, { color: colors.sepia, fontSize: 10, letterSpacing: 1.4, paddingRight: 0 }]}>PULL</Text>
-                <Text style={[typography.stamp, { color: colors.sepia, fontSize: 11, lineHeight: 12, paddingRight: 0 }]}>↓</Text>
+                <Ionicons name="arrow-down" size={sizes.icon} color={theme.states.danger.onRest} />
               </Animated.View>
             </View>
           </GestureDetector>
-        ) : null}
-
-        {!torn && pageH > 0 && stage === 'page' ? (
-          <Animated.Text style={[typography.caption, { position: 'absolute', left: 0, right: 0, top: top + pageH + spacing.xl, color: colors.onDeskMuted, textAlign: 'center' }, hintStyle]}>
-            pull the tab down
-          </Animated.Text>
         ) : null}
 
         {/* Backing out, at the foot where a thumb reaches it. */}

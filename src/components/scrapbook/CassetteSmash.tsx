@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTheme } from '../../theme';
 import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Circle, ClipPath, Defs, G, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
@@ -11,8 +12,6 @@ const HITS = 4;
 const BURST_MS = 900;
 const COLS = 3;
 const ROWS = 2;
-/** The strike marks under the cassette. */
-const CRACK = 'rgba(230, 230, 236, 0.85)';
 /** A crack is a dark split in the shell; one broken edge catches the light, the plastic round a hit goes stress-white. */
 const SPLIT = 'rgba(24, 14, 8, 0.82)';
 const SPLIT_SHADE = 'rgba(0, 0, 0, 0.28)';
@@ -148,6 +147,8 @@ function Shard({ piece, burst, cassW, cassH, children }: { piece: Piece; burst: 
  * and fall away, a few loops of tape spilling with them. Then the page.
  */
 export function CassetteSmash({ width, title, detail, onBroken }: { width: number; title: string; detail?: string; onBroken: () => void }) {
+  // The strike marks are in the page's own ink, as readable as the line that asks for them.
+  const mark = useTheme().colors.onDesk;
   const cassW = width * 0.7;
   const cassH = cassW * 0.63;
   const [cracks, setCracks] = useState<Fracture[]>([]);
@@ -242,7 +243,7 @@ export function CassetteSmash({ width, title, detail, onBroken }: { width: numbe
         {Array.from({ length: HITS }, (_, i) => {
           const hitDone = i < cracks.length;
           return (
-            <View key={i} style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: hitDone ? CRACK : 'transparent', borderWidth: 1, borderColor: CRACK, opacity: hitDone ? 1 : 0.5 }} />
+            <View key={i} style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: hitDone ? mark : 'transparent', borderWidth: 1.5, borderColor: mark }} />
           );
         })}
       </View>

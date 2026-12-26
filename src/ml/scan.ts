@@ -7,7 +7,7 @@ import { AlphaType, ColorType, Skia } from '@shopify/react-native-skia';
 import DocumentScanner, { ScanDocumentResponseStatus } from 'react-native-document-scanner-plugin';
 import { createPaddleOcr, models, type cv } from 'react-native-executorch';
 import { entriesRepository } from '../data';
-import { textFromScan } from '../lib/scanText';
+import { MIN_CONFIDENCE, textFromScan } from '../lib/scanText';
 import { fixSpelling, makeSpeller, type Speller } from '../lib/spellFix';
 import { fetchModel } from './models';
 
@@ -15,6 +15,9 @@ import { fetchModel } from './models';
 const MODEL = models.ocr.PADDLE.PPOCRV6_SMALL.DEFAULT;
 /** The scan is read at full sharpness up to this long side (small handwriting needs every pixel; ~48 MB at most). */
 const READ_SIDE = 4000;
+
+/** The words, and where on the page they were found (corners as shares of its sides, "x,y x,y …"). */
+export interface ScanRead { words: string; marks: string[] }
 
 export type ScanStep = { kind: 'downloading'; progress: number } | { kind: 'reading' };
 
@@ -64,18 +67,20 @@ export async function openScanner(): Promise<string | null> {
 }
 
 /** Reads a scanned page (downloading the reader the first time). */
-export async function readScan(uri: string, onStep: (step: ScanStep) => void): Promise<string> {
+export async function readScan(uri: string, onStep: (step: ScanStep) => void): Promise<ScanRead> {
   const spelling = loadSpeller();
   const local = await fetchModel(MODEL, (progress) => onStep({ kind: 'downloading', progress }));
   onStep({ kind: 'reading' });
   const ocr = await createPaddleOcr(local);
   try {
     const started = Date.now();
-    const read = textFromScan(await ocr.recognizeCharacters(await pixels(uri)));
+    const page = await pixels(uri);
+    const pieces = await ocr.recognizeCharacters(page);
+    const read = textFromScan(pieces);
     const readAt = Date.now();
     const fixed = fixSpelling(read, await spelling);
     console.log('SCAN', JSON.stringify({ readMs: readAt - started, spellMs: Date.now() - readAt, words: read.split(/\s+/).length }));
-    return fixed;
+    return { words: fixed, marks: pieces.filter((p) => p.confidence >= MIN_CONFIDENCE).map((p) => p.quad.map((c) => `${(c.x / page.width).toFixed(4)},${(c.y / page.height).toFixed(4)}`).join(' ')) };
   } finally {
     ocr.dispose();
   }

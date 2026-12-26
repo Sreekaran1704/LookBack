@@ -10,11 +10,11 @@ const BLEED = 28;
  * with a negative margin, so layout is unchanged) because a texture clips whatever hangs outside it.
  * Only for content that sits still: anything animating inside would re-draw the texture every frame.
  */
-export function Raster({ children, style, enabled = true }: { children: ReactNode; style?: StyleProp<ViewStyle>; enabled?: boolean }) {
+export function Raster({ children, style, enabled = true, fill = false }: { children: ReactNode; style?: StyleProp<ViewStyle>; enabled?: boolean; /** Lies behind what's in its parent, exactly its size (a margin with `absoluteFill` can't go under twice `BLEED`: a one-line bubble's paper hung out under it). */ fill?: boolean }) {
   // The same view either way (only the texture flag changes), so turning it on and off never rebuilds what's inside.
   return (
-    // collapsable={false}: a view with only layout styles is otherwise flattened away, and the texture with it.
-    <View collapsable={false} renderToHardwareTextureAndroid={enabled} shouldRasterizeIOS={enabled} style={[{ margin: -BLEED, padding: BLEED }, style]}>
+    // box-none: the room around it is empty, and took the taps of whatever lay under it. collapsable={false}: a view with only layout styles is otherwise flattened away, and the texture with it.
+    <View pointerEvents="box-none" collapsable={false} renderToHardwareTextureAndroid={enabled} shouldRasterizeIOS={enabled} style={[fill ? { position: 'absolute', left: -BLEED, top: -BLEED, right: -BLEED, bottom: -BLEED, padding: BLEED } : { margin: -BLEED, padding: BLEED }, style]}>
       {children}
     </View>
   );

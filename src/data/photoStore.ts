@@ -57,6 +57,14 @@ export function writePhotoBytes(name: string, bytes: Uint8Array): string {
   return `${PHOTO_DIR}/${name}`;
 }
 
+/** Deletes a picker's or the scanner's own copy of a picture; only ever one in the app's cache, never a letter's photo or anything in the person's library. */
+export function dropBorrowedPhoto(uri: string): boolean {
+  if (!uri.startsWith(Paths.cache.uri)) return false;
+  const file = new File(uri);
+  if (file.exists) file.delete();
+  return !file.exists;
+}
+
 /** Absolute file:// URI for rendering. Recomputed each time because the container path can change. */
 export function resolvePhotoUri(relativePath: string): string {
   return new File(Paths.document, relativePath).uri;

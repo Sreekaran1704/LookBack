@@ -1,8 +1,9 @@
+import { ProblemLine } from './ProblemLine';
+import { problemFor } from '../lib/problems';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addBack, notNowAddBack, requestFriend } from '../data/social/postman';
 import { myAccountId } from '../data/social/repository';
 import { claimUsername, findUsername, type FoundPerson } from '../data/social/usernames';
@@ -10,48 +11,15 @@ import { useAddBackRequests, usePeople } from '../hooks/useSharing';
 import { rejectHaptic, successHaptic } from '../lib/haptics';
 import { normalizeUsername, usernameProblem } from '../lib/username';
 import { useTheme, withAlpha } from '../theme';
-import { Modal } from './AppColumn';
 import { PillButton } from './Buttons';
 import { useBarPaper } from './PaperTabs';
 import { PersonSeal } from './PersonSeal';
-import { SheetActions } from './ScheduleSheet';
+import { Sheet, SheetActions } from './Sheet';
 import { sheetIn } from './transitions';
 import { UsernameField, useAccountUsername, useUsernameCheck } from './UsernameField';
 
 /** How long typing rests before a username is looked up. */
 const FIND_AFTER_MS = 300;
-
-/**
- * A sheet at the foot on bar paper, like Schedule and Delivery: dimmed page behind (a tap outside closes it), a small
- * spaced heading, and it rides up with the keyboard.
- */
-function BarSheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: ReactNode }) {
-  const theme = useTheme();
-  const { colors, spacing, typography } = theme;
-  const bar = useBarPaper();
-  const reduceMotion = useReducedMotion();
-  const insets = useSafeAreaInsets();
-  return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      {visible ? (
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.55) }]}>
-          <Pressable accessibilityLabel="Close" onPress={onClose} style={StyleSheet.absoluteFill} />
-          <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={{ flex: 1 }}>
-            <View pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end', paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.lg, paddingTop: insets.top + spacing.lg }}>
-              <Animated.View entering={sheetIn(reduceMotion)} style={{
-                padding: spacing.lg, gap: spacing.md, borderRadius: 22, backgroundColor: bar.bg, maxHeight: '100%',
-                borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(colors.gilt, 0.6), boxShadow: theme.shadow(undefined, 3),
-              }}>
-                <Text accessibilityRole="header" style={[typography.label, { color: bar.muted, letterSpacing: 2, fontSize: 13 }]}>{title}</Text>
-                {children}
-              </Animated.View>
-            </View>
-          </KeyboardAvoidingView>
-        </View>
-      ) : null}
-    </Modal>
-  );
-}
 
 /** A person as a row: portrait, name, and a line under it (their @username). */
 function PersonRow({ name, portrait, line, right }: { name: string; portrait: string | null | undefined; line: string; right?: ReactNode }) {
@@ -74,7 +42,7 @@ function PersonRow({ name, portrait, line, right }: { name: string; portrait: st
  * someone took it a moment before, it says so and you pick again. Only shown while you have none.
  */
 function ClaimUsername({ onClaimed, onCancel }: { onClaimed: (name: string) => void; onCancel: () => void }) {
-  const { colors, typography } = useTheme();
+  const { typography } = useTheme();
   const bar = useBarPaper();
   const [value, setValue] = useState('');
   const check = useUsernameCheck(value);
@@ -95,20 +63,20 @@ function ClaimUsername({ onClaimed, onCancel }: { onClaimed: (name: string) => v
         onClaimed('');
       } else {
         rejectHaptic();
-        setProblem(result === 'taken' ? 'Someone just took that one. Try another.' : 'That one can’t be used.');
+        setProblem(result === 'taken' ? 'Someone took it a moment ago. Try another.' : 'That one can’t be used.');
       }
     } catch {
-      setProblem('Couldn’t save it. Are you online?');
+      setProblem('You’re offline. It’s still free to try again.');
     } finally {
       setBusy(false);
     }
   };
   return (
     <>
-      <Text style={[typography.caption, { color: bar.ink }]}>{'Friends add you by typing it. It’s yours for good: it can’t be changed. '}</Text>
+      <Text style={[typography.caption, { color: bar.ink }]}>{'Friends find you by typing it. It’s yours for good, so pick one you’ll still like.'}</Text>
       <UsernameField value={value} onChange={(t) => { setValue(t); setProblem(''); }} state={check} autoFocus onSubmit={() => void save()} label="Your username" />
-      {problem ? <Text style={[typography.small, { color: colors.warn }]}>{`${problem} `}</Text> : null}
-      <SheetActions onCancel={onCancel} label={busy ? 'Saving…' : 'Save'} icon="checkmark" onPress={() => void save()} disabled={busy || !ready} />
+      {problem ? <ProblemLine>{problem}</ProblemLine> : null}
+      <SheetActions onCancel={onCancel} label={busy ? 'Saving…' : 'Save'} icon="checkmark" onPress={() => void save()} disabled={!ready} busy={busy} />
     </>
   );
 }
@@ -116,9 +84,9 @@ function ClaimUsername({ onClaimed, onCancel }: { onClaimed: (name: string) => v
 /** You → Account → Username: pick one (only while you have none). */
 export function UsernameSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   return (
-    <BarSheet visible={visible} title="YOUR USERNAME" onClose={onClose}>
+    <Sheet visible={visible} title="Pick a username" onClose={onClose}>
       <ClaimUsername onClaimed={onClose} onCancel={onClose} />
-    </BarSheet>
+    </Sheet>
   );
 }
 
@@ -185,14 +153,14 @@ function useFound(typed: string): Found {
  */
 export function FindFriendSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   return (
-    <BarSheet visible={visible} title="ADD A FRIEND" onClose={onClose}>
+    <Sheet visible={visible} title="Add a friend" onClose={onClose}>
       <FindFriend onClose={onClose} />
-    </BarSheet>
+    </Sheet>
   );
 }
 
 function FindFriend({ onClose }: { onClose: () => void }) {
-  const { colors, spacing, typography } = useTheme();
+  const { spacing, typography } = useTheme();
   const bar = useBarPaper();
   const { name: mine, looking } = useAccountUsername();
   const [later, setLater] = useState(false);
@@ -236,14 +204,14 @@ function FindFriend({ onClose }: { onClose: () => void }) {
       successHaptic();
       setSent({ id: person.id, result: r });
     } catch (e: unknown) {
-      setProblem(e instanceof Error ? e.message : 'Couldn’t send it. Are you online?');
+      setProblem(problemFor('addFriend', e).message);
     } finally {
       setBusy(false);
     }
   };
-  const hint = found.kind === 'none' ? 'No one has that username'
-    : found.kind === 'offline' ? 'Can’t look it up right now. Are you online?'
-      : found.kind === 'idle' && typed ? 'Keep typing…'
+  const hint = found.kind === 'none' ? `Nobody is @${typed}. Check the spelling with them.`
+    : found.kind === 'offline' ? 'You’re offline. Try again once you’re back.'
+      : found.kind === 'idle' && typed ? null
         : null;
 
   return (
@@ -254,10 +222,10 @@ function FindFriend({ onClose }: { onClose: () => void }) {
         {person ? <FoundCard person={person} status={status} /> : null}
         {hint ? <Text style={[typography.small, { color: bar.muted, textAlign: 'center' }]}>{`${hint} `}</Text> : null}
       </View>
-      {problem ? <Text style={[typography.small, { color: colors.warn }]}>{`${problem} `}</Text> : null}
+      {problem ? <ProblemLine>{problem}</ProblemLine> : null}
       {mine ? <Text style={[typography.small, { color: bar.muted, paddingHorizontal: spacing.xs }]}>{`You’re @${mine} `}</Text> : null}
       <SheetActions onCancel={onClose} label={busy ? 'Sending…' : status === 'Request sent' || status === 'Friends' ? 'Done' : 'Send request'} icon={status ? 'checkmark' : 'person-add-outline'}
-        onPress={() => (status && status !== 'That’s you' ? onClose() : void send())} disabled={busy || !person || status === 'That’s you'} />
+        onPress={() => (status && status !== 'That’s you' ? onClose() : void send())} busy={busy} disabled={!person || status === 'That’s you'} />
     </>
   );
 }
@@ -269,7 +237,7 @@ export function RequestsSheet({ visible, onClose }: { visible: boolean; onClose:
   const requests = useAddBackRequests();
   const [problem, setProblem] = useState('');
   return (
-    <BarSheet visible={visible} title={requests.length ? `REQUESTS · ${requests.length}` : 'REQUESTS'} onClose={onClose}>
+    <Sheet visible={visible} title={requests.length ? 'They want to write to you' : 'Requests'} onClose={onClose}>
       {requests.length ? (
         <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: spacing.xs }} keyboardShouldPersistTaps="handled">
           {requests.map((r, i) => (
@@ -280,20 +248,17 @@ export function RequestsSheet({ visible, onClose }: { visible: boolean; onClose:
                 <PillButton label="Not now" grow onPress={() => void notNowAddBack(r.id)} />
                 <PillButton label="Add back" icon="person-add-outline" tone="dark" grow onPress={() => {
                   setProblem('');
-                  addBack(r.id).then(successHaptic, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
+                  addBack(r.id).then(successHaptic, (e: unknown) => setProblem(problemFor('addFriend', e).message));
                 }} />
               </View>
             </View>
           ))}
         </ScrollView>
       ) : (
-        <View style={{ alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.lg }}>
-          <Ionicons name="mail-open-outline" size={28} color={bar.muted} />
-          <Text style={[typography.caption, { color: bar.muted }]}>{'No requests right now '}</Text>
-        </View>
+        <Text style={[typography.caption, { color: bar.muted }]}>Whoever adds you waits here for your answer.</Text>
       )}
-      {problem ? <Text style={[typography.small, { color: colors.warn }]}>{`${problem} `}</Text> : null}
-      <PillButton label="Close" grow onPress={onClose} />
-    </BarSheet>
+      {problem ? <ProblemLine>{problem}</ProblemLine> : null}
+      <SheetActions onCancel={onClose} cancelLabel="Close" />
+    </Sheet>
   );
 }

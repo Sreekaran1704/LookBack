@@ -1,43 +1,63 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Modal } from './AppColumn';
+import { Image } from 'expo-image';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { PixelRatio, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { SvgXml } from 'react-native-svg';
+import { scheduleOnRN } from 'react-native-worklets';
+import { resolvePhotoUri } from '../data';
+import {
+  acceptCouple, askToBeCouple, bringUpCouple, cancelCoupleAsk, clearCoupleTaken, comeBackToCouple, declineCouple, endCouple, missYou, putOffCouple,
+  setCoupleView, setPageJustForMe,
+} from '../data/social/couple';
+import type { ReceivedLetter } from '../data/sharingRepository';
+import { useLoveFirst, type LoveFirst } from '../dev/loveFirst';
+import { useCharms } from '../hooks/useCharms';
+import { useCouple, useMinuteClock } from '../hooks/useCouple';
+import { useLetterPageFit, useLinesHeight } from '../hooks/useFit';
+import { useGivenPages, useLoveMoments, usePeople, useReceivedLetters } from '../hooks/useSharing';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
+import { anniversaryYears, ASK_DAYS, askExpires, canMiss, coupleLine, endsAt, letterDay, letterWeek, LOVE_LINE, LOVE_MEANS, loveAskMeans, MISS_GAP_MS, missedToday, missWait, NO_COUPLE, sentDays, showsCouple, timeLeft, togetherStreak, togetherWords, type CoupleAsk } from '../lib/couple';
+import { useStatusPill } from './StatusPill';
+import { clockTime, formatDayMonth, formatDisplayDate, parseLocalDate, toLocalDate } from '../lib/dates';
+import { breakUpWords, endNowWords } from '../lib/farewells';
+import { selectHaptic, sendHaptic, toggleHaptic } from '../lib/haptics';
+import { pairSize } from '../lib/pairStamp';
+import { portraitFor } from '../lib/portrait';
+import { router } from '../lib/router';
+import { makeTheme, mixHex, ThemeContext, useLook, useTheme, withAlpha } from '../theme';
+import { ENVELOPE, liningPath } from '../theme/envelope';
+import { coinFit, linesThatFit } from '../theme/fit';
+import { washiTileBody } from '../theme/washiPrint';
 import { PillButton } from './Buttons';
+import { dressedFor, wornBy } from './CharmArt';
 import { ConfirmSheet } from './ConfirmSheet';
+import { FarewellSheet } from './FarewellSheet';
+import { DECK_VISIBLE, DeckCard, SQUARED, useDeck } from './Deck';
+import { Fold } from './Fold';
+import { holdPager } from './pagerPosition';
 import { FriendGrid } from './FriendGrid';
-import { ListGroup, ListRow, Toggle } from './ListParts';
+import { FindFriendSheet } from './FriendSheets';
+import { ListGroup, ListRow, PaperCard, SectionLabel } from './ListParts';
+import { openLoveView } from './loveOpen';
 import { PersonSeal } from './PersonSeal';
 import { PressableScale } from './PressableScale';
 import { BarCard, useInkCard } from './Screen';
-import { SheetActions } from './ScheduleSheet';
-import { EASE_OUT, sheetIn } from './transitions';
-import { Texture } from './scrapbook/Texture';
-import {
-  acceptCouple, askToBeCouple, cancelCoupleAsk, clearCoupleTaken, comeBackToCouple, declineCouple, endCouple, missYou,
-  setCoupleView, setPageJustForMe,
-} from '../data/social/couple';
-import { useCouple, useMinuteClock } from '../hooks/useCouple';
-import { useGivenPages, usePeople, useReceivedLetters } from '../hooks/useSharing';
-import { useWindowDimensions } from '../hooks/useWindowDimensions';
-import { anniversaryYears, canMiss, ENDING_DAYS, endsAt, letterDay, letterWeek, MISS_GAP_MS, sentDays, showsCouple, timeLeft, togetherStreak } from '../lib/couple';
-import { toLocalDate } from '../lib/dates';
-import { sendHaptic, toggleHaptic } from '../lib/haptics';
-import { useTheme, withAlpha } from '../theme';
-import Svg, { Circle, Ellipse, G, Path, SvgXml } from 'react-native-svg';
-import { washiTileBody } from '../theme/washiPrint';
-import { Raster } from './scrapbook/Raster';
+import { Sheet, SheetActions } from './Sheet';
+import { EASE_OUT } from './transitions';
+import { POST_INK, STOCK, STOCK_EDGE } from './scrapbook/FilmPortrait';
+import { MissHeart } from './scrapbook/MissHeart';
+import { pairUri } from './scrapbook/portraitImage';
+import { WaxSeal } from './scrapbook/WaxSeal';
+import { HalfCoin, StampCoin, StampsCard, useStampsInk } from './StampCoin';
 import { Cassette } from './scrapbook/Cassette';
-import { Image } from 'expo-image';
-import { resolvePhotoUri } from '../data';
-import type { ReceivedLetter } from '../data/sharingRepository';
+import { Raster } from './scrapbook/Raster';
 
 /**
  * Couple mode's pieces (rules in lib/couple.ts, the phone's side in data/social/couple.ts): the You group (the switch,
- * the view, coming back), the "Who is with you in this?" sheet, the request card in Chat, Miss you, and Home's couple
- * card and portraits.
+ * the view, coming back), the sheet that says what it is and asks who, the request card in Chatter, Miss you, and Home's
+ * letter, sharing row, stamps and portraits.
  */
 
 /** The partner (or the person asked) as a person on this phone. */
@@ -53,12 +73,15 @@ function usePartner(): { id: string; name: string; portrait: string | null } | n
 
 // ---- You
 
-/** You → Couple mode: one switch (ask, take the request back, end, come back), and the view while together. */
-export function CoupleGroup() {
-  const c = useCouple();
+/** You → Love letters. Until someone is asked it opens what they are (or the invitation waiting for you); from then on it is a switch (take the request back, end, come back), with the view while together. */
+export function useLoveRows(account: boolean): { rows: ReactNode; sheets: ReactNode; /** Asked, together or ending: more than an invitation. */ live: boolean } {
+  const pretend = useLoveFirst();
+  const own = useCouple();
+  const c = pretend ? NO_COUPLE : own;
   const people = usePeople();
-  const partner = usePartner();
-  const [picking, setPicking] = useState(false);
+  const theirs = usePartner();
+  const partner = pretend ? null : theirs;
+  const [meeting, setMeeting] = useState(false);
   const [asking, setAsking] = useState<'cancel' | 'end' | 'endNow' | null>(null);
   const now = useMinuteClock(!!c.ending);
   const name = partner?.name ?? '';
@@ -66,17 +89,26 @@ export function CoupleGroup() {
   const left = c.ending ? timeLeft(endsAt(c.ending), now) : '';
 
   const on = c.status === 'asking' || (c.status === 'together' && c.ending?.by !== 'me');
-  const sub = takenName ? `${takenName} is already in couple mode`
+  const sub = takenName ? `${takenName} already writes Love letters with someone`
     : c.status === 'asking' ? `Waiting for ${name}`
     : c.status === 'together' && c.ending?.by === 'me' ? `Ends in ${left} · turn on to come back`
     : c.status === 'together' && c.ending?.by === 'them' ? `${name} is ending it · ${left} left`
     : c.status === 'together' ? `With ${name}`
-    : undefined;
+    : c.asks.length > 1 ? `${c.asks.length} people are waiting for your answer`
+    : c.asks.length ? `${people.find((p) => p.id === c.asks.at(-1)!.from)?.name ?? 'Someone'} is waiting for your answer`
+    : LOVE_LINE;
+  const open = () => {
+    if (c.taken) void clearCoupleTaken();
+    // Someone is waiting: to where you answer. One put off is only beside their name.
+    const waiting = c.asks.filter((a) => !a.later);
+    const last = c.asks.at(-1);
+    if (waiting.length) router.navigate('/shared');
+    else if (last) router.push({ pathname: '/person/[id]', params: { id: last.from } });
+    else setMeeting(true);
+  };
   const change = (next: boolean) => {
     if (c.taken) void clearCoupleTaken();
-    if (c.status === 'none') {
-      if (next) setPicking(true);
-    } else if (c.status === 'asking') {
+    if (c.status === 'asking') {
       if (!next) setAsking('cancel');
     } else if (c.ending?.by === 'me') {
       if (next) void comeBackToCouple();
@@ -85,191 +117,415 @@ export function CoupleGroup() {
     }
   };
 
-  return (
+  const rows = [
+    // Your partner's face once there is one, until then the seal it all goes under.
+    <ListRow key="love" label="Love letters" hint={LOVE_LINE} sub={sub}
+      picture={partner ? <PersonSeal name={partner.name} portrait={partner.portrait} size={LOVE_FACE} painted /> : <WaxHeart size={LOVE_FACE * 0.8} />}
+      {...(c.status === 'none' ? { onPress: open } : { toggle: { checked: on, busy: false, disabled: false, onChange: change } })} />,
+    c.status === 'together' ? (
+      <ListRow key="view" label="Love view" sub="Only the two of you" picture={null}
+        toggle={{ checked: c.view === 'couple', busy: false, disabled: false, onChange: (v) => (v ? void openLoveView(() => setCoupleView('couple')) : void setCoupleView('normal')) }} />
+    ) : null,
+  ];
+  const sheets = (
     <>
-      <ListGroup title="Couple mode">
-        <ListRow icon="heart-outline" label="Couple mode" sub={sub} toggle={{ checked: on, busy: false, disabled: false, onChange: change }} />
-        {c.status === 'together' ? (
-          <ListRow icon="eye-outline" label="Couple view"
-            right={<Toggle value={c.view === 'couple'} onChange={(v) => void setCoupleView(v ? 'couple' : 'normal')} label="Couple view" />} />
-        ) : null}
-      </ListGroup>
-      <CouplePickSheet visible={picking} onClose={() => setPicking(false)} />
+      <LoveSheet visible={meeting} signedIn={pretend?.signedIn ?? account} pretend={pretend} onClose={() => setMeeting(false)} />
       <ConfirmSheet
         visible={asking === 'cancel'}
-        title={`Take your request to ${name} back?`}
-        message="It leaves their Chat."
+        title={`Take back what you asked ${name}?`}
+        message="It disappears from their Chatter."
         confirmLabel="Take it back"
         onConfirm={() => { setAsking(null); void cancelCoupleAsk(); }}
         onCancel={() => setAsking(null)}
       />
-      <ConfirmSheet
-        visible={asking === 'end'}
-        title={`Break up with ${name}?`}
-        message={`${name} is told now. In ${ENDING_DAYS} days your chats and every page you gave each other are deleted from both phones, unless you come back.`}
-        confirmLabel="End couple mode"
-        mood="sleepy"
-        onConfirm={() => { setAsking(null); void endCouple(); }}
-        onCancel={() => setAsking(null)}
-      />
-      <ConfirmSheet
-        visible={asking === 'endNow'}
-        title={`End it with ${name} now?`}
-        message="They ended it too, so it ends now: your chats and every page you gave each other are deleted from both phones."
-        confirmLabel="End and delete"
-        mood="sleepy"
-        onConfirm={() => { setAsking(null); void endCouple(); }}
-        onCancel={() => setAsking(null)}
-      />
+      <FarewellSheet visible={asking === 'end' || asking === 'endNow'} words={asking === 'endNow' ? endNowWords(name) : breakUpWords(name)} icon="heart-dislike-outline"
+        onConfirm={() => { setAsking(null); void endCouple(); }} onCancel={() => setAsking(null)} />
     </>
+  );
+  return { rows, sheets, live: c.status !== 'none' };
+}
+
+/** How tall a partner's stamp stands in a row. */
+const LOVE_FACE = 48;
+
+/** Someone's letter in its open envelope, in the paper Love letters would give you. Only to look at. */
+export function LoveSample({ width }: { width: number }) {
+  const { look, setLook } = useLook();
+  const value = useMemo(() => ({ look, setLook, theme: makeTheme(look, 1, true) }), [look, setLook]);
+  return (
+    <ThemeContext.Provider value={value}>
+      <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width }}>
+        <PartnerEnvelope name="Noor" letter={{ id: 'sample', body: 'You left your scarf here. I’m keeping it.', photoPath: null, voicePath: null, voiceTitle: null }} />
+      </View>
+    </ThemeContext.Provider>
   );
 }
 
-/** "Who is with you in this?": your friends as a grid, pick one, Send. */
-export function CouplePickSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const theme = useTheme();
-  const { typography, spacing, radii, colors } = theme;
+/**
+ * Before anyone is asked: what Love letters are, with one to look at, and only then who it is. What's still missing (an account, a friend) is the button
+ * itself, never a dead one. `pretend` (Developer) sends nothing.
+ */
+function LoveSheet({ visible, signedIn, pretend, onClose }: { visible: boolean; signedIn: boolean; pretend: LoveFirst | null; onClose: () => void }) {
+  const { typography, spacing, colors } = useTheme();
   const card = useInkCard();
-  const insets = useSafeAreaInsets();
-  const reduce = useReducedMotion();
-  const friends = usePeople().filter((p) => p.friends);
+  const people = usePeople();
+  const friends = pretend?.friends ?? people.filter((p) => p.friends);
+  const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
-  const { width } = useWindowDimensions();
-  const gridW = width - spacing.sm * 2 - spacing.lg * 2;
+  const [finding, setFinding] = useState(false);
+  const { width, height } = useWindowDimensions();
+  const inside = width - spacing.sm * 2 - spacing.lg * 2;
+  // As large as the sheet lets it be, but never so tall that the words have to scroll on a short phone.
+  const sample = Math.min(inside * 0.72, (height * 0.24) / (ENVELOPE.flap + ENVELOPE.pocket));
   const close = () => {
+    setPicking(false);
     setPicked(null);
     onClose();
   };
+  const next = !signedIn ? { label: 'Sign in first', icon: 'person-circle-outline' as const, go: () => { close(); router.push('/account'); } }
+    : !friends.length ? { label: 'Add them', icon: 'person-add-outline' as const, go: () => { close(); setFinding(true); } }
+    : { label: 'Choose them', icon: 'heart' as const, go: () => setPicking(true) };
   const send = () => {
     if (!picked) return;
     sendHaptic();
-    void askToBeCouple(picked);
+    if (!pretend) void askToBeCouple(picked);
     close();
   };
+  const said = (words: string) => <Text key={words} style={[typography.caption, { color: colors.cardMuted }]}>{words}</Text>;
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.6) }]}>
-        <Pressable accessibilityLabel="Close" onPress={close} style={StyleSheet.absoluteFill} />
-        <View pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
-          <Animated.View entering={sheetIn(reduce)} style={{
-            marginHorizontal: spacing.sm, marginBottom: insets.bottom + spacing.sm, maxHeight: '86%', borderRadius: radii.card * 1.5,
-            backgroundColor: card.bg, overflow: 'hidden', boxShadow: theme.shadow(undefined, 3), padding: spacing.lg, gap: spacing.lg,
-            borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(colors.gilt, theme.dark ? 0.35 : 0.3),
-          }}>
-            <Texture kind="paper" opacity={card.texture} radius={radii.card * 1.5} />
-            <Text accessibilityRole="header" style={[typography.heading, { color: card.ink, textAlign: 'center' }]}>Who is with you in this?</Text>
-            {friends.length ? (
-              <FriendGrid ink={{ name: card.ink, muted: card.muted }} width={gridW} columns={3}
-                friends={friends.map((p) => ({ id: p.id, name: p.name, portrait: p.portrait, best: p.best, selected: picked === p.id }))}
+    <>
+      <Sheet visible={visible} title={picking ? 'Who is it?' : 'Love letters are for two'} onClose={close}>
+        <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.sm }}>
+          {picking ? (
+            <>
+              <FriendGrid ink={{ name: card.ink, muted: card.muted }} width={inside} columns={3}
+                friends={friends.map((p) => ({ id: p.id, name: p.name, portrait: p.portrait, best: 'best' in p && !!p.best, selected: picked === p.id }))}
                 onPress={(f) => {
                   toggleHaptic(picked !== f.id);
                   setPicked((now) => (now === f.id ? null : f.id));
                 }} />
-            ) : (
-              <Text style={[typography.print, { color: card.muted, textAlign: 'center' }]}>Add a friend in Chat first.</Text>
-            )}
-            <SheetActions onCancel={close} label="Send" icon="heart" onPress={send} disabled={!picked} />
-          </Animated.View>
-        </View>
-      </View>
-    </Modal>
+              {said(`They have ${ASK_DAYS} days to say yes. Even then, any day can stay yours alone.`)}
+            </>
+          ) : (
+            <>
+              <View style={{ alignItems: 'center', paddingVertical: spacing.sm }}><LoveSample width={sample} /></View>
+              <View style={{ gap: spacing.sm }}>{LOVE_MEANS.map(said)}</View>
+            </>
+          )}
+        </ScrollView>
+        {picking ? <SheetActions onCancel={() => { setPicking(false); setPicked(null); }} cancelLabel="Back" label="Ask" icon="heart" onPress={send} disabled={!picked} />
+          : <SheetActions onCancel={close} cancelLabel="Not now" label={next.label} icon={next.icon} onPress={next.go} />}
+      </Sheet>
+      <FindFriendSheet visible={finding} onClose={() => setFinding(false)} />
+    </>
   );
 }
 
 // ---- Chat
 
-/** A couple request waiting for you, at the top of Chat: only while one waits. */
+/** Invitations waiting for you, at the top of Chatter: the newest, with any others in one deck under it (swiped, or its line tapped), so your chats stay where they are. */
 export function CoupleRequests() {
   const c = useCouple();
+  const asks = c.status === 'together' ? [] : c.asks.filter((a) => !a.later);
+  return asks.length ? <InviteDeck asks={asks} /> : null;
+}
+
+function InviteDeck({ asks }: { asks: readonly CoupleAsk[] }) {
   const people = usePeople();
-  const { typography, spacing } = useTheme();
+  const { control, sizes, typography, spacing, colors } = useTheme();
   const card = useInkCard();
-  if (!c.asks.length || c.status === 'together') return null;
+  const width = useWindowDimensions().width - spacing.gutter * 2;
+  const { order, exit, dragX, pan, next } = useDeck(asks.map((a) => a.from).reverse(), width);
+  // Two lines whatever the name, so every card is as tall as the next.
+  const nameRoom = useLinesHeight(typography.print) * 2;
+  const under = SQUARED.stepY * width * Math.min(asks.length - 1, DECK_VISIBLE - 1);
+  const at = asks.length - asks.findIndex((a) => a.from === order[0]);
   return (
-    <View style={{ gap: spacing.md }}>
-      {c.asks.map((a) => {
-        const p = people.find((x) => x.id === a.from);
-        const name = p?.name ?? 'Someone';
-        return (
-          <BarCard key={a.from} style={{ padding: spacing.lg, gap: spacing.md }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-              <PersonSeal name={name} portrait={p?.portrait ?? null} hole={card.bg} size={48} />
-              <Text style={[typography.print, { color: card.ink, flex: 1 }]}>{`💞 ${name} wants to be in couple mode with you`}</Text>
-            </View>
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-              <PillButton label="Not now" grow onPress={() => void declineCouple(a.from)} />
-              <PillButton label="Activate" icon="heart" tone="dark" grow onPress={() => { sendHaptic(); void acceptCouple(a.from); }} />
-            </View>
-          </BarCard>
-        );
-      })}
+    <View style={{ gap: spacing.xs }}>
+      <GestureDetector gesture={pan}>
+        <View style={{ paddingBottom: under }} onTouchStart={() => { if (asks.length > 1) holdPager(true); }} onTouchEnd={() => holdPager(false)} onTouchCancel={() => holdPager(false)}>
+          {asks.map((a) => {
+            const p = people.find((x) => x.id === a.from);
+            const name = p?.name ?? 'Someone';
+            return (
+              <DeckCard key={a.from} width={width} pos={order.indexOf(a.from)} count={asks.length} dragX={dragX} exit={exit?.key === a.from ? exit : null} lie={SQUARED} sizes>
+                <BarCard style={{ padding: spacing.lg, gap: spacing.md }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: nameRoom }}>
+                    <PersonSeal name={name} portrait={p?.portrait ?? null} hole={card.bg} size={control.height} />
+                    <Text numberOfLines={2} style={[typography.print, { color: card.ink, flex: 1 }]}>{coupleLine('ask', false, name)}</Text>
+                  </View>
+                  <InviteAnswer from={a.from} name={name} />
+                </BarCard>
+              </DeckCard>
+            );
+          })}
+        </View>
+      </GestureDetector>
+      {asks.length > 1 ? (
+        <PressableScale onPress={next} accessibilityRole="button" accessibilityLabel={`Invitation ${at} of ${asks.length}. Only one gets your yes. Show the next`}
+          style={{ minHeight: sizes.circleButton, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs }}>
+          <Text style={[typography.caption, { color: colors.onDeskMuted }]}>{at} of {asks.length} · only one gets your yes</Text>
+          <Ionicons name="arrow-forward" size={sizes.iconSmall} color={colors.onDeskMuted} />
+        </PressableScale>
+      ) : null}
     </View>
   );
 }
 
-/**
- * Miss you: sends "… is missing you" (once in 10 minutes; "sent" until then). `pill`: the couple card's filled rose
- * capsule (white heart and word); otherwise a heart with an optional word (Chat's pinned row).
- */
-export function MissYouButton({ ink, label = false, pill = false }: { ink: string; label?: boolean; pill?: boolean }) {
+/** What a yes means, and the two answers. Not now keeps it beside their name in the chat and on their profile, and says so; there, `until` it runs out, the other answer is a plain no. */
+function InviteAnswer({ from, name, until, onPutOff }: { from: string; name: string; until?: string; onPutOff?: () => void }) {
+  const { typography, spacing } = useTheme();
+  const pill = useStatusPill();
+  const card = useInkCard();
+  return (
+    <>
+      <Text style={[typography.caption, { color: card.muted }]}>{loveAskMeans(name)}{until ? ` You have until ${until}.` : ''}</Text>
+      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+        {until ? <PillButton label="Say no" grow onPress={() => void declineCouple(from)} />
+          : <PillButton label="Not now" grow onPress={() => { onPutOff?.(); void putOffCouple(from); pill.show(`Not a no. It waits beside ${name}’s name`); }} />}
+        <PillButton label="Say yes" icon="heart" tone="dark" grow onPress={() => { sendHaptic(); void openLoveView(() => acceptCouple(from)); }} />
+      </View>
+    </>
+  );
+}
+
+/** The conversation open under a profile, so an invitation slid off that profile opens there. */
+const talks = new Map<string, () => void>();
+
+/** An invitation in one conversation: whose it is while it waits, put off or not, and whether you've unfolded it. */
+export function useInviteInTalk(id: string, startOpen: boolean) {
   const c = useCouple();
-  const theme = useTheme();
-  const { colors, typography, spacing } = theme;
+  const ask = c.status === 'together' ? undefined : c.asks.find((a) => a.from === id);
+  const waiting = c.status === 'together' ? null : ask ? 'theirs' as const : c.status === 'asking' && c.partner === id ? 'mine' as const : null;
+  const [wanted, setWanted] = useState(startOpen);
+  useEffect(() => {
+    const show = () => setWanted(true);
+    talks.set(id, show);
+    return () => { if (talks.get(id) === show) talks.delete(id); };
+  }, [id]);
+  // Answered or taken back: the next one waits behind its button again.
+  const [was, setWas] = useState(waiting);
+  if (waiting !== was) {
+    setWas(waiting);
+    if (!waiting) setWanted(false);
+  }
+  // Put off, it asks for a plain yes or no, and says until when. Decided as it unfolds, so its words don't change while it folds away.
+  const open = wanted && !!waiting;
+  const putOffUntil = ask?.later ? askExpires(ask.at) : null;
+  const [until, setUntil] = useState(putOffUntil);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setUntil(putOffUntil);
+  }
+  return { waiting, until, open, setOpen: setWanted };
+}
+type InviteInTalk = ReturnType<typeof useInviteInTalk>;
+
+/** Beside the name for as long as an invitation waits, after a Not now too: a heart, with a dot if it is yours to answer. It unfolds the invitation and folds it back. */
+export function InviteButton({ invite, name }: { invite: InviteInTalk; name: string }) {
+  const { colors, sizes } = useTheme();
+  if (!invite.waiting) return null;
+  const theirs = invite.waiting === 'theirs';
+  const dot = sizes.iconSmall * 0.6;
+  return (
+    <PressableScale onPress={() => { selectHaptic(); invite.setOpen(!invite.open); }} hitSlop={sizes.hitSlop} accessibilityRole="button" accessibilityState={{ expanded: invite.open }}
+      accessibilityLabel={theirs ? `${name}’s invitation waits for your answer` : `Your invitation to ${name}`}>
+      <View style={{ width: sizes.icon * 1.6, height: sizes.icon * 1.6, borderRadius: sizes.icon, alignItems: 'center', justifyContent: 'center', backgroundColor: withAlpha(colors.onDesk, invite.open ? 0.18 : 0.08) }}>
+        <Ionicons name={theirs ? 'heart' : 'heart-outline'} size={sizes.iconSmall} color={colors.onDesk} />
+        {theirs ? <View style={{ position: 'absolute', top: 0, right: 0, width: dot, height: dot, borderRadius: dot, backgroundColor: colors.primary, borderWidth: 1.5, borderColor: colors.desk }} /> : null}
+      </View>
+    </PressableScale>
+  );
+}
+
+/** The invitation its button unfolds from under the name bar: theirs with its two answers, yours as a line. Over the talk, so nothing in it moves; a tap on the talk folds it back. */
+export function LoveInvite({ id, name, invite }: { id: string; name: string; invite: InviteInTalk }) {
+  const { colors, typography, spacing, shadow } = useTheme();
+  const card = useInkCard();
+  const { waiting, open, setOpen } = invite;
+  // What it says stays on it while it folds away.
+  const [said, setSaid] = useState(waiting);
+  if (waiting && waiting !== said) setSaid(waiting);
+  if (!said) return null;
+  return (
+    <>
+      {open ? <Pressable onPress={() => setOpen(false)} accessibilityLabel="Fold the invitation back" style={[StyleSheet.absoluteFill, { zIndex: 4 }]} /> : null}
+      <View style={{ position: 'absolute', left: 0, right: 0, top: 0, zIndex: 5, backgroundColor: colors.panel, boxShadow: open ? shadow(undefined, 1) : undefined }}>
+        <Fold open={open}>
+          <View key={said} style={{ gap: spacing.sm, paddingHorizontal: spacing.gutter, paddingVertical: spacing.md }}>
+            <Text style={[typography.print, { color: card.ink }]}>{coupleLine('ask', said === 'mine', name)}</Text>
+            {said === 'theirs' ? <InviteAnswer from={id} name={name} until={invite.until ? formatDayMonth(toLocalDate(new Date(invite.until))) : undefined} onPutOff={() => setOpen(false)} /> : <Text style={[typography.caption, { color: card.muted }]}>It’s {name}’s to answer now. Second thoughts? Take it back on You.</Text>}
+          </View>
+        </Fold>
+      </View>
+    </>
+  );
+}
+
+/** How much of the width it is slid before letting go takes it into the conversation, and how fast a flick does. */
+const INTO_TALK = 0.3;
+const INTO_TALK_FLICK = 800;
+
+/**
+ * Their invitation on their own profile, whether you put it off or haven't answered yet: the place to find it again. It folds away once it's answered, taken back or
+ * run out. Slid to the right it opens in your conversation, which lies under this page (`onTalk` closes the page); its last line does the same with a tap.
+ */
+export function InviteOnProfile({ id, name, onTalk }: { id: string; name: string; onTalk: () => void }) {
+  const c = useCouple();
+  const { sizes, typography, spacing } = useTheme();
+  const card = useInkCard();
+  const { width } = useWindowDimensions();
+  const ask = c.status === 'together' ? undefined : c.asks.find((a) => a.from === id);
+  // What it says stays on it while it folds away.
+  const [said, setSaid] = useState(ask?.at ?? null);
+  if (ask && ask.at !== said) setSaid(ask.at);
+  const x = useSharedValue(0);
+  const armed = useSharedValue(false);
+  const intoTalk = () => {
+    sendHaptic();
+    void bringUpCouple(id);
+    talks.get(id)?.();
+    onTalk();
+  };
+  const pan = usePanGesture({
+    enabled: !!ask,
+    // Sooner than the page's own swipe back, so it is the invitation that follows the finger.
+    activeOffsetX: 12,
+    failOffsetX: -10,
+    failOffsetY: [-14, 14],
+    onUpdate: (e) => {
+      x.set(Math.max(0, e.translationX));
+      const past = e.translationX > width * INTO_TALK;
+      if (past === armed.get()) return;
+      armed.set(past);
+      if (past) scheduleOnRN(selectHaptic);
+    },
+    onDeactivate: (e) => {
+      const goes = !e.canceled && (armed.get() || e.velocityX > INTO_TALK_FLICK);
+      armed.set(false);
+      x.set(withTiming(goes ? width : 0, { duration: 220, easing: EASE_OUT }));
+      if (goes) scheduleOnRN(intoTalk);
+    },
+  });
+  const sliding = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
+  if (!said) return null;
+  return (
+    <GestureDetector gesture={pan}>
+      <Animated.View style={sliding}>
+        <Fold open={!!ask}>
+          <View style={{ paddingTop: spacing.xl, paddingBottom: spacing.sm, paddingHorizontal: spacing.xxs }}>
+            <BarCard style={{ padding: spacing.lg, gap: spacing.md }}>
+              <Text style={[typography.print, { color: card.ink }]}>{coupleLine('ask', false, name)}</Text>
+              <InviteAnswer from={id} name={name} until={formatDayMonth(toLocalDate(new Date(askExpires(said))))} />
+              <PressableScale onPress={intoTalk} accessibilityRole="button" accessibilityLabel="Show it in your conversation" style={{ minHeight: sizes.circleButton, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs }}>
+                <Text style={[typography.caption, { color: card.muted }]}>Slide it back into your chat</Text>
+                <Ionicons name="arrow-forward" size={sizes.iconSmall} color={card.muted} />
+              </PressableScale>
+            </BarCard>
+          </View>
+        </Fold>
+      </Animated.View>
+    </GestureDetector>
+  );
+}
+
+/** Whether Miss you can be sent, kept current: again 10 minutes after the last one. */
+function useMissReady(): boolean {
+  const c = useCouple();
   const [, setTick] = useState(0);
   const ready = canMiss(c, new Date());
-  // Ready again 10 minutes after the last one.
   useEffect(() => {
     if (ready || !c.lastMiss) return;
     const wait = new Date(c.lastMiss).getTime() + MISS_GAP_MS - Date.now();
     const timer = setTimeout(() => setTick((n) => n + 1), Math.max(1000, wait));
     return () => clearTimeout(timer);
   }, [ready, c.lastMiss]);
+  return ready;
+}
+const sendMiss = () => { sendHaptic(); void missYou(); };
+
+/** Miss you, as a small heart on your partner's row in Chatter: wistful until you say it, glad for the 10 minutes after. */
+export function MissYouButton() {
+  const c = useCouple();
+  const { sizes } = useTheme();
+  const ready = useMissReady();
   if (c.status !== 'together') return null;
-  const accent = theme.couple?.accent ?? colors.primary;
-  const onAccent = theme.couple?.onAccent ?? colors.onPrimary;
-  if (pill) {
-    return (
-      <PressableScale disabled={!ready} onPress={() => { sendHaptic(); void missYou(); }} hitSlop={6}
-        accessibilityRole="button" accessibilityLabel={ready ? 'Miss you: tell them you miss them' : 'Miss you sent'}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: spacing.md, height: 36, borderRadius: 18,
-          backgroundColor: ready ? accent : withAlpha(accent, 0.45), boxShadow: theme.shadow(undefined, 0.5) }}>
-        <Ionicons name="heart" size={16} color={onAccent} />
-        <Text style={[typography.print, { color: onAccent, fontSize: 15, lineHeight: 19 }]}>{ready ? 'Miss you' : 'Sent'}</Text>
-      </PressableScale>
-    );
-  }
   return (
-    <PressableScale disabled={!ready} onPress={() => { sendHaptic(); void missYou(); }} hitSlop={8}
-      accessibilityRole="button" accessibilityLabel={ready ? 'Miss you: tell them you miss them' : 'Miss you sent'}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-      <Ionicons name={ready ? 'heart' : 'heart-outline'} size={22} color={accent} />
-      {label ? <Text style={[typography.label, { color: ink, fontSize: 16, lineHeight: 20 }]}>{ready ? 'Miss you' : 'sent 💞'}</Text> : null}
+    <PressableScale love onPress={ready ? sendMiss : undefined} hitSlop={sizes.hitSlop}
+      accessibilityRole="button" accessibilityLabel={ready ? 'Miss you: tell them you miss them' : 'Miss you sent'}>
+      <MissHeart mood={ready ? 'missing' : 'told'} size={sizes.icon + 8} />
     </PressableScale>
   );
 }
 
+/** How long the button says when the next one can go, after a tap that was too soon. */
+const TOO_SOON_MS = 2600;
+/**
+ * Miss you on Home. Sent, it says so; a tap before the next one can go is still answered (a beat, a heart, and how long to wait), so it
+ * never feels broken (2026-12-23, the user).
+ */
+function MissYou({ name, grow = false, back = false }: { name: string; grow?: boolean; /** They said it since you last did. */ back?: boolean }) {
+  const { lastMiss } = useCouple();
+  const { sizes } = useTheme();
+  const ready = useMissReady();
+  const [wait, setWait] = useState(0);
+  useEffect(() => {
+    if (!wait) return;
+    const timer = setTimeout(() => setWait(0), TOO_SOON_MS);
+    return () => clearTimeout(timer);
+  }, [wait]);
+  if (ready) return <PillButton love label={back ? 'Miss you too' : 'Miss you'} mark={<MissHeart mood="missing" size={sizes.icon + 6} />} grow={grow} onPress={sendMiss} accessibilityLabel={`Miss you: tell ${name} you miss them`} />;
+  return (
+    <PillButton love label={wait ? (grow ? `Again in ${wait} min` : `In ${wait} min`) : `Told ${name}`} mark={<MissHeart mood={wait ? 'soon' : 'told'} size={sizes.icon + 6} />} grow={grow}
+      onPress={() => setWait(missWait(lastMiss, new Date()))} accessibilityLabel={wait ? `You can tell ${name} again in ${wait} minutes` : `${name} knows you miss them`} />
+  );
+}
+
+/** Beside Miss you, for the rest of the day they said it. */
+function useMissed(personId: string, today: string) {
+  const { lastMiss } = useCouple();
+  return missedToday(useLoveMoments(personId), lastMiss, today);
+}
+function MissesYou({ name, at }: { name: string; at: string }) {
+  const { colors, typography, spacing, sizes } = useTheme();
+  return (
+    <Animated.View entering={arrive} accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+      <MissHeart mood="missed" size={sizes.icon + 6} />
+      <Text style={[typography.print, { color: colors.cardInk, flexShrink: 1 }]}>{`${name} misses you`}<Text style={[typography.small, { color: colors.cardMuted }]}>{`  ${clockTime(at)}`}</Text></Text>
+    </Animated.View>
+  );
+}
+const arrive = FadeInDown.duration(230).easing(EASE_OUT);
+
 // ---- Home
 
-/** Your portrait and your partner's, together (Home's greeting, couple view). */
-export function CouplePortraits({ name, portrait, partner, size, frame }: { name: string; portrait: string | null; partner: { name: string; portrait: string | null }; size: number; frame?: string }) {
-  const theme = useTheme();
-  const { colors } = theme;
-  const heart = Math.round(size * 0.36);
+/**
+ * The two of you on one stamp, heads together (Home's top, Love view; 2026-12-25, the user: "much better"). It was two stamps, one over the other's
+ * face, with a wax seal on the join: three things asking to be looked at, in the quietest place on the page. `height` is all of it, heads and heart too.
+ * Painted as one picture, never live: drawn on the spot it held up the startup.
+ */
+export function CouplePortraits({ name, portrait, partner, height }: { name: string; portrait: string | null; partner: { name: string; portrait: string | null }; height: number }) {
+  const { couple, colors } = useTheme();
+  const { placed } = useCharms();
+  const size = pairSize(height);
+  const field = couple?.wax ?? colors.wax;
+  const heart = couple?.heart ?? colors.wax;
+  const uri = useMemo(() => {
+    const me = portraitFor(portrait, name || 'you');
+    return pairUri(portraitFor(partner.portrait, partner.name), dressedFor(me, placed), { stock: STOCK, edge: STOCK_EDGE, line: POST_INK, field, heart }, Math.round(size.width * PixelRatio.get()), wornBy(me, placed));
+  }, [portrait, name, partner.portrait, partner.name, placed, field, heart, size.width]);
   return (
-    <View accessible accessibilityLabel={`You and ${partner.name}`} style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
-      <View style={{ transform: [{ rotate: '-4deg' }], marginRight: -size * 0.22 }}>
-        <PersonSeal name={partner.name} portrait={partner.portrait} size={size} />
-      </View>
-      <View style={{ transform: [{ rotate: '4deg' }] }}>
-        <PersonSeal name={name || 'you'} portrait={portrait} size={size} personal frame={frame} />
-      </View>
-      <View style={{ position: 'absolute', left: size * 0.78 - heart / 2, bottom: -heart * 0.25, width: heart, height: heart, borderRadius: heart / 2,
-        backgroundColor: theme.couple ? theme.couple.heart : colors.gilt, alignItems: 'center', justifyContent: 'center', borderWidth: 2,
-        borderColor: theme.couple ? WAX_RIM : colors.giltBright }}>
-        <Ionicons name="heart" size={heart * 0.6} color={theme.couple ? WAX_RIM : colors.panel} />
-      </View>
+    <View accessible accessibilityLabel={`You and ${partner.name}`} style={size}>
+      {uri ? <Image source={{ uri }} style={size} cachePolicy="memory" /> : null}
     </View>
   );
+}
+
+/** Love letters' rose seal. */
+function WaxHeart({ size }: { size: number }) {
+  const { couple, colors } = useTheme();
+  return <WaxSeal size={size} color={couple?.wax ?? colors.wax} />;
 }
 
 /** The partner shown with your portrait on Home, in couple view (null otherwise). */
@@ -279,293 +535,193 @@ export function useHomePartner(): { name: string; portrait: string | null } | nu
   return showsCouple(c) && partner ? partner : null;
 }
 
-/** Two lovebirds side by side on a wire (rose and cream), drawn small beside "You & Sam" and on Sam's letter. */
-export function Lovebirds({ width, ink }: { width: number; ink: string }) {
-  const h = width * 0.5;
-  const line = { stroke: BIRD_INK, strokeWidth: 2.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
-  return (
-    <Svg width={width} height={h} viewBox="0 0 140 70">
-      <Path d="M2 54 Q70 66 138 50" fill="none" stroke={ink} strokeWidth={2} />
-      {/* The rose one, looking right. */}
-      <Path d="M30 44 L20 50 L24 42 Z" fill={BIRD_ROSE} {...line} />
-      <Ellipse cx={44} cy={40} rx={15} ry={13} fill={BIRD_ROSE} {...line} />
-      <Circle cx={53} cy={26} r={9.5} fill={BIRD_ROSE} {...line} />
-      <Path d="M62 25 L68 27.5 L62 30 Z" fill={BIRD_BEAK} {...line} strokeWidth={1.1} />
-      <Circle cx={56} cy={24.5} r={2} fill={BIRD_INK} />
-      <Path d="M36 38 Q44 33 50 41 Q44 46 36 38 Z" fill={BIRD_ROSE_DEEP} {...line} strokeWidth={1.1} />
-      <Path d="M42 52 L41 57 M48 52 L48 57" {...line} />
-      {/* The cream one, looking left. */}
-      <Path d="M110 44 L120 50 L116 42 Z" fill={BIRD_CREAM} {...line} />
-      <Ellipse cx={96} cy={40} rx={15} ry={13} fill={BIRD_CREAM} {...line} />
-      <Circle cx={87} cy={26} r={9.5} fill={BIRD_CREAM} {...line} />
-      <Path d="M78 25 L72 27.5 L78 30 Z" fill={BIRD_BEAK} {...line} strokeWidth={1.1} />
-      <Circle cx={84} cy={24.5} r={2} fill={BIRD_INK} />
-      <Path d="M104 38 Q96 33 90 41 Q96 46 104 38 Z" fill={BIRD_CREAM_DEEP} {...line} strokeWidth={1.1} />
-      <Path d="M92 52 L92 57 M98 52 L99 57" {...line} />
-    </Svg>
-  );
-}
+const PICTURES = {
+  back: { shape: require('../../assets/love/back-shape.webp'), light: require('../../assets/love/back-light.webp') },
+  pocket: { shape: require('../../assets/love/pocket-shape.webp'), light: require('../../assets/love/pocket-light.webp') },
+};
 
-const BIRD_INK = '#472729';
-const BIRD_ROSE = '#E9897B';
-const BIRD_ROSE_DEEP = '#C98D76';
-const BIRD_CREAM = '#FFF5DD';
-const BIRD_CREAM_DEEP = '#EBD9C4';
-const BIRD_BEAK = '#DFAA52';
-/** The wax heart's double rim and the Miss you face. */
-const WAX_RIM = '#FFE6B7';
-/** The white border of a little print. */
-const PRINT_WHITE = '#FFFDF7';
-/** Faint ruling on the note paper. */
-const RULE = 'rgba(158, 112, 68, 0.14)';
-/** The share switch, off: a plain grey track and an empty heart. */
-const SWITCH_OFF = '#77736E';
-const SWITCH_OFF_HEART = '#54483D';
-
-/**
- * The envelope's proportions, as shares of its width (the prototype's, `prototypes/washi-themes.html`): its height,
- * how far the note stands out above it, the note's side and foot insets, the front's top and the V cut into it.
- */
-const ENV_H = 0.726;
-const NOTE_OUT = 0.219;
-const NOTE_SIDE = 0.069;
-const NOTE_FOOT = 0.207;
-const FRONT_TOP = 0.069;
-const FRONT_V = 0.3;
-const ENV_RADIUS = 0.035;
-/** Washi tiles on the envelope's front, as a share of its width, and their strength (only at its sides). */
-const FRONT_TILE = 0.35;
-const FRONT_PRINT = 0.43;
-
-/** The envelope's front: the paper's dye with a sheen and its washi print fading out towards the middle. */
-function envelopeFront(w: number, h: number, dye: string, sheet: string, paper: string, radius: number): string {
-  const v = h * FRONT_V;
-  const r = radius;
-  const d = `M0 0 L${w / 2} ${v} L${w} 0 L${w} ${h - r} Q${w} ${h} ${w - r} ${h} L${r} ${h} Q0 ${h} 0 ${h - r} Z`;
-  const tile = Math.round(w * FRONT_TILE);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs>`
-    + `<pattern id="w" width="${tile}" height="${tile}" patternUnits="userSpaceOnUse"><g transform="scale(${tile / 100})">${washiTileBody(paper, sheet)}</g></pattern>`
-    + '<linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.13"/><stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="1" stop-color="#201509" stop-opacity="0.15"/></linearGradient>'
-    + '<linearGradient id="f" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF" stop-opacity="1"/><stop offset="0.34" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="0.66" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="1"/></linearGradient>'
-    + `<mask id="m"><rect width="${w}" height="${h}" fill="url(#f)"/></mask><clipPath id="c"><path d="${d}"/></clipPath></defs>`
-    + `<g clip-path="url(#c)"><rect width="${w}" height="${h}" fill="${dye}"/><rect width="${w}" height="${h}" fill="url(#s)"/>`
-    + `<rect width="${w}" height="${h}" fill="url(#w)" opacity="${FRONT_PRINT}" mask="url(#m)"/></g></svg>`;
-}
-
-/** The torn strip of washi tape holding the note: the dye, printed, with ragged ends. */
-function washiTape(w: number, h: number, dye: string, print: string, paper: string): string {
-  const pts = [[0, 0], [1, 0], [0.97, 0.25], [1, 0.48], [0.97, 0.77], [1, 1], [0, 1], [0.03, 0.7], [0, 0.4], [0.03, 0.25]]
-    .map(([x, y]) => `${x! * w},${y! * h}`).join(' ');
-  const tile = Math.round(h * 1.7);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs>`
-    + `<pattern id="w" width="${tile}" height="${tile}" patternUnits="userSpaceOnUse"><g transform="scale(${tile / 100})">${washiTileBody(paper, print)}</g></pattern>`
-    + `<clipPath id="c"><polygon points="${pts}"/></clipPath></defs><g clip-path="url(#c)" opacity="0.72">`
-    + `<rect width="${w}" height="${h}" fill="${dye}"/><rect width="${w}" height="${h}" fill="url(#w)" opacity="0.45"/></g></svg>`;
-}
-
-/** A little round face, sad (Miss you) and crying once it's sent. */
-function SadFace({ size, crying }: { size: number; crying: boolean }) {
-  return (
-    <Svg width={size} height={size * 0.95} viewBox="0 0 40 38">
-      <Ellipse cx={20} cy={19} rx={17} ry={15.5} fill={WAX_RIM} stroke="#64392C" strokeWidth={1.8} />
-      <Path d="M8 13Q12 13 15 9M25 9Q28 13 32 13M17 27Q20 23 23 27" stroke="#583227" strokeWidth={2} strokeLinecap="round" fill="none" />
-      {[12, 28].map((x) => (
-        <G key={x} transform={`translate(${x} 19)`}>
-          <Ellipse cy={4} rx={5} ry={2.5} fill="#F59A91" />
-          <Circle r={4.3} fill="#412A28" />
-          <Circle cx={-1} cy={-1.5} r={1.55} fill="#FFFFFF" />
-          <Circle cx={1.5} cy={1.6} r={0.85} fill="#FFFFFF" />
-        </G>
-      ))}
-      {crying ? <Path d="M30 22Q22 32 30 32Q38 32 30 22Z" fill="#A6DFF5" stroke="#497591" strokeWidth={1.2} /> : null}
-    </Svg>
-  );
-}
-
-/** The envelope icon on the share slip (a heart sealing it). */
-function MailMark({ size, color }: { size: number; color: string }) {
-  return (
-    <Svg width={size} height={size * 0.9} viewBox="0 0 38 34">
-      <G transform="translate(19 17)">
-        <G fill="none" stroke={color} strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
-          <Path d="M-15 -10 H15 Q18 -10 18 -7 V8 Q18 11 15 11 H-15 Q-18 11 -18 8 V-7 Q-18 -10 -15 -10 Z" />
-          <Path d="M-14-8L0 2 14-8M-14 10L-5 0M14 10L5 0" />
-        </G>
-        <Path transform="translate(0 1) scale(0.88)" d="M0 6C-13-2-4-10 0-4C4-10 13-2 0 6Z" fill={color} />
-      </G>
-    </Svg>
-  );
-}
-
-/**
- * Miss you, as a cream slip with a dashed edge on the envelope: a sad little face and the words; once sent it cries
- * (no words) and leans the other way until you can send another (10 minutes).
- */
-function MissYouSlip({ width }: { width: number }) {
-  const c = useCouple();
-  const theme = useTheme();
-  const { typography } = theme;
-  const pal = theme.couple;
-  const [, setTick] = useState(0);
-  const ready = canMiss(c, new Date());
-  useEffect(() => {
-    if (ready || !c.lastMiss) return;
-    const wait = new Date(c.lastMiss).getTime() + MISS_GAP_MS - Date.now();
-    const timer = setTimeout(() => setTick((n) => n + 1), Math.max(1000, wait));
-    return () => clearTimeout(timer);
-  }, [ready, c.lastMiss]);
-  if (c.status !== 'together' || !pal) return null;
-  const h = Math.round(width * 0.145);
-  // Sent, it stays full cream (a disabled press would fade it) and leans the other way: the face cries instead.
-  return (
-    <View style={{ transform: [{ rotate: ready ? '-3deg' : '2deg' }] }}>
-    <PressableScale onPress={() => { if (!ready) return; sendHaptic(); void missYou(); }} hitSlop={6}
-      accessibilityRole="button" accessibilityState={{ disabled: !ready }} accessibilityLabel={ready ? 'Miss you: tell them you miss them' : 'Miss you sent'}
-      style={{ minWidth: width * 0.5, height: h, paddingHorizontal: width * 0.046, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-        gap: width * 0.023, backgroundColor: pal.sheet, borderRadius: 3, boxShadow: '0px 3px 4px rgba(33, 17, 8, 0.27)' }}>
-      <View pointerEvents="none" style={{ position: 'absolute', top: 3, left: 3, right: 3, bottom: 3, borderRadius: 2, borderWidth: 1, borderStyle: 'dashed', borderColor: withAlpha(pal.dye, 0.48) }} />
-      <SadFace size={h * (ready ? 0.72 : 0.86)} crying={!ready} />
-      {ready ? <Text style={[typography.hand, { color: pal.back, fontSize: Math.round(h * 0.56), lineHeight: Math.round(h * 0.66) }]}>{'Miss you '}</Text> : null}
-    </PressableScale>
-    </View>
-  );
-}
-
-/** "For you, Sam": a slip like the bar with a heart switch (on: shared with them; off: just for you). */
-function ShareSlip({ name, shared, onChange }: { name: string; shared: boolean; onChange: (next: boolean) => void }) {
-  const theme = useTheme();
-  const { typography, spacing } = theme;
-  const pal = theme.couple!;
-  const reduce = useReducedMotion();
-  const on = useSharedValue(shared ? 1 : 0);
-  useEffect(() => { on.set(reduce ? (shared ? 1 : 0) : withTiming(shared ? 1 : 0, { duration: 220, easing: EASE_OUT })); }, [shared, reduce, on]);
-  const knob = useAnimatedStyle(() => ({ transform: [{ translateX: on.get() * SWITCH_TRAVEL }] }));
-  const track = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(on.get(), [0, 1], [SWITCH_OFF, pal.dye]) }));
-  return (
-    <Pressable accessibilityRole="switch" accessibilityState={{ checked: shared }} accessibilityLabel={`Share today's page with ${name}`}
-      onPress={() => { toggleHaptic(!shared); onChange(!shared); }}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 70, paddingLeft: spacing.md, paddingRight: spacing.lg,
-        borderRadius: 4, backgroundColor: pal.slip, transform: [{ rotate: '0.6deg' }], boxShadow: `0px 2px 4px rgba(39, 19, 2, 0.17), inset 0px 0px 0px 1px rgba(149, 116, 74, 0.27)` }}>
-      <View pointerEvents="none" style={{ position: 'absolute', top: 4, left: 4, right: 4, bottom: 4, borderRadius: 3, borderWidth: 1, borderStyle: 'dashed', borderColor: withAlpha(pal.slipInk, 0.32) }} />
-      <View style={{ transform: [{ rotate: '-10deg' }], opacity: shared ? 1 : 0.6 }}><MailMark size={42} color={pal.title} /></View>
-      <View style={{ flex: 1 }}>
-        <Text numberOfLines={1} style={[typography.hand, { color: pal.slipInk, fontSize: 24, lineHeight: 28 }]}>{shared ? `For you, ${name} ` : 'Just for me '}</Text>
-        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[typography.print, { color: pal.slipInk, fontSize: 15, lineHeight: 18 }]}>
-          {shared ? `Sharing today’s page with ${name}` : 'Keeping today’s page private'}
-        </Text>
-      </View>
-      <Animated.View style={[{ width: SWITCH_W, padding: 3, borderRadius: SWITCH_W / 2, borderWidth: 1, borderColor: pal.gilt,
-        boxShadow: 'inset 0px 2px 3px rgba(22, 10, 7, 0.31)' }, track]}>
-        <Animated.View style={[{ width: KNOB_W, height: KNOB_W, borderRadius: KNOB_W / 2, backgroundColor: pal.sheet, alignItems: 'center', justifyContent: 'center',
-          boxShadow: '0px 1px 2px rgba(33, 20, 16, 0.4)' }, knob]}>
-          <Ionicons name={shared ? 'heart' : 'heart-outline'} size={15} color={shared ? pal.heart : SWITCH_OFF_HEART} />
-        </Animated.View>
-      </Animated.View>
-    </Pressable>
-  );
-}
-const SWITCH_W = 58;
-const KNOB_W = 26;
-const SWITCH_TRAVEL = SWITCH_W - KNOB_W - 8;
-
-/**
- * Your partner's page of today in its envelope (the washi prototype): the back in the paper's ink, the cream note
- * standing out of it with a strip of washi tape and the lovebirds, the dyed front printed with the paper's doodles,
- * a red wax heart, "Sam's page is here" and the Miss you slip. Before it comes the envelope waits empty.
- */
-/** What of their page shows on the note standing out of the envelope. */
+/** What of their letter shows above the envelope's mouth. */
 type EnvelopeLetter = Pick<ReceivedLetter, 'id' | 'body' | 'photoPath' | 'voicePath' | 'voiceTitle'>;
 
-/**
- * The top of their page, on the note that stands out of the envelope (the user's ask, 2026-12-18): a photo page shows
- * the head of its photo as a little print, a voice page a cassette, a written page its first words in handwriting on
- * the note's rules. Nothing to show: the lovebirds.
- */
-function NoteContent({ letter, w, rule }: { letter: EnvelopeLetter; w: number; rule: number }) {
+/** The top of their letter: the head of its photo, its cassette, or its first words in their hand, on the letter's own rules. */
+function NoteContent({ letter, w, room }: { letter: EnvelopeLetter; w: number; room: number }) {
   const { typography, colors } = useTheme();
-  if (letter.photoPath) {
+  const { hand, line } = useLetterPageFit(w);
+  const [lost, setLost] = useState(false);
+  const pad = w * 0.06;
+  const words = letter.body.trim();
+  if (letter.photoPath && !lost) {
     return (
-      <View style={{ position: 'absolute', top: w * 0.05, left: 0, right: 0, alignItems: 'center' }}>
-        <View style={{ padding: w * 0.014, paddingBottom: w * 0.03, backgroundColor: PRINT_WHITE, transform: [{ rotate: '-2.5deg' }],
-          boxShadow: '0px 2px 4px rgba(33, 17, 8, 0.3)' }}>
-          <Image source={resolvePhotoUri(letter.photoPath)} contentFit="cover" style={{ width: w * 0.56, height: w * 0.42 }} />
+      <View style={{ alignItems: 'center', paddingTop: pad }}>
+        <View style={{ padding: w * 0.02, backgroundColor: colors.paperWhite, transform: [{ rotate: '-1.5deg' }], boxShadow: `0px 1px 3px ${withAlpha(colors.shadowBase, 0.35)}` }}>
+          <Image source={resolvePhotoUri(letter.photoPath)} onError={() => setLost(true)} contentFit="cover" style={{ width: w * 0.72, height: w * 0.52 }} />
         </View>
       </View>
     );
   }
   if (letter.voicePath) {
-    return (
-      <View style={{ position: 'absolute', top: w * 0.045, left: 0, right: 0, alignItems: 'center', transform: [{ rotate: '-3deg' }] }}>
-        <Cassette width={w * 0.58} title={letter.voiceTitle || 'LookBack'} played={0.35} />
-      </View>
-    );
+    return <View style={{ alignItems: 'center', paddingTop: pad }}><Cassette width={w * 0.62} title={letter.voiceTitle || 'Lettersplus'} played={0.35} /></View>;
   }
-  const words = letter.body.trim();
-  if (!words) return <View style={{ position: 'absolute', right: w * 0.046, top: w * 0.05 }}><Lovebirds width={w * 0.3} ink={BIRD_INK} /></View>;
-  // Each line sits on a rule (the line box is a rule apart); the first rule is left free, a letter's top margin, so
-  // the words start clear of the washi tape.
+  const lines = linesThatFit(room - pad * 0.6, line, 2);
   return (
-    <Text numberOfLines={5} style={[typography.hand, { position: 'absolute', left: w * 0.06, right: w * 0.06, top: rule * 1.05,
-      color: colors.inkBlue, fontSize: Math.round(rule * 0.74), lineHeight: rule }]}>
-      {`${words} `}
-    </Text>
+    <View style={{ paddingHorizontal: pad, paddingTop: pad * 0.6 }}>
+      {Array.from({ length: lines }, (_, k) => (
+        <View key={k} style={{ position: 'absolute', left: pad, right: pad, top: pad * 0.6 + (k + 0.86) * line, height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.ruleLine }} />
+      ))}
+      <Text allowFontScaling={false} numberOfLines={lines} style={[typography.hand, { color: colors.inkBlue, fontSize: hand, lineHeight: line }]}>
+        {`${words || (lost ? 'The photo didn’t make it.' : 'For you')} `}
+      </Text>
+    </View>
   );
 }
 
-function PartnerEnvelope({ name, letter }: { name: string; letter: EnvelopeLetter | null }) {
-  const theme = useTheme();
-  const { typography } = theme;
-  const letterId = letter?.id ?? null;
-  const pal = theme.couple!;
+/**
+ * Your partner's letter of today, standing in its open envelope: real folded paper (modelled, light and shade only, so it takes any
+ * paper's color), lined with the paper's own doodles in foil and sealed with a wax heart. All of it opens the letter.
+ */
+export function PartnerEnvelope({ name, letter }: { name: string; letter: EnvelopeLetter }) {
+  const { couple, colors } = useTheme();
   const [w, setW] = useState(0);
-  const envH = w * ENV_H;
-  const out = letterId ? w * NOTE_OUT : 0;
-  const frontTop = w * FRONT_TOP;
-  const frontH = envH - frontTop;
-  const radius = w * ENV_RADIUS;
-  const front = useMemo(() => (w ? envelopeFront(Math.round(w), Math.round(frontH), pal.dye, pal.sheet, pal.paper, radius) : ''), [w, frontH, pal.dye, pal.sheet, pal.paper, radius]);
-  const tapeW = w * 0.265;
-  const tapeH = w * 0.08;
-  const tape = useMemo(() => (w ? washiTape(Math.round(tapeW), Math.round(tapeH), pal.dye, pal.print, pal.paper) : ''), [w, tapeW, tapeH, pal.dye, pal.print, pal.paper]);
-  const seal = Math.round(w * 0.104);
-  const body = w ? (
-    <View style={{ height: envH + out }}>
-      <View style={{ position: 'absolute', left: 0, right: 0, top: out, height: envH, borderRadius: radius, backgroundColor: pal.back, boxShadow: '0px 4px 8px rgba(41, 27, 20, 0.22)' }} />
-      {letterId ? (
-        <View style={{ position: 'absolute', left: w * NOTE_SIDE, right: w * NOTE_SIDE, top: 0, height: out + envH - w * NOTE_FOOT, borderRadius: 4,
-          backgroundColor: pal.sheet, boxShadow: '0px 4px 8px rgba(20, 13, 9, 0.27)', overflow: 'visible' }}>
-          {Array.from({ length: Math.floor((out + envH - w * NOTE_FOOT) / (w * 0.076)) }, (_, k) => (
-            <View key={k} style={{ position: 'absolute', left: 0, right: 0, top: (k + 1) * w * 0.076, height: 1, backgroundColor: RULE }} />
-          ))}
-          {letter ? <NoteContent letter={letter} w={w} rule={w * 0.076} /> : null}
-          <View style={{ position: 'absolute', left: w * 0.058, top: -tapeH * 0.36, transform: [{ rotate: '-7deg' }] }}>
-            <SvgXml xml={tape} width={tapeW} height={tapeH} />
+  const pal = couple!;
+  const lining = useMemo(() => {
+    if (!w) return '';
+    const h = Math.round(w * (ENVELOPE.flap + 0.42));
+    const tile = Math.round(w * 0.19);
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs>`
+      + `<pattern id="p" width="${tile}" height="${tile}" patternUnits="userSpaceOnUse"><g transform="scale(${tile / 100})">${washiTileBody(pal.paper, mixHex(pal.lining, pal.foil, 0.66))}</g></pattern></defs>`
+      + `<path d="${liningPath(w)}" fill="${pal.lining}"/><path d="${liningPath(w)}" fill="url(#p)"/></svg>`;
+  }, [w, pal.paper, pal.lining, pal.foil]);
+  const flap = w * ENVELOPE.flap;
+  const pocket = w * ENVELOPE.pocket;
+  const pad = w * ENVELOPE.pad;
+  const over = w * ENVELOPE.over;
+  const letterTop = w * ENVELOPE.letterTop;
+  const letterW = w * (1 - ENVELOPE.letterSide * 2);
+  const seal = w * ENVELOPE.sealSize;
+  const picture = (which: 'back' | 'pocket', at: { top: number; height: number }) => {
+    const box = { position: 'absolute' as const, left: -pad, width: w + pad * 2, ...at };
+    return { shape: <Image source={PICTURES[which].shape} tintColor={pal.envelope} contentFit="fill" style={box} />, light: <Image source={PICTURES[which].light} contentFit="fill" style={box} /> };
+  };
+  const back = picture('back', { top: -over, height: flap + over + pocket + pad });
+  const front = picture('pocket', { top: flap - over, height: over + pocket + pad });
+  return (
+    <PressableScale love onLayout={(e) => setW(Math.round(e.nativeEvent.layout.width))} onPress={() => router.push(`/letter/${letter.id}`)}
+      accessibilityRole="button" accessibilityLabel={`Open ${name}’s letter from today`} style={{ aspectRatio: 1 / (ENVELOPE.flap + ENVELOPE.pocket) }}>
+      {w ? (
+        <Raster>
+          <View style={{ height: flap + pocket }}>
+            {back.shape}
+            <SvgXml xml={lining} width={w} height={Math.round(w * (ENVELOPE.flap + 0.42))} style={{ position: 'absolute' }} />
+            {back.light}
+            <View style={{ position: 'absolute', left: (w - letterW) / 2, width: letterW, top: letterTop, height: flap + pocket * 0.72 - letterTop, borderRadius: 2, overflow: 'hidden',
+              backgroundColor: colors.paperWhite, boxShadow: `0px 1px 4px ${withAlpha(colors.shadowBase, 0.45)}` }}>
+              <NoteContent letter={letter} w={letterW} room={flap - letterTop + w * ENVELOPE.mouth} />
+            </View>
+            {front.shape}
+            {front.light}
+            <View style={{ position: 'absolute', left: (w - seal) / 2, top: flap + w * ENVELOPE.seal - seal / 2, transform: [{ rotate: '-7deg' }] }}><WaxHeart size={seal} /></View>
           </View>
+        </Raster>
+      ) : null}
+    </PressableScale>
+  );
+}
+
+/** Love letters on Home: what is there to show, or null outside Love view. */
+function useLove(today: string) {
+  const c = useCouple();
+  const partner = usePartner();
+  const letters = useReceivedLetters();
+  const theirs = useMemo(() => letters.filter((l) => l.senderId === c.partner), [letters, c.partner]);
+  if (!showsCouple(c) || !partner || !c.since) return null;
+  const arrived = theirs.filter((l) => l.memoryDate === today).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0] ?? null;
+  return { c, partner, since: toLocalDate(new Date(c.since)), got: theirs.map((l) => l.memoryDate), arrived };
+}
+
+/** It's ending: when, what goes with it, and the way back if you're the one who ended it. */
+function EndingCard({ name, ending }: { name: string; ending: NonNullable<ReturnType<typeof useCouple>['ending']> }) {
+  const { colors, typography, spacing } = useTheme();
+  const now = useMinuteClock(true);
+  const mine = ending.by === 'me';
+  return (
+    <PaperCard style={{ padding: spacing.lg, gap: spacing.sm }}>
+      <Text style={[typography.cardTitle, { color: colors.cardInk }]}>{`${mine ? 'You’re' : `${name} is`} ending this in ${timeLeft(endsAt(ending), now)}`}</Text>
+      <Text style={[typography.small, { color: colors.cardMuted, marginBottom: mine ? spacing.sm : 0 }]}>
+        {`Then every letter and message between you is deleted, on both phones.${mine ? '' : ` Only ${name} can stop it.`}`}
+      </Text>
+      {mine ? <PillButton label={`Stay with ${name}`} icon="heart" tone="dark" large onPress={() => { sendHaptic(); void comeBackToCouple(); }} /> : null}
+    </PaperCard>
+  );
+}
+
+/** Top of Home in Love view: an ending, an anniversary, and your partner's letter once it's here. Until then today's own letter leads. */
+export function LoveArrival({ today }: { today: string }) {
+  const love = useLove(today);
+  const missed = useMissed(love?.partner.id ?? '', today);
+  const { colors, typography, spacing } = useTheme();
+  if (!love) return null;
+  const { c, partner, since, arrived } = love;
+  const years = anniversaryYears(since, today);
+  if (!c.ending && !years && !arrived) return null;
+  return (
+    // Above what follows, like the greeting: whatever reaches up from the section below must never take Miss you's tap.
+    <View style={{ gap: spacing.xl, zIndex: 1 }}>
+      {c.ending ? <EndingCard name={partner.name} ending={c.ending} /> : null}
+      {years ? <Text style={[typography.heading, { color: colors.giltBright }]}>{`${years === 1 ? 'One year' : `${years} years`} of letters with ${partner.name}, today `}</Text> : null}
+      {arrived ? (
+        <View>
+          <SectionLabel title={`From ${partner.name}`} />
+          <PartnerEnvelope name={partner.name} letter={arrived} />
+          {missed ? <View style={{ alignItems: 'center', marginTop: spacing.lg }}><MissesYou key={missed.at} name={partner.name} at={missed.at} /></View> : null}
+          <View style={{ flexDirection: 'row', marginTop: missed ? spacing.sm : spacing.lg }}><MissYou name={partner.name} back={!!missed && !missed.answered} grow /></View>
         </View>
       ) : null}
-      <View style={{ position: 'absolute', left: 0, right: 0, top: out + frontTop, height: frontH }}>
-        <SvgXml xml={front} width={w} height={frontH} />
-      </View>
-      <View style={{ position: 'absolute', left: 0, right: 0, top: out + frontTop + w * 0.2, alignItems: 'center', gap: w * 0.025 }}>
-        <View style={{ width: seal, height: seal, borderRadius: seal / 2, backgroundColor: pal.heart, borderWidth: 3, borderColor: WAX_RIM,
-          alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-9deg' }], boxShadow: '0px 2px 4px rgba(41, 18, 17, 0.44)' }}>
-          <View style={{ position: 'absolute', top: 1.5, left: 1.5, right: 1.5, bottom: 1.5, borderRadius: seal / 2, borderWidth: 1, borderColor: pal.heart }} />
-          <Ionicons name="heart" size={seal * 0.42} color={WAX_RIM} />
-        </View>
-        <Text numberOfLines={1} adjustsFontSizeToFit style={[typography.print, { color: pal.sheet, fontSize: Math.round(w * 0.076), lineHeight: Math.round(w * 0.096), alignSelf: 'stretch', textAlign: 'center' }]}>
-          {letterId ? `${name}’s page is here ` : `Waiting for ${name}’s page `}
-        </Text>
-        <MissYouSlip width={w} />
-      </View>
     </View>
-  ) : null;
+  );
+}
+
+/** Under today's letter, because it is about that letter: whether your partner gets it. */
+export function ForPartner({ today, written }: { today: string; written: boolean }) {
+  const love = useLove(today);
+  const { spacing } = useTheme();
+  const given = useGivenPages(love?.partner.id ?? '');
+  if (!love) return null;
+  const { c, partner: { name } } = love;
+  const shared = !c.privateDays.includes(today);
+  const has = sentDays(given).includes(today);
+  const sub = has ? (shared ? `${name} has it` : `${name} has it. Changes stay with you`)
+    : !shared ? 'Only you will read it'
+    : written ? `On its way to ${name}` : 'Goes once you seal it';
   return (
-    <View onLayout={(e) => setW(e.nativeEvent.layout.width)}>
-      {letterId ? (
-        <Pressable onPress={() => router.push(`/letter/${letterId}`)} accessibilityRole="button" accessibilityLabel={`Open ${name}'s page from today`}>
-          <Raster>{body}</Raster>
-        </Pressable>
-      ) : <Raster>{body}</Raster>}
+    <View style={{ marginTop: spacing.md }}>
+      <ListGroup>
+        <ListRow icon={shared ? 'mail-outline' : 'lock-closed-outline'} label={`For ${name}`} hint={`share today’s letter with ${name}`} sub={sub}
+          toggle={{ checked: shared, busy: false, disabled: false, onChange: (next) => void setPageJustForMe(today, !next) }} />
+      </ListGroup>
+    </View>
+  );
+}
+
+/** Further down Home: your partner still to write (while their letter isn't here), and the stamps you strike together. */
+export function LoveStamps({ today }: { today: string }) {
+  const love = useLove(today);
+  const missed = useMissed(love?.partner.id ?? '', today);
+  const { colors, typography, spacing } = useTheme();
+  if (!love) return null;
+  const { partner, since, got, arrived } = love;
+  return (
+    <View style={{ gap: spacing.lg }}>
+      {arrived ? null : (
+        <PaperCard style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.lg }}>
+          <View style={{ flex: 1 }}>
+            {/* What they said matters more than what they haven't written. */}
+            {missed ? <MissesYou key={missed.at} name={partner.name} at={missed.at} />
+              : <Text style={[typography.print, { color: colors.cardInk }]}>{`${partner.name} still has today to write`}</Text>}
+          </View>
+          <MissYou name={partner.name} back={!!missed && !missed.answered} />
+        </PaperCard>
+      )}
+      <TogetherStamps partnerId={partner.id} name={partner.name} got={got} since={since} today={today} />
     </View>
   );
 }
@@ -574,94 +730,42 @@ function PartnerEnvelope({ name, letter }: { name: string; letter: EnvelopeLette
 const WEEKDAY = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 /**
- * The couple writing streak (the user's rule, 2026-12-18): days in a row you wrote to each other, both letters (yours
- * given to them, theirs come to you). A slip like "For you, Sam": the count, the last week as hearts (whole = both
- * letters, half = one, outline = none) with today ringed, and how today stands.
+ * Stamps together, on the same card and in the same metal as your own: a day is one heart, the left half struck by your letter, the right by
+ * theirs, its date on it once both came. Days neither wrote are only a date.
  */
-function CoupleStreak({ partnerId, name, got, since, today }: { partnerId: string; name: string; got: readonly string[]; since: string; today: string }) {
-  const theme = useTheme();
-  const { typography, spacing } = theme;
-  const pal = theme.couple!;
+function TogetherStamps({ partnerId, name, got, since, today }: { partnerId: string; name: string; got: readonly string[]; since: string; today: string }) {
+  const { typography, spacing } = useTheme();
+  const card = useStampsInk();
   const given = useGivenPages(partnerId);
   const sent = useMemo(() => sentDays(given), [given]);
   const streak = togetherStreak(sent, got, since, today);
   const week = letterWeek(sent, got, since, today);
-  const now = letterDay(sent, got, today);
-  const line = now === 'both' ? 'Both letters sent today'
-    : now === 'mine' ? `Waiting for ${name}’s letter`
-    : now === 'theirs' ? `${name} wrote to you · your turn`
-    : 'Write to each other today';
-  const ink = pal.slipInk;
+  const { headline, support } = togetherWords(streak, letterDay(sent, got, today), name);
+  const [w, setW] = useState(0);
+  const fit = coinFit(w / week.length);
   return (
-    <View accessible accessibilityLabel={`Couple streak: ${streak} ${streak === 1 ? 'day' : 'days'} in a row writing to each other. ${line}.`}
-      style={{ gap: spacing.sm, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, borderRadius: 4, backgroundColor: pal.slip,
-        transform: [{ rotate: '-0.4deg' }], boxShadow: '0px 2px 4px rgba(39, 19, 2, 0.17), inset 0px 0px 0px 1px rgba(149, 116, 74, 0.27)' }}>
-      <View pointerEvents="none" style={{ position: 'absolute', top: 4, left: 4, right: 4, bottom: 4, borderRadius: 3, borderWidth: 1, borderStyle: 'dashed', borderColor: withAlpha(ink, 0.32) }} />
-      <Text style={[typography.label, { color: pal.title, fontSize: 13, lineHeight: 17, letterSpacing: 2.4 }]}>{'COUPLE STREAK '}</Text>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>
-        <Text style={[typography.title, { color: pal.title, fontSize: 44, lineHeight: 50 }]}>{`${streak} `}</Text>
-        <Text style={[typography.print, { color: ink, flex: 1, fontSize: 18, lineHeight: 23 }]}>{streak === 1 ? 'day of letters to each other' : 'days of letters to each other'}</Text>
+    <StampsCard style={{ padding: spacing.lg, gap: spacing.md }}>
+      <View accessible style={{ gap: spacing.xxs }}>
+        <Text style={[typography.stamp, { color: card.label }]}>STAMPS TOGETHER</Text>
+        <Text style={[typography.cardTitle, { color: card.ink }]}>{`${headline} `}</Text>
+        <Text style={[typography.small, { color: card.muted }]}>{support}</Text>
       </View>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        {week.map(({ day, state }) => {
-          const isToday = day === today;
-          const icon = state === 'both' ? 'heart' : state === 'mine' || state === 'theirs' ? 'heart-half' : 'heart-outline';
+      <View style={{ flexDirection: 'row' }} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+        {w ? week.map(({ day, state }) => {
+          const { day: n } = parseLocalDate(day);
+          const said = state === 'both' ? 'both wrote' : state === 'mine' ? 'you wrote' : state === 'theirs' ? `${name} wrote` : 'no letters';
           return (
-            <View key={day} style={{ alignItems: 'center', gap: 2 }}>
-              <View style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center',
-                borderWidth: isToday ? 1.5 : 0, borderStyle: 'dashed', borderColor: pal.gilt }}>
-                {state === null
-                  ? <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: withAlpha(ink, 0.3) }} />
-                  : <Ionicons name={icon} size={22} color={state === 'none' ? withAlpha(ink, 0.35) : pal.heart} />}
+            <View key={day} accessible accessibilityLabel={`${formatDisplayDate(day)}, ${said}`} style={{ flex: 1, alignItems: 'center', gap: spacing.xs }}>
+              <Text style={[typography.stampSmall, { letterSpacing: 1, color: day === today ? card.ink : card.muted }]}>{WEEKDAY[new Date(`${day}T12:00:00`).getDay()]}</Text>
+              <View style={{ width: fit.size, height: fit.size, alignItems: 'center', justifyContent: 'center' }}>
+                {state === 'both' ? <StampCoin fit={fit} day={n} />
+                  : state === 'mine' || state === 'theirs' ? <HalfCoin fit={fit} day={n} side={state === 'mine' ? 'left' : 'right'} ink={card.ink} />
+                  : <Text allowFontScaling={false} style={[typography.stamp, { letterSpacing: 0, paddingRight: 0, fontSize: fit.missed, lineHeight: fit.missed * 1.3, color: day === today ? card.ink : card.muted }]}>{n}</Text>}
               </View>
-              <Text style={[typography.label, { color: withAlpha(ink, 0.7), fontSize: 12, lineHeight: 15 }]}>{WEEKDAY[new Date(`${day}T12:00:00`).getDay()]}</Text>
             </View>
           );
-        })}
+        }) : null}
       </View>
-      <Text numberOfLines={1} adjustsFontSizeToFit style={[typography.small, { color: ink, fontSize: 15, lineHeight: 19 }]}>{`${line} `}</Text>
-    </View>
-  );
-}
-
-/**
- * Home, couple view (the washi prototype, 2026-12-18): "You & Sam" with two lovebirds on a wire; your partner's page of
- * today in its envelope (waiting empty until it comes; tap to read it) with the Miss you slip; then the "For you, Sam"
- * slip that shares today's page. The countdown shows while one of you is ending it.
- */
-export function CoupleHome({ today }: { today: string }) {
-  const c = useCouple();
-  const partner = usePartner();
-  const letters = useReceivedLetters();
-  const theme = useTheme();
-  const { typography, spacing, colors } = theme;
-  const now = useMinuteClock(!!c.ending);
-  const theirs = useMemo(() => letters.filter((l) => l.senderId === c.partner), [letters, c.partner]);
-  if (!showsCouple(c) || !partner || !c.since || !theme.couple) return null;
-  const pal = theme.couple;
-  const since = toLocalDate(new Date(c.since));
-  const got = theirs.map((l) => l.memoryDate);
-  const years = anniversaryYears(since, today);
-  const todays = theirs.filter((l) => l.memoryDate === today).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
-  const shared = !c.privateDays.includes(today);
-  const together = years ? `${years === 1 ? 'One year' : `${years} years`} together today` : null;
-  return (
-    <View style={{ gap: spacing.lg }}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
-        <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[typography.title, { color: pal.title, fontSize: 46, lineHeight: 54 }]}>{`You & ${partner.name} `}</Text>
-          {together ? <Text style={[typography.small, { color: colors.onDeskMuted }]}>{together}</Text> : null}
-        </View>
-        <Lovebirds width={110} ink={pal.title} />
-      </View>
-      {c.ending ? (
-        <Text style={[typography.small, { color: colors.giltBright }]}>
-          {c.ending.by === 'me' ? `💔 Ending in ${timeLeft(endsAt(c.ending), now)} · You → Couple mode to come back` : `💔 ${partner.name} is ending it · ${timeLeft(endsAt(c.ending), now)} left`}
-        </Text>
-      ) : null}
-      <PartnerEnvelope name={partner.name} letter={todays ?? null} />
-      <ShareSlip name={partner.name} shared={shared} onChange={(v) => void setPageJustForMe(today, !v)} />
-      <CoupleStreak partnerId={c.partner!} name={partner.name} got={got} since={since} today={today} />
-    </View>
+    </StampsCard>
   );
 }

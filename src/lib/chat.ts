@@ -232,7 +232,7 @@ export function unpackChat(bytes: Uint8Array, expectedId?: string): { message: C
  * (nothing to show), not a gift still wrapped (its words stay hidden), not a message still waiting to be sent.
  */
 export function canSaveToToday(item: { kind: string; available: boolean; wrapped: boolean; state: string }): boolean {
-  if (item.kind === 'page' && !item.available) return false;
+  if (item.kind === 'love' || (item.kind === 'page' && !item.available)) return false;
   return !item.wrapped && item.state !== 'scheduled';
 }
 
@@ -273,7 +273,7 @@ export function replyText(kind: string, body: string): string {
   if (kind === 'sticker') return 'Sticker';
   if (kind === 'gif') return 'GIF';
   if (kind === 'image') return imageIsGif(body) ? 'GIF' : 'Sticker';
-  if (kind === 'page') return '💌 A page';
+  if (kind === 'page') return '💌 A letter';
   return replyLine(body);
 }
 

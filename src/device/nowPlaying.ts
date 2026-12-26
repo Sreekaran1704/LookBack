@@ -26,7 +26,7 @@ export async function portraitArtwork(name: string, code: string | null): Promis
     const file = new File(Paths.cache, `now-playing-${encodePortrait(portrait)}.png`);
     if (!file.exists) {
       const { portraitPartUri } = await import('../components/scrapbook/portraitImage');
-      const uri = portraitPartUri(portrait, 'face', 384);
+      const uri = portraitPartUri(portrait, 'round', 384);
       if (!uri) return null;
       file.write(uri.slice(uri.indexOf(',') + 1), { encoding: 'base64' });
     }
@@ -52,7 +52,7 @@ export async function showNowPlaying(player: AudioPlayer, what: NowPlaying): Pro
   const artworkUrl = what.artworkUrl ?? undefined;
   if (active !== player) return;
   try {
-    player.setActiveForLockScreen(true, { title: what.title, artist: what.artist, albumTitle: 'LookBack', artworkUrl }, { showSeekForward: false, showSeekBackward: false });
+    player.setActiveForLockScreen(true, { title: what.title, artist: what.artist, albumTitle: 'Lettersplus', artworkUrl }, { showSeekForward: false, showSeekBackward: false });
   } catch {
     // Only the controls; the sound still plays.
   }

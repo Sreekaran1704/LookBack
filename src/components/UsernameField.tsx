@@ -115,8 +115,8 @@ export function UsernameField({ value, onChange, state, autoFocus, onSubmit, pla
     <View style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, height: 56, paddingHorizontal: spacing.md, borderRadius: 14,
         backgroundColor: theme.card.face, borderWidth: good || bad ? 2 : 1, borderColor: edge }}>
-        <Text style={[typography.title, { color: theme.card.gilt, fontSize: 24, lineHeight: 30 }]}>@</Text>
-        <TextInput
+        <Text style={[typography.cardTitle, { color: theme.card.gilt }]}>@</Text>
+        <TextInput cursorColor={theme.card.ink}
           value={value}
           onChangeText={(t) => onChange(tidyTyping(t))}
           autoFocus={autoFocus}
@@ -130,14 +130,14 @@ export function UsernameField({ value, onChange, state, autoFocus, onSubmit, pla
           placeholder={placeholder}
           placeholderTextColor={withAlpha(theme.card.ink, 0.45)}
           accessibilityLabel={label}
-          style={[typography.print, { flex: 1, color: theme.card.ink, fontSize: 20, paddingVertical: 0 }]}
+          style={[typography.print, { flex: 1, color: theme.card.ink, paddingVertical: 0 }]}
         />
         {state?.kind === 'checking' ? <ActivityIndicator size="small" color={theme.card.gilt} /> : null}
         {good ? <Ionicons name="checkmark-circle" size={22} color={theme.card.gilt} /> : null}
         {bad ? <Ionicons name="close-circle" size={22} color={colors.warn} /> : null}
       </View>
       {state ? (
-        <Text accessibilityLiveRegion="polite" style={[typography.small, { color: bad ? colors.warn : good ? colors.giltBright : bar.muted, paddingHorizontal: spacing.xs }]}>
+        <Text accessibilityLiveRegion="polite" style={[typography.small, { color: bad ? colors.warn : good ? colors.primary : bar.muted, paddingHorizontal: spacing.xs }]}>
           {`${stateText(state)} `}
         </Text>
       ) : null}

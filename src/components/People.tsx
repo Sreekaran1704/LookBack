@@ -1,9 +1,12 @@
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
+import { problemLine } from '../lib/problems';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, scanFromURLAsync, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { SheetActions } from './Sheet';
 import { Modal } from './AppColumn';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import QRCode from 'react-native-qrcode-svg';
@@ -18,12 +21,10 @@ import { selectHaptic } from '../lib/haptics';
 import { useTheme, withAlpha } from '../theme';
 import { PillButton } from './Buttons';
 import { PersonButton } from './PersonSeal';
-import { useInkCard } from './Screen';
 import { overOurApp } from '../device/away';
 import { EASE_OUT } from './transitions';
 
 /** The QR code's size, and the ring that pulses while the phone looks for (or shows itself to) people nearby. */
-const QR_SIZE = 184;
 const RING = 64;
 const PULSE_MS = 1600;
 
@@ -40,7 +41,7 @@ function Pulse({ icon, on }: { icon: React.ComponentProps<typeof Ionicons>['name
   return (
     <View style={{ width: RING * 1.5, height: RING * 1.3, alignItems: 'center', justifyContent: 'center' }}>
       <Animated.View pointerEvents="none" style={[{ position: 'absolute', width: RING, height: RING, borderRadius: RING / 2, borderWidth: 2, borderColor: colors.gilt }, ringStyle]} />
-      <Ionicons name={icon} size={34} color={colors.ink} />
+      <Ionicons name={icon} size={34} color={colors.cardInk} />
     </View>
   );
 }
@@ -51,14 +52,14 @@ function NearbyBlocked({ state, onRetry }: { state: NearbyState; onRetry: () => 
   if (state === 'needs-permission')
     return (
       <>
-        <Text style={[typography.caption, { color: colors.inkMuted, textAlign: 'center', alignSelf: 'stretch' }]}>LookBack needs Bluetooth to find the people beside you.</Text>
+        <Text style={[typography.caption, { color: colors.cardMuted, textAlign: 'center', alignSelf: 'stretch' }]}>Lettersplus needs Bluetooth to find the people beside you.</Text>
         <PillButton label="Allow nearby" icon="bluetooth" onPress={onRetry} />
       </>
     );
   if (state === 'offline')
     return (
       <>
-        <Text style={[typography.caption, { color: colors.inkMuted, textAlign: 'center', alignSelf: 'stretch' }]}>{"Can't reach LookBack. Check your connection."}</Text>
+        <Text style={[typography.caption, { color: colors.cardMuted, textAlign: 'center', alignSelf: 'stretch' }]}>{"Can't reach Lettersplus. Check your connection."}</Text>
         <PillButton label="Try again" icon="refresh" onPress={onRetry} />
       </>
     );
@@ -66,7 +67,7 @@ function NearbyBlocked({ state, onRetry }: { state: NearbyState; onRetry: () => 
   if (state === 'bluetooth-off')
     return (
       <>
-        <Text style={[typography.caption, { color: colors.inkMuted, textAlign: 'center', alignSelf: 'stretch' }]}>Turn on Bluetooth to find the people beside you.</Text>
+        <Text style={[typography.caption, { color: colors.cardMuted, textAlign: 'center', alignSelf: 'stretch' }]}>Turn on Bluetooth to find the people beside you.</Text>
         <PillButton label="Turn on Bluetooth" icon="bluetooth" onPress={openBluetoothSettings} />
       </>
     );
@@ -92,11 +93,11 @@ export function NearbyPeople({ state, people, onRetry, onPick, actionLabel, busy
           </View>
         ) : compact ? (
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, alignSelf: 'stretch' }}>
-            <Ionicons name="people-outline" size={18} color={colors.wine} style={{ marginTop: 2 }} />
-            <Text style={[typography.caption, { color: colors.inkMuted, flex: 1 }]}>Looking for people nearby…</Text>
+            <Ionicons name="people-outline" size={18} color={colors.primary} style={{ marginTop: 2 }} />
+            <Text style={[typography.caption, { color: colors.cardMuted, flex: 1 }]}>Looking for people nearby…</Text>
           </View>
         ) : (
-          <Text style={[typography.caption, { color: colors.inkMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
+          <Text style={[typography.caption, { color: colors.cardMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
             Looking for people beside you… ask them to open Shared on their phone.
           </Text>
         )
@@ -114,8 +115,8 @@ export function VisibleNearby({ state, name, onRetry, compact = false }: { state
   if (compact && state === 'on')
     return (
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, alignSelf: 'stretch' }}>
-        <Ionicons name="radio-outline" size={18} color={colors.wine} style={{ marginTop: 2 }} />
-        <Text style={[typography.caption, { color: colors.inkMuted, flex: 1 }]}>People beside you can find you as {name} while this page is open.</Text>
+        <Ionicons name="radio-outline" size={18} color={colors.primary} style={{ marginTop: 2 }} />
+        <Text style={[typography.caption, { color: colors.cardMuted, flex: 1 }]}>People beside you can find you as {name} while this page is open.</Text>
       </View>
     );
   return (
@@ -123,8 +124,8 @@ export function VisibleNearby({ state, name, onRetry, compact = false }: { state
       {state === 'on' ? (
         <>
           <Pulse icon="radio-outline" on />
-          <Text style={[typography.print, { color: colors.ink, textAlign: 'center', alignSelf: 'stretch' }]}>People beside you can find you as {name}.</Text>
-          <Text style={[typography.caption, { color: colors.inkMuted, textAlign: 'center', alignSelf: 'stretch' }]}>Keep this page open while they give.</Text>
+          <Text style={[typography.print, { color: colors.cardInk, textAlign: 'center', alignSelf: 'stretch' }]}>People beside you can find you as {name}.</Text>
+          <Text style={[typography.caption, { color: colors.cardMuted, textAlign: 'center', alignSelf: 'stretch' }]}>Keep this page open while they give.</Text>
         </>
       ) : (
         <NearbyBlocked state={state} onRetry={onRetry} />
@@ -153,11 +154,11 @@ function useMyKey(): string | null {
  * Your card as a QR code, for someone to add you with their camera, or shared as a picture (any chat app) for them to
  * scan from their photos. It holds only who you are and your phone's key, never a memory.
  */
-export function MyCard({ id, name, onDone, onBar = false }: { id: string; name: string; onDone?: () => void; onBar?: boolean }) {
+export function MyCard({ id, name, onDone }: { id: string; name: string; onDone?: () => void }) {
   const { colors, typography, spacing } = useTheme();
-  const bar = useInkCard();
-  const ink = onBar ? bar.ink : colors.ink;
-  const muted = onBar ? bar.muted : colors.inkMuted;
+  const muted = colors.cardMuted;
+  // Half the page's width: big enough for a camera across a table, on any screen.
+  const qr = Math.round(useWindowDimensions().width * 0.5);
   const key = useMyKey();
   const shareRef = useRef<{ toDataURL: (cb: (base64: string) => void, options?: object) => void } | null>(null);
   const [problem, setProblem] = useState('');
@@ -169,36 +170,32 @@ export function MyCard({ id, name, onDone, onBar = false }: { id: string; name: 
     svg.toDataURL((base64) => {
       sharingRepository
         .saveCodeImage(base64)
-        .then((uri) => overOurApp(() => Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: `Add ${name} on LookBack` })))
+        .then((uri) => overOurApp(() => Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: `Add ${name} on Lettersplus` })))
         // Shared: the card has done its job, so it folds away rather than waiting to be hidden by hand.
         .then(() => onDone?.())
-        .catch((e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
+        .catch((e: unknown) => setProblem(problemLine('code', e)));
     }, { width: SHARE_SIZE, height: SHARE_SIZE });
   };
   return (
     <View style={{ alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm }}>
-      {onBar ? <Text accessibilityRole="header" style={[typography.heading, { color: ink }]}>My code</Text> : null}
       <View style={{ padding: spacing.md, borderRadius: 8, backgroundColor: colors.paperWhite }}>
-        <QRCode value={link} size={QR_SIZE} color={colors.ink} backgroundColor={colors.paperWhite} ecl="M" />
+        <QRCode value={link} size={qr} color={colors.ink} backgroundColor={colors.paperWhite} ecl="M" />
       </View>
       {/* The plain copy that becomes the shared picture (drawn off screen). */}
       <View pointerEvents="none" style={{ position: 'absolute', left: -10_000, top: 0 }}>
         <QRCode value={link} size={SHARE_SIZE} color={colors.ink} backgroundColor={colors.paperWhite} quietZone={48} ecl="M" getRef={(c: typeof shareRef.current) => (shareRef.current = c)} />
       </View>
-      <Text style={[typography.caption, { color: muted, textAlign: 'center', alignSelf: 'stretch' }]}>
-        Ask your friend to scan this in LookBack, or share it so they can scan it from a photo.
+      <Text style={[typography.caption, { color: muted, alignSelf: 'stretch' }]}>
+        In Lettersplus they tap Add friend, then Scan. Not beside you? Share it, and they scan the picture.
       </Text>
-      <View style={{ flexDirection: 'row', gap: spacing.md, alignSelf: 'stretch' }}>
-        {onDone ? <PillButton label="Done" icon="checkmark" grow onPress={onDone} /> : null}
-        <PillButton label="Share code" icon="share-outline" grow={!!onDone} onPress={share} disabled={!key} />
-      </View>
+      <View style={{ alignSelf: 'stretch' }}><SheetActions onCancel={() => onDone?.()} cancelLabel="Done" label="Share code" icon="share-outline" onPress={share} disabled={!key} /></View>
       {problem ? <Text style={[typography.caption, { color: muted, textAlign: 'center', alignSelf: 'stretch' }]}>{problem}</Text> : null}
     </View>
   );
 }
 
 /**
- * Scanning someone's card on their screen: the camera, full screen, with a frame to aim at. A LookBack card closes it
+ * Scanning someone's card on their screen: the camera, full screen, with a frame to aim at. A Lettersplus card closes it
  * and hands the person back; any other QR code is ignored.
  */
 export function ScanPerson({ visible, onPerson, onClose }: { visible: boolean; onPerson: (person: PersonCard) => void; onClose: () => void }) {
@@ -223,7 +220,7 @@ export function ScanPerson({ visible, onPerson, onClose }: { visible: boolean; o
     const codes = await scanFromURLAsync(asset.uri, ['qr']).catch(() => []);
     const person = codes.map((c) => parsePersonLink(c.data)).find((p) => p) ?? null;
     if (!person) {
-      setPhotoProblem("That picture doesn't have a LookBack code in it.");
+      setPhotoProblem("That picture doesn't have a Lettersplus code in it.");
       return;
     }
     if (done.current) return;
@@ -253,14 +250,14 @@ export function ScanPerson({ visible, onPerson, onClose }: { visible: boolean; o
           {permission?.granted ? (
             <>
               <View pointerEvents="none" style={{ width: 240, height: 240, borderRadius: 18, borderWidth: 3, borderColor: withAlpha(colors.paperWhite, 0.9) }} />
-              <Text style={[typography.print, { color: colors.paperWhite, textAlign: 'center', alignSelf: 'stretch' }]}>Point at the code on their LookBack</Text>
+              <Text style={[typography.print, { color: colors.paperWhite, textAlign: 'center', alignSelf: 'stretch' }]}>Point at the code on their Lettersplus</Text>
               <PillButton label="From a photo" icon="images-outline" onPress={() => void fromPhoto()} />
               {photoProblem ? <Text style={[typography.caption, { color: colors.paperWhite, textAlign: 'center', alignSelf: 'stretch' }]}>{photoProblem}</Text> : null}
             </>
           ) : (
             <>
               <Text style={[typography.print, { color: colors.paperWhite, textAlign: 'center', alignSelf: 'stretch' }]}>
-                {permission?.canAskAgain === false ? 'Camera is off for LookBack. Turn it on in Settings.' : 'LookBack needs the camera to scan their code.'}
+                {permission?.canAskAgain === false ? 'Camera is off for Lettersplus. Turn it on in Settings.' : 'Lettersplus needs the camera to scan their code.'}
               </Text>
               {permission?.canAskAgain !== false ? <PillButton label="Allow the camera" icon="camera-outline" onPress={() => void overOurApp(requestPermission)} /> : null}
               <PillButton label="From a photo" icon="images-outline" onPress={() => void fromPhoto()} />

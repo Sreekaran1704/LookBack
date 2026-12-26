@@ -1,12 +1,16 @@
+import { ProblemLine } from '../components/ProblemLine';
 import { tellFriendsAboutMe } from '../data/social/postman';
-import { router } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+import { router } from '../lib/router';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardRoom } from '../components/KeyboardRoom';
 import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { stepIn, stepOut } from '../components/transitions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { PillButton } from '../components/Buttons';
+import { PressableScale } from '../components/PressableScale';
+import { tellProblem } from '../components/Notice';
 import { TimeSheet, Wheel } from '../components/TimeSheet';
 import { MONTH_DAYS, MONTHS } from '../lib/birthday';
 import { ActionBar, type BarAction } from '../components/Screen';
@@ -15,8 +19,10 @@ import { PaperPicker } from '../components/Pickers';
 import { applyChosenIcon } from '../device/appIcon';
 import { PortraitBuddy, usePortraitFace, usePortraitHop } from '../components/PortraitBuddy';
 import { PortraitChoices } from '../components/PortraitChoices';
-import { Buddy } from '../components/scrapbook/Buddy';
 import { FilmPortrait } from '../components/scrapbook/FilmPortrait';
+import { Texture } from '../components/scrapbook/Texture';
+import { OPENING } from '../lib/letterWords';
+import { SHOW_DEV_TOOLS } from '../lib/flags';
 import { PaperBackground } from '../components/scrapbook/PaperBackground';
 import { accountRepository, backupRepository, DEFAULT_REMINDER, settingsRepository, type AccountStatus, type BackupStatus } from '../data';
 import { AppleSignInButton } from '../components/AppleSignIn';
@@ -37,8 +43,8 @@ import { SAMPLE_PHOTO, sampleMemory } from '../lib/sampleMemory';
 // portrait from Drive), so the next steps open already filled in.
 // Your username comes after your portrait (so whoever finds you sees it), and only once you're signed in to sharing.
 const STEPS = ['hello', 'backup', 'name', 'birthday', 'portrait', 'username', 'paper', 'reminder', 'done'] as const;
-/** How tall your portrait is on the first run's portrait step. */
-const PORTRAIT_H = 170;
+/** How tall your portrait is on its step, as a share of the screen. */
+const PORTRAIT_SHARE = 0.21;
 
 const TONES = [
   { value: 'light', label: 'Day', icon: 'sunny-outline' },
@@ -58,12 +64,13 @@ function formatTime(hour: number, minute: number): string {
  */
 export default function WelcomeScreen() {
   const theme = useTheme();
-  const { colors, spacing, typography, sizes } = theme;
+  const { colors, spacing, typography, radii } = theme;
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const today = useToday();
-  const palette = theme.year(parseLocalDate(today).year);
-  const [step, setStep] = useState(0);
+  // `?at=reminder` opens one step (developer builds only), to look at it without answering the ones before.
+  const { at } = useLocalSearchParams<{ at?: string }>();
+  const [step, setStep] = useState(() => (SHOW_DEV_TOOLS ? Math.max(0, STEPS.findIndex((s) => s === at)) : 0));
   // Signed in to sharing (on the backup step, or before): only then is there a username to pick.
   const [findable, setFindable] = useState(false);
   useEffect(() => {
@@ -113,208 +120,215 @@ export default function WelcomeScreen() {
   };
 
   const who = name.trim();
-  const [showSample, setShowSample] = useState(false);
-  const { width } = useWindowDimensions();
-  const example = sampleMemory(today);
-  // The step's main button lives in the bar, so it is always on screen (never under the keyboard or below the fold).
-  const onward: BarAction | null =
-    current === 'hello'
-      ? { key: 'begin', icon: 'arrow-forward', label: 'Begin', primary: colors.primary, onPress: next }
-      : current === 'name'
-        ? { key: 'name', icon: 'arrow-forward', label: who ? `${who}'s diary` : 'Skip', primary: who ? colors.primary : undefined, onPress: next }
-        : current === 'birthday'
-          ? { key: 'birthday', icon: 'arrow-forward', label: "That's it", primary: colors.primary, onPress: next }
-        : current === 'portrait'
-          ? { key: 'portrait', icon: 'arrow-forward', label: 'This is me', primary: colors.primary, onPress: next }
-          : current === 'paper'
-            ? { key: 'paper', icon: 'arrow-forward', label: 'This one', primary: colors.primary, onPress: next }
-            : null;
-  const barActions: BarAction[] = [
-    ...(step > 0 && current !== 'done' ? [{ key: 'back', icon: 'chevron-back' as const, label: 'Back', onPress: back }] : []),
-    ...(current === 'username' ? [{ key: 'skip', icon: 'play-skip-forward-outline' as const, label: 'Later', accessibilityLabel: 'Pick a username later', onPress: () => setStep((s) => s + 1) }] : []),
-    ...(current === 'birthday' ? [{ key: 'skip', icon: 'play-skip-forward-outline' as const, label: 'Skip', accessibilityLabel: 'Skip the birthday', onPress: () => setStep((s) => s + 1) }] : []),
-    ...(current === 'portrait' ? [{ key: 'surprise', icon: 'shuffle' as const, label: 'Surprise', accessibilityLabel: 'Surprise me: a whole new portrait', onPress: () => setPortrait(randomPortrait()) }] : []),
-    ...(onward ? [onward] : []),
-  ];
-  const entering = stepIn(reduceMotion);
-  const exiting = stepOut(reduceMotion);
+  const skip = () => setStep((s) => Math.min(s + 1, steps.length - 1));
+  const { width, height } = useWindowDimensions();
+  const portraitH = Math.round(height * PORTRAIT_SHARE);
+  const nav: StepNav = { back: step > 0 ? back : undefined, onScroll };
+
+  const page = () => {
+    switch (current) {
+      case 'hello':
+        // The envelope is the whole pitch: open one before you're asked for anything.
+        return (
+          <StepPage nav={nav} title="A year from now, this is yours to open" body="Write to yourself today. Your letter comes back on this date, next year."
+            actions={[{ key: 'begin', icon: 'arrow-forward', label: 'Begin', primary: colors.primary, onPress: next }]}>
+            <View style={{ alignItems: 'center', gap: spacing.lg }}>
+              <Letter entry={sampleMemory(today)} today={today} width={width - spacing.gutter * 4} first={false} perch={false} label={false} samplePhoto={SAMPLE_PHOTO}
+                onOpen={(id) => router.navigate({ pathname: '/memory/[id]', params: { id, sample: '1' } })} />
+              <Text style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center', alignSelf: 'stretch' }]}>Tap it. This one has waited a year.</Text>
+            </View>
+          </StepPage>
+        );
+      case 'backup':
+        return <BackupStep nav={nav} onNext={next} />;
+      case 'name':
+        return (
+          <StepPage nav={nav} title="Who are you writing to?"
+            actions={[{ key: 'name', icon: 'arrow-forward', label: who ? 'That’s me' : 'Skip', primary: who ? colors.primary : undefined, onPress: next }]}>
+            {/* The first line of every letter, with your name in it. */}
+            <View style={{ backgroundColor: colors.paper, borderRadius: radii.paper, padding: spacing.lg, gap: spacing.xs, boxShadow: theme.shadow(undefined, 1) }}>
+              <Texture kind="paper" opacity={0.45} radius={radii.paper} />
+              <View style={[styles.row, { gap: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth * 2, borderBottomColor: colors.ruleLine }]}>
+                <Text style={[typography.handLarge, { color: colors.inkBlue }]}>Dear</Text>
+                <TextInput
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="your first name"
+                  placeholderTextColor={withAlpha(colors.ink, 0.5)}
+                  cursorColor={colors.inkBlue}
+                  autoFocus
+                  returnKeyType="next"
+                  onSubmitEditing={next}
+                  maxLength={24}
+                  style={[typography.handLarge, { flex: 1, color: colors.inkBlue, padding: 0 }]}
+                  accessibilityLabel="Your first name"
+                />
+              </View>
+              <Text style={[typography.hand, { color: withAlpha(colors.ink, 0.8) }]}>{`${OPENING.line} `}</Text>
+            </View>
+          </StepPage>
+        );
+      case 'birthday':
+        return (
+          <StepPage nav={nav} title="When’s your birthday?" body="You can leave a letter waiting for it."
+            actions={[
+              { key: 'skip', icon: 'play-skip-forward-outline', label: 'Skip', accessibilityLabel: 'Skip the birthday', onPress: skip },
+              { key: 'birthday', icon: 'arrow-forward', label: 'That’s it', primary: colors.primary, onPress: next },
+            ]}>
+            <StepCard>
+              <View style={[styles.row, { justifyContent: 'center' }]}>
+                <Wheel items={MONTHS} index={bMonth} width={(width - spacing.gutter * 4) / 2} label="Month" small onChange={(m) => {
+                  setBMonth(m);
+                  setBDay((d) => Math.min(d, MONTH_DAYS[m]! - 1));
+                }} />
+                <Wheel key={bMonth} items={Array.from({ length: MONTH_DAYS[bMonth]! }, (_, i) => String(i + 1))} index={bDay} width={(width - spacing.gutter * 4) / 3} label="Day" onChange={setBDay} />
+              </View>
+            </StepCard>
+          </StepPage>
+        );
+      case 'portrait':
+        return (
+          <StepPage nav={nav} title="Put a face to it" body="Friends see it beside every letter you send."
+            actions={[
+              { key: 'surprise', icon: 'shuffle', label: 'Surprise', accessibilityLabel: 'Surprise me: a whole new character', onPress: () => setPortrait(randomPortrait()) },
+              { key: 'portrait', icon: 'arrow-forward', label: 'This is me', primary: colors.primary, onPress: next },
+            ]}>
+            <Animated.View ref={filmRef} collapsable={false} style={{ alignSelf: 'center' }}>
+              <FilmPortrait name={who} birthday={profile?.birthday ?? birthdayValue} portrait={portrait} size={portraitH} hole={colors.desk} face={face} frame={friendNumber} paintedArt />
+            </Animated.View>
+            <PortraitChoices value={portrait} onChange={setPortrait} />
+          </StepPage>
+        );
+      case 'username':
+        return <UsernameStep nav={nav} onNext={next} />;
+      case 'paper':
+        return <PaperStep nav={nav} onNext={next} />;
+      case 'reminder':
+        return <ReminderStep nav={nav} onNext={next} />;
+      case 'done':
+        return (
+          <StepPage nav={{ onScroll }} title={who ? `Dear ${who},` : OPENING.hello} body="Your first letter is still blank."
+            actions={[
+              { key: 'look', icon: 'home-outline', label: 'Look around', onPress: () => void finish(false) },
+              { key: 'write', icon: 'create-outline', label: 'Write it', accessibilityLabel: 'Write today’s letter', primary: colors.primary, onPress: () => void finish(true) },
+            ]} />
+        );
+    }
+  };
 
   return (
     <View style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <View style={[styles.top, { paddingTop: insets.top + spacing.md, paddingHorizontal: spacing.gutter, gap: spacing.md }]}>
-          <View style={{ width: sizes.circleButton }} />
-          {/* Progress: a row of small gilt diamonds, filled as you go. */}
-          <View style={[styles.row, { flex: 1, justifyContent: 'center', gap: spacing.md }]} accessibilityLabel={`Step ${step + 1} of ${steps.length}`}>
-            {steps.map((s, i) => (
-              <View key={s} style={{ width: 9, height: 9, transform: [{ rotate: '45deg' }], borderWidth: 1, borderColor: colors.gilt, backgroundColor: i <= step ? colors.gilt : 'transparent' }} />
-            ))}
-          </View>
-          <View style={{ width: sizes.circleButton }} />
+      <KeyboardRoom style={{ flex: 1 }}>
+        {/* How far along: a row of small diamonds, filled as you go. */}
+        <View style={[styles.row, { justifyContent: 'center', gap: spacing.md, paddingTop: insets.top + spacing.lg }]} accessibilityLabel={`Step ${step + 1} of ${steps.length}`}>
+          {steps.map((s, i) => (
+            <View key={s} style={{ width: spacing.sm, height: spacing.sm, transform: [{ rotate: '45deg' }], borderWidth: 1, borderColor: colors.gilt, backgroundColor: i <= step ? colors.gilt : 'transparent' }} />
+          ))}
         </View>
-
         <View style={{ flex: 1 }}>
-        <Animated.ScrollView keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ flexGrow: 1, padding: spacing.gutter, paddingBottom: insets.bottom + spacing.xl }}>
-          <Animated.View key={current} entering={entering} exiting={exiting} style={{ flex: 1, gap: spacing.xl }}>
-            {current === 'portrait' ? null : (
-              <View style={{ alignItems: 'center' }}>
-                <Buddy size={current === 'hello' || current === 'done' ? sizes.buddy * 1.4 : sizes.buddy * 0.8} bump={step} />
-              </View>
-            )}
-
-            {current === 'hello' ? (
-              <Page
-                title="This is your diary"
-                body="Write or record a little each day. A year later, it comes back to you."
-              >
-                {showSample ? (
-                  <View style={{ alignItems: 'center', gap: spacing.sm }}>
-                    <Text style={[typography.label, { color: colors.onDesk }]}>Sample memory · Moving day</Text>
-                    <Letter entry={example} today={today} width={Math.min(width * 0.72, 320)} first={false} perch={false} label={false} samplePhoto={SAMPLE_PHOTO}
-                      onOpen={(id) => router.navigate({ pathname: '/memory/[id]', params: { id, sample: '1' } })} />
-                  </View>
-                ) : <PillButton label="See a sample letter" icon="mail-outline" large onPress={() => setShowSample(true)} />}
-              </Page>
-            ) : null}
-
-            {current === 'name' ? (
-              <Page title="Whose diary is this?" body="Your first name, for the cover.">
-                <View style={{ backgroundColor: colors.paper, borderRadius: 3, padding: spacing.lg, boxShadow: theme.shadow(undefined, 1) }}>
-                  <TextInput
-                    value={name}
-                    onChangeText={setName}
-                    placeholder="your name"
-                    placeholderTextColor={colors.inkMuted}
-                    autoFocus
-                    returnKeyType="next"
-                    onSubmitEditing={next}
-                    maxLength={24}
-                    style={[typography.handLarge, { color: colors.inkBlue, textAlign: 'center' }]}
-                    accessibilityLabel="Your name"
-                  />
-                </View>
-              </Page>
-            ) : null}
-
-            {current === 'birthday' ? (
-              <Page title="When's your birthday?" body="Just the month and day, for your stamp.">
-                <View style={{ backgroundColor: colors.paper, borderRadius: 3, paddingVertical: spacing.md, boxShadow: theme.shadow(undefined, 1), flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                  <View pointerEvents="none" style={{ position: 'absolute', width: '84%', height: 52, borderRadius: 26, backgroundColor: withAlpha(colors.gilt, 0.16) }} />
-                  <Wheel items={MONTHS} index={bMonth} width={100} label="Month" small onChange={(m) => {
-                    setBMonth(m);
-                    setBDay((d) => Math.min(d, MONTH_DAYS[m]! - 1));
-                  }} />
-                  <Wheel key={bMonth} items={Array.from({ length: MONTH_DAYS[bMonth]! }, (_, i) => String(i + 1))} index={bDay} width={88} label="Day" onChange={setBDay} />
-                </View>
-              </Page>
-            ) : null}
-
-            {current === 'portrait' ? (
-              <Page title="And what do you look like?" body="Friends see it on the pages you send.">
-                <Animated.View ref={filmRef} collapsable={false} style={{ alignSelf: 'center' }}>
-                  <FilmPortrait name={who} birthday={profile?.birthday ?? birthdayValue} portrait={portrait} size={PORTRAIT_H} hole={colors.desk} face={face} frame={friendNumber} paintedArt />
-                </Animated.View>
-                <PortraitChoices value={portrait} onChange={setPortrait} />
-              </Page>
-            ) : null}
-
-            {current === 'paper' ? <PaperStep onNext={next} accent={palette.primary} /> : null}
-            {current === 'username' ? <UsernameStep onNext={next} /> : null}
-            {current === 'reminder' ? <ReminderStep onNext={next} /> : null}
-            {current === 'backup' ? <BackupStep onNext={next} /> : null}
-
-            {current === 'done' ? (
-              <Page title={who ? `Ready, ${who}` : 'Ready'} body="What's on your mind today?">
-                <PillButton label="Write today's page" icon="create-outline" tone="dark" large onPress={() => finish(true)} />
-                <PillButton label="Look around first" icon="home-outline" large onPress={() => finish(false)} />
-              </Page>
-            ) : null}
-          </Animated.View>
-        </Animated.ScrollView>
-        {current === 'portrait' ? <PortraitBuddy portrait={portrait} out={out} /> : null}
+          <Animated.View key={current} entering={stepIn(reduceMotion)} exiting={stepOut(reduceMotion)} style={{ flex: 1 }}>{page()}</Animated.View>
+          {current === 'portrait' ? <PortraitBuddy portrait={portrait} out={out} /> : null}
         </View>
-        {/* Back and the step's own way on, at the foot where a thumb reaches them, riding up with the keyboard. */}
-        {barActions.length > 0 ? <ActionBar withNavBar={false} actions={barActions} /> : null}
-      </KeyboardAvoidingView>
+      </KeyboardRoom>
     </View>
   );
 }
 
-function Page({ title, body, children }: { title: string; body: string; children?: ReactNode }) {
+interface StepNav { back?: () => void; onScroll: ComponentProps<typeof Animated.ScrollView>['onScroll'] }
+
+/**
+ * One page of the first run: the question, one line at most, what you answer with, and every button in the bar at the
+ * foot, where the thumb is and always in the same order (Back · the way past it · the answer).
+ */
+function StepPage({ nav, title, body, actions, children }: { nav: StepNav; title: string; body?: string; actions: readonly BarAction[]; children?: ReactNode }) {
   const { colors, spacing, typography } = useTheme();
   return (
-    <View style={{ gap: spacing.lg }}>
-      {/* The type styles pad the right for italic tips; the same on the left keeps centred lines truly centred. */}
-      <Text style={[typography.title, { color: colors.giltBright, textAlign: 'center', paddingLeft: typography.title.paddingRight }]}>{title}</Text>
-      <Text style={[typography.printItalic, { color: colors.onDeskMuted, textAlign: 'center', fontSize: 19, lineHeight: 27, paddingLeft: typography.printItalic.paddingRight }]}>{body}</Text>
-      <View style={{ gap: spacing.md, marginTop: spacing.md }}>{children}</View>
-    </View>
+    <>
+      <Animated.ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" onScroll={nav.onScroll} scrollEventThrottle={16}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: children ? 'flex-start' : 'center', gap: spacing.xxl, paddingHorizontal: spacing.gutter, paddingTop: spacing.xxl, paddingBottom: spacing.xl }}>
+        <View style={{ gap: spacing.sm }}>
+          <Text accessibilityRole="header" style={[typography.title, { color: colors.giltBright }]}>{title}</Text>
+          {body ? <Text style={[typography.print, { color: colors.onDeskMuted }]}>{body}</Text> : null}
+        </View>
+        {children}
+      </Animated.ScrollView>
+      <ActionBar withNavBar={false} actions={nav.back ? [{ key: 'back', icon: 'chevron-back', label: 'Back', onPress: nav.back }, ...actions] : actions} />
+    </>
   );
 }
 
-function PaperStep({ onNext, accent }: { onNext: () => void; accent: string }) {
+/** What you answer with, on the same card everywhere. */
+function StepCard({ children }: { children: ReactNode }) {
   const theme = useTheme();
-  const { spacing, radii, colors } = theme;
+  return (
+    <View style={{ backgroundColor: theme.colors.panel, borderRadius: theme.radii.panel, padding: theme.spacing.lg, gap: theme.spacing.lg, boxShadow: theme.shadow(undefined, 1) }}>{children}</View>
+  );
+}
+
+function PaperStep({ nav, onNext }: { nav: StepNav; onNext: () => void }) {
+  const { colors } = useTheme();
   const { look, setLook } = useLook();
   return (
-    <Page title="Choose your paper" body="Night is the same paper by lamplight.">
-      <View style={{ backgroundColor: colors.panel, borderRadius: radii.panel, padding: spacing.lg, gap: spacing.lg, boxShadow: theme.shadow(undefined, 1) }}>
+    <StepPage nav={nav} title="Choose your paper" body="Night is the same paper by lamplight."
+      actions={[{ key: 'paper', icon: 'arrow-forward', label: 'This one', primary: colors.primary, onPress: onNext }]}>
+      <StepCard>
         <PaperPicker value={look.paper} tone={look.tone} onChange={(paper) => { setLook({ ...look, paper }); void applyChosenIcon(paper); }} />
         <SlideSwitch<PaperTone> options={TONES} value={look.tone} onChange={(tone) => setLook({ ...look, tone })} />
-      </View>
-    </Page>
+      </StepCard>
+    </StepPage>
   );
 }
 
-function ReminderStep({ onNext }: { onNext: () => void }) {
-  const theme = useTheme();
-  const { spacing, typography, colors, radii } = theme;
+function ReminderStep({ nav, onNext }: { nav: StepNav; onNext: () => void }) {
+  const { typography, colors } = useTheme();
   const { data: reminder = DEFAULT_REMINDER } = useReminderSettings();
   const [picking, setPicking] = useState(false);
-  const setTime = (d: Date) => settingsRepository.setReminder({ hour: d.getHours(), minute: d.getMinutes() });
+  const time = formatTime(reminder.hour, reminder.minute);
 
   const turnOn = async () => {
-    if (!(await requestPermission())) {
-      Alert.alert('Notifications are off', 'You can turn them on later in your phone settings.');
-      onNext();
-      return;
-    }
-    await settingsRepository.setReminder({ enabled: true });
-    successHaptic();
+    // Said no: go on all the same, and say where to change it.
+    if (await requestPermission()) {
+      await settingsRepository.setReminder({ enabled: true });
+      successHaptic();
+    } else tellProblem('notificationsOff');
     onNext();
   };
 
   return (
-    <Page title="Letters from the past" body="When an old page comes back, when should we tell you?">
-      <View style={[styles.center, { backgroundColor: colors.panel, borderRadius: radii.panel, padding: spacing.lg, boxShadow: theme.shadow(undefined, 1) }]}>
-        <PillButton label={formatTime(reminder.hour, reminder.minute)} icon="time-outline" onPress={() => setPicking(true)} accessibilityLabel="Change the time" />
-        <Text style={[typography.small, { color: colors.inkMuted, marginTop: spacing.sm }]}>tap to change the time</Text>
-      </View>
+    <StepPage nav={nav} title="When should an old letter knock?" body="Only on days one comes back."
+      actions={[
+        { key: 'skip', icon: 'notifications-off-outline', label: 'Don’t', accessibilityLabel: 'Don’t tell me', onPress: onNext },
+        { key: 'on', icon: 'notifications-outline', label: 'Tell me', accessibilityLabel: `Tell me at ${time}`, primary: colors.primary, onPress: () => void turnOn() },
+      ]}>
+      <PressableScale onPress={() => setPicking(true)} accessibilityRole="button" accessibilityLabel={`${time}. Change the time`}>
+        <StepCard>
+          <Text style={[typography.title, { color: colors.cardInk, textAlign: 'center' }]}>{time}</Text>
+          <Text style={[typography.caption, { color: colors.cardMuted, textAlign: 'center' }]}>Change the time</Text>
+        </StepCard>
+      </PressableScale>
       <TimeSheet visible={picking} hour={reminder.hour} minute={reminder.minute} onClose={() => setPicking(false)}
         onSet={(hour, minute) => {
           setPicking(false);
-          setTime(new Date(2000, 0, 1, hour, minute));
+          void settingsRepository.setReminder({ hour, minute });
         }} />
-      <PillButton label="Yes, send me letters" icon="mail-outline" tone="dark" large onPress={turnOn} />
-      <PillButton label="Not now" large onPress={onNext} />
-    </Page>
+    </StepPage>
   );
 }
 
 /** Your username, for good: typed, checked as you type (free / taken), saved. Already have one: it's shown, not asked. */
-function UsernameStep({ onNext }: { onNext: () => void }) {
-  const { colors, typography } = useTheme();
+function UsernameStep({ nav, onNext }: { nav: StepNav; onNext: () => void }) {
+  const { colors } = useTheme();
   const { name: mine, looking } = useAccountUsername();
   const [typed, setTyped] = useState<string | null>(null);
   const value = typed ?? '';
   const check = useUsernameCheck(value);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const keepsMine = !!mine;
+  const free = check.kind === 'free' || check.kind === 'mine';
   const save = async () => {
-    if (keepsMine) return onNext();
-    if (!(check.kind === 'free' || check.kind === 'mine') || busy) return;
+    if (mine) return onNext();
+    if (!free || busy) return;
     setBusy(true);
     setProblem('');
     try {
@@ -322,30 +336,28 @@ function UsernameStep({ onNext }: { onNext: () => void }) {
       if (result === 'ok' || result === 'set') {
         if (result === 'ok') successHaptic();
         onNext();
-      } else setProblem(result === 'taken' ? 'Someone just took that one. Try another.' : 'That one can’t be used.');
+      } else setProblem(result === 'taken' ? 'Someone took it a moment ago. Try another.' : 'That one can’t be used.');
     } catch {
-      setProblem('Couldn’t save it. Are you online?');
+      setProblem('You’re offline. It’s still free to try again.');
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Page title={keepsMine ? 'Your username' : 'Pick a username'} body={keepsMine ? 'Friends add you by typing it.' : 'Friends add you by typing it. It’s yours for good: it can’t be changed.'}>
-      {looking ? (
-        <ActivityIndicator color={colors.onDesk} />
-      ) : keepsMine ? (
-        <Text style={[typography.heading, { color: colors.onDesk, textAlign: 'center' }]}>{`@${mine} `}</Text>
-      ) : (
-        <UsernameField value={value} onChange={(t) => { setTyped(t); setProblem(''); }} state={check} autoFocus onSubmit={() => void save()} label="Your username" />
-      )}
-      {problem ? <Text style={[typography.small, { color: colors.warn, textAlign: 'center' }]}>{`${problem} `}</Text> : null}
-      <PillButton label={busy ? 'Saving…' : keepsMine ? `Keep @${mine}` : 'Save'} icon="checkmark" tone="dark" large onPress={() => void save()}
-        disabled={busy || looking || !(check.kind === 'free' || check.kind === 'mine' || keepsMine)} />
-    </Page>
+    <StepPage nav={nav} title={mine ? `You’re @${mine}` : 'What should friends type to find you?'} body={mine ? 'Friends find you by typing it.' : 'It’s yours for good, so pick one you’ll still like.'}
+      actions={[
+        ...(mine ? [] : [{ key: 'skip', icon: 'play-skip-forward-outline' as const, label: 'Later', accessibilityLabel: 'Pick a username later', onPress: onNext }]),
+        { key: 'save', icon: 'checkmark', label: busy ? 'Saving' : mine ? 'Next' : 'Take it', primary: colors.primary, disabled: looking || !(free || mine), busy, onPress: () => void save() },
+      ]}>
+      {looking ? <ActivityIndicator color={colors.onDesk} /> : mine ? null
+        : <UsernameField value={value} onChange={(t) => { setTyped(t); setProblem(''); }} state={check} autoFocus onSubmit={() => void save()} label="Your username" />}
+      {problem ? <ProblemLine>{problem}</ProblemLine> : null}
+    </StepPage>
   );
 }
 
-function BackupStep({ onNext }: { onNext: () => void }) {
+function BackupStep({ nav, onNext }: { nav: StepNav; onNext: () => void }) {
+  const { colors } = useTheme();
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [account, setAccount] = useState<AccountStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -353,53 +365,43 @@ function BackupStep({ onNext }: { onNext: () => void }) {
     backupRepository.getStatus().then(setStatus, () => undefined);
     accountRepository.getStatus().then(setAccount, () => undefined);
   }, []);
-  // iPhone: Sign in with Apple sits beside Google (App Store rule 4.8). It makes you findable to friends; Drive can be
-  // added later on You → Google & backup.
-  const connectApple = async () => {
+  const run = async (name: 'google' | 'apple', task: () => Promise<boolean>) => {
     setBusy(true);
     try {
-      if (await accountRepository.connectApple()) {
+      if (await task()) {
         successHaptic();
         onNext();
       }
     } catch (error) {
-      Alert.alert("Couldn't sign in", error instanceof Error ? error.message : String(error));
+      tellProblem(name, error);
     } finally {
       setBusy(false);
     }
   };
-  const connect = async () => {
-    setBusy(true);
-    try {
-      if (await accountRepository.connect()) {
-        await backupRepository.syncNow();
-        successHaptic();
-        onNext();
-      }
-    } catch (error) {
-      Alert.alert("Couldn't connect", error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const connect = () => run('google', async () => {
+    if (!(await accountRepository.connect())) return false;
+    await backupRepository.syncNow();
+    return true;
+  });
   if (status?.account) {
     return (
-      <Page title="You’re backed up" body={status.account}>
-        <PillButton label="Go on" icon="arrow-forward" tone="dark" large onPress={onNext} />
-      </Page>
+      <StepPage nav={nav} title="Your letters are backed up" body={`In the Google Drive of\n${status.account}`}
+        actions={[{ key: 'on', icon: 'arrow-forward', label: 'Next', primary: colors.primary, onPress: onNext }]} />
     );
   }
   return (
-    <Page title="Back up your diary" body="Saved privately in your Google Drive. Used LookBack before? Your pages come back.">
-      {status?.available ? <PillButton label={busy ? 'Connecting…' : 'Back up with Google'} icon="logo-google" tone="dark" large onPress={connect} disabled={busy} /> : null}
-      {account?.appleAvailable ? <AppleSignInButton onPress={connectApple} disabled={busy} /> : null}
-      <PillButton label="Maybe later" large onPress={onNext} />
-    </Page>
+    <StepPage nav={nav} title="Lose the phone, keep the letters" body="A private copy goes to your own Google Drive. If you’ve been here before, it brings everything back."
+      actions={[
+        { key: 'skip', icon: 'play-skip-forward-outline', label: 'Not now', disabled: busy, onPress: onNext },
+        ...(status?.available ? [{ key: 'google', icon: 'logo-google' as const, label: busy ? 'Connecting' : 'Back up', accessibilityLabel: 'Back up with Google', primary: colors.primary, disabled: busy, onPress: () => void connect() }] : []),
+      ]}>
+      {/* iPhone: Sign in with Apple sits beside Google (App Store rule 4.8). It makes you findable to friends; Drive can be
+          added later in You. */}
+      {account?.appleAvailable ? <AppleSignInButton onPress={() => void run('apple', async () => !!(await accountRepository.connectApple()))} disabled={busy} /> : null}
+    </StepPage>
   );
 }
 
 const styles = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
-  center: { alignItems: 'center' },
 });

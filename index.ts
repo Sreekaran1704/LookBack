@@ -5,11 +5,19 @@ import 'expo-router/entry';
 import * as BackgroundTask from 'expo-background-task';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
-import { registerWidgetTaskHandler } from 'react-native-android-widget';
+import { AppRegistry } from 'react-native';
+import { registerWidgetConfigurationScreen, registerWidgetTaskHandler } from 'react-native-android-widget';
+import { pushHandled } from './modules/lookback-notify';
 import { ICON_TASK, retireIconTask } from './src/device/appIcon';
-import { widgetTaskHandler } from './src/widget';
+import { SHOW_DEV_TOOLS } from './src/lib/flags';
+import { refreshPersonWidget, widgetTaskHandler } from './src/widget';
+import { PickPerson } from './src/widget/PickPerson';
+import { WriteBackBox } from './src/widget/WriteBackBox';
 
 registerWidgetTaskHandler(widgetTaskHandler);
+// Asked when the friend widget is put on the home screen (or held and set up again), and the box it opens to write in.
+registerWidgetConfigurationScreen(PickPerson);
+AppRegistry.registerComponent('WriteBack', () => WriteBackBox);
 
 TaskManager.defineTask(ICON_TASK, async () => {
   try {
@@ -31,15 +39,39 @@ TaskManager.defineTask<Notifications.NotificationTaskPayload>(MESSAGE_TASK, asyn
   const sender = fields.sender;
   const { collectMailNow } = await import('./src/data/social/postman');
   const { notifyMessage } = await import('./src/notifications/live');
-  try {
-    await collectMailNow();
+  // The Developer panel's own push from Sam: 'stuck' plays an app that never gets there.
+  if (SHOW_DEV_TOOLS && typeof fields.rehearse === 'string') {
+    if (fields.rehearse !== 'stuck') await (await import('./src/dev/notifyDemo')).samWakesYou(fields.rehearse);
+    if (fields.rehearse !== 'stuck') pushHandled();
     return Notifications.BackgroundNotificationTaskResult.NewData;
-  } catch {
-    const { sharingRepository } = await import('./src/data/sharingRepository');
-    const person = await sharingRepository.person(sender).catch(() => null);
-    if (!person || (await sharingRepository.isBlocked(sender).catch(() => false))) return Notifications.BackgroundNotificationTaskResult.Failed;
-    await notifyMessage({ personId: sender, name: person.name, portrait: person.portrait, text: '💬 Sent you a message' });
-    return Notifications.BackgroundNotificationTaskResult.Failed;
   }
+  const got = await collectMailNow(sender).catch(() => 'failed' as const);
+  if (got === 'nothing' || got === 'collected') {
+    pushHandled();
+    await refreshPersonWidget().catch(() => undefined);
+    return Notifications.BackgroundNotificationTaskResult.NewData;
+  }
+  const { sharingRepository } = await import('./src/data/sharingRepository');
+  const person = await sharingRepository.person(sender).catch(() => null);
+  if (person && !(await sharingRepository.isBlocked(sender).catch(() => false))) {
+    await notifyMessage({ personId: sender, name: person.name, portrait: person.portrait, text: '💬 Sent you a message' });
+  }
+  pushHandled();
+  return got === 'sealed' ? Notifications.BackgroundNotificationTaskResult.NewData : Notifications.BackgroundNotificationTaskResult.Failed;
 });
 Notifications.registerTaskAsync(MESSAGE_TASK).catch(() => undefined);
+
+// A push can be lost (no address on the server yet, too many in an hour, a phone that was off): now and then a closed Lettersplus looks in the mailbox itself, so nothing waits
+// in silence until it's opened. Android runs it together with other apps' work, only with a network.
+const MAIL_TASK = 'letters-mailbox-look';
+const LOOK_EVERY_MIN = 15;
+TaskManager.defineTask(MAIL_TASK, async () => {
+  try {
+    const { collectMailNow } = await import('./src/data/social/postman');
+    await collectMailNow('');
+    return BackgroundTask.BackgroundTaskResult.Success;
+  } catch {
+    return BackgroundTask.BackgroundTaskResult.Failed;
+  }
+});
+BackgroundTask.registerTaskAsync(MAIL_TASK, { minimumInterval: LOOK_EVERY_MIN }).catch(() => undefined);

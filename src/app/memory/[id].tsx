@@ -1,15 +1,19 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { tellProblem } from '../../components/Notice';
+import { useLocalSearchParams } from 'expo-router';
+import { router } from '../../lib/router';
 import { usePhotoUsable } from '../../hooks/usePhotoUsable';
 import { mentionLine } from '../../lib/mentions';
 import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { TearOutSheet, letterNotDeleted } from '../../components/LetterSheets';
+import { KeyboardRoom } from '../../components/KeyboardRoom';
 import { useWindowDimensions } from '../../hooks/useWindowDimensions';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { GiveSheet } from '../../components/GiveSheet';
-import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { ActionRow, PageHeader, usePageContentStyle, type BarAction } from '../../components/Screen';
 import { PillButton } from '../../components/Buttons';
 import { sheetIn, sheetOut } from '../../components/transitions';
+import { useTextScale } from '../../hooks/useFit';
 import { memoryCardSides } from '../../lib/polaroid';
 import { BuddySays } from '../../components/scrapbook/Buddy';
 import { DropIn } from '../../components/scrapbook/DropIn';
@@ -29,6 +33,8 @@ import { DiaryDock } from '../../components/DiaryDock';
 import { ShredAway } from '../../components/scrapbook/ShredAway';
 import { LiftedCassette, TapeRecorder, useCassetteLift } from '../../components/scrapbook/TapeRecorder';
 import { entriesRepository, resolveVoiceUri, voiceFileTime, type Entry } from '../../data';
+import { clearEntryDraft, readEntryDraft, storeEntryDraft } from '../../data/entryDraft';
+import { REPLY, sealWord } from '../../lib/letterWords';
 import { canEditWords } from '../../lib/transcript';
 import { useTapeDeck } from '../../hooks/useTapeDeck';
 import { useVoicePlayback } from '../../hooks/useVoicePlayback';
@@ -45,6 +51,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** First-screen fit: the header's height, the page's bar, the deck row, the prompt lines, and a polaroid's height for its width. */
 const HEADER_H = 150;
+/** An unsealed reply is kept beside the days' own drafts. */
+const replyKey = (id: string) => `reply:${id}`;
 const BAR_H = 90;
 const DECK_H = 76;
 /** "sealed on …" under the memory. */
@@ -111,8 +119,8 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
       await entriesRepository.setVoiceText(entry.id, entry.voicePath, saidDraft.trim());
       setEditingSaid(false);
       successHaptic();
-    } catch (error) {
-      Alert.alert("Couldn't keep the words", error instanceof Error ? error.message : String(error));
+    } catch {
+      tellProblem('spokenWords');
     } finally {
       setSavingSaid(false);
     }
@@ -127,8 +135,8 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
       await entriesRepository.labelVoice(entry.id, labelDraft);
       setLabeling(false);
       successHaptic();
-    } catch (error) {
-      Alert.alert("Couldn't save the label", error instanceof Error ? error.message : String(error));
+    } catch {
+      tellProblem('tapeLabel');
     } finally {
       setSavingLabel(false);
     }
@@ -142,9 +150,10 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
   // Everything you'd reach for sits on the first screen: the memory is sized so that its tape deck and when it was
   // sealed fit under it, above Reply and the page's buttons.
   const below = (hasVoice ? DECK_H : 0) + SEALED_H + (canWriteBack ? control.height + spacing.md : 0) + spacing.xl * 2;
+  const textScale = useTextScale();
   const cardW = Math.max(MIN_CARD_W, Math.min(width - 56, (height - insets.top - HEADER_H - BAR_H - insets.bottom - below) / CARD_RATIO));
   // Turn is offered only when the card's back shows something the front doesn't (a short note would repeat itself).
-  const hasBack = !!entry && hasPage && memoryCardSides(entry.text, entry.voiceText, isSample || printPhoto.usable, cardW).hasBack;
+  const hasBack = !!entry && hasPage && memoryCardSides(entry.text, entry.voiceText, isSample || printPhoto.usable, cardW, textScale).hasBack;
   const [back, setBack] = useState(false);
   const turnCard = useCallback(() => setBack((b) => !b), []);
   // The page slides in light (paper, title, buttons); the memory itself (photo decode, polaroid, audio player) is built
@@ -183,6 +192,14 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
     setMore(false);
     setDraft(entry?.reply ?? '');
     setWriting(true);
+    // One left unsealed is still here.
+    if (entry && !isSample) void readEntryDraft(replyKey(entry.id)).then((kept) => { if (kept?.text) setDraft((now) => (now === (entry.reply ?? '') ? kept.text : now)); }).catch(() => undefined);
+  };
+  /** Closing never loses a reply: it waits, unsealed, like a letter does. */
+  const typeReply = (text: string) => {
+    setDraft(text);
+    if (!entry || isSample) return;
+    void (text.trim() && text !== entry.reply ? storeEntryDraft(replyKey(entry.id), { base: null, text, photo: { kind: 'keep' }, voice: { kind: 'keep' }, mentions: [] }) : clearEntryDraft(replyKey(entry.id))).catch(() => undefined);
   };
   // Bring the reply into view above the keyboard once it is there.
   useEffect(() => {
@@ -203,8 +220,9 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
       .then(() => {
         successHaptic();
         setWriting(false);
+        void clearEntryDraft(replyKey(entry.id)).catch(() => undefined);
       })
-      .catch((error: unknown) => Alert.alert("Couldn't save your reply", error instanceof Error ? error.message : String(error)))
+      .catch(() => tellProblem('reply'))
       .finally(() => setSealing(false));
   };
 
@@ -223,9 +241,9 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
     entriesRepository
       .remove(gone.id)
       .then(() => router.back())
-      .catch((error: unknown) => {
+      .catch(() => {
         setShredding(null);
-        Alert.alert("Couldn't delete", error instanceof Error ? error.message : String(error));
+        letterNotDeleted();
       });
   };
 
@@ -234,7 +252,7 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
     <View style={{ width: cardW, backgroundColor: colors.paper, padding: spacing.lg, gap: spacing.sm, boxShadow: theme.shadow() }}>
       <Texture kind="paper" opacity={0.7} />
       <Text style={[typography.caption, { color: colors.sepia }]}>what you said</Text>
-      <TextInput value={saidDraft} onChangeText={setSaidDraft} multiline autoFocus editable={!savingSaid} accessibilityLabel="What you said"
+      <TextInput cursorColor={colors.inkBlue} value={saidDraft} onChangeText={setSaidDraft} multiline autoFocus editable={!savingSaid} accessibilityLabel="What you said"
         style={[typography.hand, { color: colors.inkBlue, minHeight: 120, textAlignVertical: 'top' }]} />
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.lg }}>
         <Pressable disabled={savingSaid} onPress={() => setEditingSaid(false)} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center' }}><Text style={[typography.label, { color: colors.inkMuted }]}>Cancel</Text></Pressable>
@@ -245,8 +263,8 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
     onEditSaid={!isSample && !writing && saidEditable ? editSaid : undefined} />) : null;
   const actions: BarAction[] = writing
     ? [
-        { key: 'cancel', icon: 'close', label: 'Cancel', onPress: () => setWriting(false) },
-        { key: 'seal', icon: 'checkmark', label: entry?.reply && draft.trim().length === 0 ? 'Remove' : 'Seal it', primary: colors.primary, disabled: sealing, onPress: seal },
+        { key: 'close', icon: 'close', label: 'Close', onPress: () => setWriting(false) },
+        { key: 'seal', icon: 'checkmark', label: entry?.reply && draft.trim().length === 0 ? 'Remove' : sealWord(!!entry?.reply), primary: colors.primary, busy: sealing, disabled: sealing || draft.trim() === (entry?.reply ?? ''), onPress: seal },
       ]
     : [{ key: 'back', icon: 'chevron-back', label: 'Back', onPress: () => router.back() }];
   // Back · Turn · Give · More. Reply has its own big button above the bar; Delete waits in More.
@@ -259,13 +277,13 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
   const replying = !writing && !editingSaid && !labeling && canWriteBack && !!entry;
   if (isSample && !writing) actions.push({ key: 'write', icon: 'create-outline', label: 'My page', onPress: () => router.replace('/entry') });
   const replyEditor = writing
-    ? { value: draft, onChangeText: setDraft, placeholder: 'How does this feel now? What would you tell yourself that day?', autoFocus: true, accessibilityLabel: 'Your reply to your past self' }
+    ? { value: draft, onChangeText: typeReply, placeholder: REPLY.placeholder, autoFocus: true, accessibilityLabel: 'Your reply to your past self' }
     : undefined;
 
   const reveal = origin && entry ? chrome : undefined;
   const reader = (
     // padding: the page shrinks above the keyboard while you write back, and the bar rides up with it.
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+    <KeyboardRoom style={{ flex: 1 }}>
       {origin && storedEntry ? (
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.desk }, flightBackdrop]}>
           <PaperBackground variant="dots" desk />
@@ -285,7 +303,7 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
         />
         </Animated.View>
         {entry === null ? (
-          <BuddySays mood="sleepy" accent={palette.primary} text="This memory isn't here anymore." />
+          <BuddySays mood="sleepy" accent={palette.primary} text="There’s no letter here any more." />
         ) : entry ? (
           <>
             <DropIn ready={dropping} onLand={setDownHaptic} index={origin ? theme.motion.dropMaxAnimated : 0} style={{ alignItems: 'center', paddingTop: spacing.lg, paddingBottom: spacing.xs, gap: spacing.xl }}>
@@ -294,7 +312,7 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
                 <MemoryFlightCard id={entry.id} origin={origin} progress={flightProgress} readingWidth={cardW} skip={swiped}
                   print={printPhoto.usable
                     ? <Polaroid frontOnly width={origin.printWidth} uri={resolvePhotoUri(entry.photoPath!)} tint={colors.sepia} words={entry.text} date={formatMonthDay(entry.localDate)} onFail={printPhoto.fail} />
-                    : <ScrapObject photoUri={null} entry={entry} look={{ ...lookForEntry(entry, theme.scrap.maxTilt, theme.scrap.maxOffset), tilt: 0 }} raster={false} width={origin.printWidth} numberOfLines={PILE_NOTE_LINES} />}>
+                    : <ScrapObject photoUri={null} entry={entry} look={{ ...lookForEntry(entry, theme.scrap.maxTilt, theme.scrap.maxOffset), tilt: 0 }} raster={false} width={origin.printWidth} numberOfLines={PILE_NOTE_LINES} inYear />}>
                   {card}
                 </MemoryFlightCard>
               ) : arrived ? card : null}
@@ -308,7 +326,7 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
                   {labeling ? (
                     <View style={{ backgroundColor: colors.paper, padding: spacing.lg, gap: spacing.sm, boxShadow: theme.shadow() }}>
                       <Text style={[typography.caption, { color: colors.inkMuted }]}>A few words for the cassette</Text>
-                      <TextInput value={labelDraft} onChangeText={setLabelDraft} maxLength={60} autoFocus editable={!savingLabel} placeholder="e.g. The walk home" placeholderTextColor={colors.inkMuted} accessibilityLabel="Cassette label" style={[typography.hand, { color: colors.inkBlue, minHeight: 48 }]} />
+                      <TextInput cursorColor={colors.inkBlue} value={labelDraft} onChangeText={setLabelDraft} maxLength={60} autoFocus editable={!savingLabel} placeholder="e.g. The walk home" placeholderTextColor={colors.inkMuted} accessibilityLabel="Cassette label" style={[typography.hand, { color: colors.inkBlue, minHeight: 48 }]} />
                       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.lg }}>
                         <Pressable disabled={savingLabel} onPress={() => setLabeling(false)} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center' }}><Text style={[typography.label, { color: colors.inkMuted }]}>Cancel</Text></Pressable>
                         <Pressable disabled={savingLabel} onPress={() => void saveLabel()} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center' }}><Text style={[typography.label, { color: colors.ink }]}>{savingLabel ? 'Keeping…' : 'Keep label'}</Text></Pressable>
@@ -324,8 +342,8 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
               {entry.reply || writing ? (
                 <View style={{ alignSelf: 'stretch', backgroundColor: colors.paper, padding: spacing.gutter, gap: spacing.md, transform: [{ rotate: '-1deg' }], boxShadow: theme.shadow() }}>
                   <Texture kind="paper" opacity={0.7} />
-                  <Text style={[typography.caption, { color: colors.sepia }]}>a note beside this memory</Text>
-                  <WritableText text={entry.reply ?? ''} editor={replyEditor} style={[typography.hand, { color: colors.sepia }]} />
+                  <Text style={[typography.print, { color: colors.ink }]}>{REPLY.greeting(formatMonthDay(entry.localDate))}</Text>
+                  <WritableText text={entry.reply ?? ''} editor={replyEditor} style={[typography.hand, { color: colors.inkBlue }]} />
                   {!writing && entry.repliedAt ? <Text style={[typography.caption, { color: colors.inkMuted }]}>written back on {formatDisplayDate(toLocalDate(new Date(entry.repliedAt)))}</Text> : null}
                 </View>
               ) : null}
@@ -335,10 +353,10 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
             {/* Full width + right-aligned: a shrink-wrapped Caveat label gets under-measured on Android and loses its last word. */}
             {/* Right under it: an answer to write, and when it was sealed. */}
             <Animated.View style={reveal}>
-            {/* Tucked just under the card it belongs to; the next section keeps its own distance. */}
-            <View style={{ alignItems: 'center', gap: 2, marginTop: -spacing.lg }}>
-              <Text style={[typography.caption, { color: colors.onDeskMuted, fontSize: 14, alignSelf: 'stretch', textAlign: 'center' }]}>sealed on {savedOn} </Text>
-            </View>
+            {/* When it was sealed, only if that wasn't its own day (the page says the day already). Tucked just under the card. */}
+            {savedOn !== formatDisplayDate(entry.localDate) ? <View style={{ alignItems: 'center', gap: 2, marginTop: -spacing.lg }}>
+              <Text style={[typography.fine, { color: colors.onDeskMuted, alignSelf: 'stretch', textAlign: 'center' }]}>sealed on {savedOn} </Text>
+            </View> : null}
             {!isSample && arrived && !writing && !labeling ? <SameDayPages date={entry.localDate} /> : null}
             </Animated.View>
           </>
@@ -366,19 +384,16 @@ const MemoryPage = memo(function MemoryPage({ id, cx, cy, sw, pw, tilt, sample }
       {!writing && arrived && hasVoice && voicePlayer && entry && (liftReady || cassetteLift.held) ? <LiftedCassette lift={cassetteLift} label={voiceTitle} player={voicePlayer} deck={deck} /> : null}
       {entry && !isSample ? <GiveSheet visible={giving} entryId={entry.id} onClose={() => setGiving(false)} /> : null}
       {entry ? (
-        <ConfirmSheet
+        <TearOutSheet
+          entry={entry}
           visible={asking}
-          title="Tear out this page?"
-          message={`The page from ${formatDisplayDate(entry.localDate)}${entry.photoPath ? ', photo and all' : entry.voicePath ? ', voice and all' : ''} is gone for good, here and in your backup.`}
-          confirmLabel="Delete page"
-          confirmIcon="trash-outline"
           onConfirm={shred}
           onCancel={() => setAsking(false)}
         />
       ) : null}
       {/* Then you tear it out yourself: pull the strip down the middle of the page (Keep it backs out). */}
       {shredding ? <ShredAway entry={shredding} onDone={afterShred} onCancel={() => setShredding(null)} /> : null}
-    </KeyboardAvoidingView>
+    </KeyboardRoom>
   );
   return reader;
 });

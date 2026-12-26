@@ -8,7 +8,7 @@ import { EASE_IN } from './transitions';
 
 /** Only mounted after the write succeeds. The impression and the haptic land together. */
 export function ReturnStamp({ until }: { until: string }) {
-  const { colors, typography } = useTheme();
+  const { colors, typography, spacing, radii } = useTheme();
   const reduced = useReducedMotion();
   const pressed = useSharedValue(0);
   useEffect(() => {
@@ -22,9 +22,9 @@ export function ReturnStamp({ until }: { until: string }) {
   }));
   return (
     <Animated.View accessible accessibilityLabel={`Saved. Returns on ${until}`} accessibilityLiveRegion="polite"
-      style={[{ alignSelf: 'center', borderRadius: 5, padding: 3, borderColor: colors.sepia,
-        backgroundColor: colors.paperWhite, borderWidth: 1.5, maxWidth: '92%' }, style]}>
-      <View style={{ paddingHorizontal: 18, paddingVertical: 6, alignItems: 'center', borderWidth: 1, borderColor: withAlpha(colors.sepia, 0.55) }}>
+      style={[{ position: 'absolute', right: spacing.lg, bottom: spacing.lg, borderRadius: radii.panel, padding: spacing.xxs, borderColor: colors.sepia,
+        backgroundColor: colors.paperWhite, borderWidth: 1.5 }, style]}>
+      <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.xs, alignItems: 'center', borderWidth: 1, borderColor: withAlpha(colors.sepia, 0.55) }}>
         <Text style={[typography.stamp, { color: colors.sepia }]}>BACK ON</Text>
         <Text style={[typography.label, { color: colors.sepia, textAlign: 'center' }]}>{until}</Text>
       </View>

@@ -1,13 +1,19 @@
+import { tellProblem } from '../components/Notice';
 import { useRef, useState } from 'react';
-import { Alert } from 'react-native';
 import { overOurApp } from '../device/away';
+import { dropBorrowedPhoto } from '../data';
 import { openScanner, readScan } from '../ml/scan';
+
+/** A scan that isn't kept as a photo leaves no picture behind. */
+function letGo(uri: string) {
+  try { dropBorrowedPhoto(uri); } catch { /* Android clears it later. */ }
+}
 
 /** What a scan review is showing: the page, and how far reading it has got. */
 export interface ScanReviewState {
   uri: string;
   /** Downloading the page reader (0–1), reading, or done. */
-  step: { kind: 'downloading'; progress: number } | { kind: 'reading' } | { kind: 'read'; words: string };
+  step: { kind: 'downloading'; progress: number } | { kind: 'reading' } | { kind: 'read'; words: string; /** Where on the page they were found (`ScanRead`). */ marks?: readonly string[] };
 }
 
 /** How a scanned page is kept. */
@@ -40,7 +46,7 @@ export function useScanPage({ onKeep }: { onKeep: (kept: { photo: string | null;
       if (!uri) return;
       setState({ uri, step: { kind: 'reading' } });
       let shown = -1;
-      const words = await readScan(uri, (step) => {
+      const read = await readScan(uri, (step) => {
         if (current.current !== id) return;
         if (step.kind === 'reading') setState({ uri, step });
         else if (Math.floor(step.progress * 10) !== shown) {
@@ -48,12 +54,12 @@ export function useScanPage({ onKeep }: { onKeep: (kept: { photo: string | null;
           setState({ uri, step: { kind: 'downloading', progress: shown / 10 } });
         }
       }).catch(() => {
-        if (current.current === id) Alert.alert('Couldn’t read the words', 'Check your connection the first time (the page reader is downloaded once). The scan can still be kept as a photo.');
-        return '';
+        if (current.current === id) tellProblem('scanWords');
+        return { words: '', marks: [] };
       });
-      if (current.current === id) setState({ uri, step: { kind: 'read', words } });
+      if (current.current === id) setState({ uri, step: { kind: 'read', ...read } });
     } catch {
-      Alert.alert('Couldn’t scan the page', 'Try again in a moment.');
+      tellProblem('scan');
     } finally {
       setScanning(false);
     }
@@ -65,10 +71,12 @@ export function useScanPage({ onKeep }: { onKeep: (kept: { photo: string | null;
       if (!state) return;
       current.current += 1;
       onKeep({ photo: keep === 'text' ? null : state.uri, words: keep === 'photo' ? '' : words.trim() });
+      if (keep === 'text') letGo(state.uri);
       setState(null);
     },
     onCancel: () => {
       current.current += 1;
+      if (state) letGo(state.uri);
       setState(null);
     },
   };

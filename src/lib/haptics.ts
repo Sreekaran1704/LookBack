@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { playPulses } from '../../modules/lookback-haptics';
 
 /**
- * LookBack's small vocabulary of touches. On Android these are the system's own haptic effects (the crisp
+ * Lettersplus's small vocabulary of touches. On Android these are the system's own haptic effects (the crisp
  * ticks the keyboard and clock use, played by the haptics engine), not the old buzzy vibrator; on iOS the
  * matching taptic feedback. Each one means one thing, so the app feels the same everywhere:
  *

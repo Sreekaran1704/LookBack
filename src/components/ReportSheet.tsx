@@ -1,6 +1,9 @@
+import { useCouple } from '../hooks/useCouple';
+import { blockWords } from '../lib/farewells';
+import { tellProblem } from './Notice';
 import { useState } from 'react';
 import { blockFriend } from '../data/social/postman';
-import { Alert, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { REPORT_REASONS, reportPerson, type ReportReason } from '../data/social/reports';
 import { useTheme } from '../theme';
 import { PillButton } from './Buttons';
@@ -35,36 +38,39 @@ export function ReportSheet({ visible, mode, personId, name, excerpt = null, onC
     onClose();
   }
   const blocking = mode === 'block' || block;
+  const couple = useCouple();
+  const words = blockWords(name, couple.status === 'together' && couple.partner === personId);
 
   async function confirm() {
     close();
+    let blocked = false;
     try {
       const why = reason ?? (mode === 'report' ? 'other' : null);
-      if (why) await reportPerson(personId, why, excerpt);
+      // Block first: it's what keeps them safe, and a report that can't be sent (offline) must never stop it.
       if (blocking) await blockFriend(personId, name);
-      statusPill.show(why ? "Thank you. We'll look within a day" : `${name} is blocked`);
-      if (blocking) onBlocked?.();
+      blocked = blocking;
+      if (why) await reportPerson(personId, why, excerpt);
+      statusPill.show(why ? 'Reported. We read it within a day' : `${name} is blocked`);
     } catch (error) {
-      Alert.alert("That didn't go through", error instanceof Error ? error.message : String(error));
+      tellProblem(blocked ? 'reportAfterBlock' : 'report', error);
+    } finally {
+      if (blocked) onBlocked?.();
     }
   }
 
   return (
     <ConfirmSheet
       visible={visible}
-      mood="peek"
-      title={mode === 'block' ? `Block ${name}?` : `Report ${name}?`}
-      message={
-        mode === 'block'
-          ? `No pages, messages or alerts from ${name}, and they're off your friends. Unblock from You within 7 days to keep your chats; after that they're deleted. Want to tell us why? (You don't have to.)`
-          : `We read every report within a day. Only the reason and this message are sent.`
-      }
-      confirmLabel={mode === 'block' ? 'Block' : 'Report'}
+      title={mode === 'block' ? words.title : `What did ${name} do?`}
+      message={mode === 'block' ? `${words.message}\nWant to tell us why?` : 'We read it within a day. We see your reason and this message, nothing else.'}
+      danger={mode === 'block'}
+      confirmLabel={mode === 'block' ? words.confirm : block ? 'Report and block' : 'Report'}
+      cancelLabel={words.cancel}
       confirmIcon={mode === 'block' ? 'hand-left-outline' : 'flag-outline'}
       onConfirm={() => void confirm()}
       onCancel={close}
     >
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'center', marginTop: spacing.md }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md }}>
         {REPORT_REASONS.map((r) => (
           <PillButton key={r.id} label={r.label} tone={reason === r.id ? 'dark' : 'paper'} onPress={() => setReason(reason === r.id ? null : r.id)} />
         ))}
@@ -72,7 +78,7 @@ export function ReportSheet({ visible, mode, personId, name, excerpt = null, onC
       {mode === 'report' ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.md }}>
           {/* Caveat is under-measured on Android: the label takes the row's width, not its own. */}
-          <Text style={[typography.print, { color: colors.ink, flex: 1 }]}>{`Also block ${name}`}</Text>
+          <Text style={[typography.print, { color: colors.cardInk, flex: 1 }]}>{`Also block ${name}`}</Text>
           <Toggle value={block} onChange={setBlock} label={`Also block ${name}`} />
         </View>
       ) : null}

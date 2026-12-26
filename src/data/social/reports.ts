@@ -11,7 +11,7 @@ export const REPORT_REASONS: { id: ReportReason; label: string }[] = [
 ];
 
 /**
- * Tells LookBack's developer about someone (App Store rule 1.2). Pages and messages are sealed end to end, so the
+ * Tells Lettersplus's developer about someone (App Store rule 1.2). Pages and messages are sealed end to end, so the
  * server has never seen them: the report carries only the reason and the words of the messages you picked, if any.
  */
 export async function reportPerson(personId: string, reason: ReportReason, excerpt: string | null): Promise<void> {

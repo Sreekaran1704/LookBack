@@ -75,7 +75,7 @@
         simpleName="io.github.expo:expo-modules-v2-react"/>
     <dependency
         name=":@@:react-native-worklets::release"
-        simpleName="LookBack:react-native-worklets"/>
+        simpleName="Lettersplus:react-native-worklets"/>
     <dependency
         name="com.facebook.react:react-android:0.88.1:release@aar"
         simpleName="com.facebook.react:react-android"/>

@@ -12,7 +12,7 @@ import { SAMPLE_PREFIX } from '../lib/sampleIds';
  */
 
 export interface Person {
-  /** Their LookBack account id (how the two phones find each other to connect). */
+  /** Their Lettersplus account id (how the two phones find each other to connect). */
   id: string;
   name: string;
   addedAt: string;
@@ -27,6 +27,10 @@ export interface Person {
   theirCut: string | null;
   /** Your best friend: a heart beside their name. */
   best: boolean;
+  /** Stays at the top of Chatter. */
+  pinned: boolean;
+  /** Their messages arrive without a notification. */
+  muted: boolean;
 }
 export interface ReceivedLetter {
   id: string;
@@ -211,14 +215,24 @@ export const sharingRepository = {
 
   async people(): Promise<Person[]> {
     const db = await getDb();
-    const rows = await db.getAllAsync<{ id: string; name: string; added_at: string; public_key: string | null; portrait: string | null; friends: number | null; mine: string | null; theirs: string | null; best: number | null }>(
+    const rows = await db.getAllAsync<{ id: string; name: string; added_at: string; public_key: string | null; portrait: string | null; friends: number | null; mine: string | null; theirs: string | null; best: number | null; pinned: number | null; muted: number | null }>(
       'SELECT people.*, cuts.mine, cuts.theirs FROM people LEFT JOIN cuts ON cuts.person_id = people.id ORDER BY name COLLATE NOCASE',
     );
-    return rows.map((r) => ({ id: r.id, name: r.name, addedAt: r.added_at, publicKey: r.public_key, portrait: r.portrait ?? null, friends: r.friends === 1, myCut: r.mine ?? null, theirCut: r.theirs ?? null, best: r.best === 1 }));
+    return rows.map((r) => ({ id: r.id, name: r.name, addedAt: r.added_at, publicKey: r.public_key, portrait: r.portrait ?? null, friends: r.friends === 1, myCut: r.mine ?? null, theirCut: r.theirs ?? null, best: r.best === 1, pinned: r.pinned === 1, muted: r.muted === 1 }));
   },
   async setBest(id: string, best: boolean): Promise<void> {
     const db = await getDb();
     await db.runAsync('UPDATE people SET best = ? WHERE id = ?', best ? 1 : 0, id.toLowerCase());
+    changes.emit();
+  },
+  async setPinned(id: string, pinned: boolean): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('UPDATE people SET pinned = ? WHERE id = ?', pinned ? 1 : 0, id.toLowerCase());
+    changes.emit();
+  },
+  async setMuted(id: string, muted: boolean): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('UPDATE people SET muted = ? WHERE id = ?', muted ? 1 : 0, id.toLowerCase());
     changes.emit();
   },
   /** When you last removed this person (kept after they're gone), for the hellos you send them. */
@@ -648,7 +662,7 @@ export const sharingRepository = {
     changes.emit();
   },
   /** Puts back someone from the Drive backup (their key and portrait, and whether you were friends). */
-  async restorePerson(p: Omit<Person, 'myCut' | 'theirCut' | 'best'>): Promise<void> {
+  async restorePerson(p: Omit<Person, 'myCut' | 'theirCut' | 'best' | 'pinned' | 'muted'>): Promise<void> {
     const db = await getDb();
     await db.runAsync(
       `INSERT INTO people (id, name, added_at, public_key, portrait, friends) VALUES (?, ?, ?, ?, ?, ?)

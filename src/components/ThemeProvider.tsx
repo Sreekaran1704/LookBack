@@ -5,6 +5,7 @@ import { useIsFocused } from 'expo-router';
 import { settingsRepository } from '../data';
 import { DEFAULT_LOOK, layoutScale, makeTheme, motion, ThemeContext, type Look, type ThemeContextValue } from '../theme';
 import { afterCalmFrames } from './calmFrames';
+import { afterLoveOpening } from './loveOpen';
 
 /**
  * The look in two steps. `front` is the look the person chose: the page in front (and the status bar) take it at once.
@@ -107,6 +108,8 @@ const HOLD_GAP_MS = 120;
 function pump() {
   if (pumping) return;
   pumping = true;
+  // While Love view opens, no page out of sight takes its turn: each drew itself anew in the middle of the paper moving (2026-12-25, the user saw it).
+  const wait = (ms: number) => setTimeout(() => afterLoveOpening(() => afterCalmFrames(next, 800)), ms);
   const next = () => {
     const release = waiting.shift();
     if (!release) {
@@ -114,9 +117,9 @@ function pump() {
       return;
     }
     release();
-    setTimeout(() => afterCalmFrames(next, 800), HOLD_GAP_MS);
+    wait(HOLD_GAP_MS);
   };
-  setTimeout(() => afterCalmFrames(next, 800), HOLD_FIRST_MS);
+  wait(HOLD_FIRST_MS);
 }
 
 function queueRelease(release: () => void): () => void {

@@ -26,6 +26,12 @@ export async function myPublicKey(): Promise<string> {
   return (await load()).publicKey;
 }
 
+/** A new key for this phone: your chats come back to it after living on another, and your friends' phones have put its old key away. */
+export async function renewMyKey(): Promise<void> {
+  await SecureStore.setItemAsync(STORE_KEY, toBase64Url(Crypto.getRandomBytes(32)));
+  cached = null;
+}
+
 /** Signs one side of a page's connection. */
 export async function signMine(h: Handshake): Promise<string> {
   return signHandshake((await load()).secret, h);

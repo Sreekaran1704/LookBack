@@ -5,9 +5,21 @@ const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
 /** The visible folder in the person's Drive that holds the backup. */
-export const BACKUP_FOLDER = 'LookBack';
-/** What the folder was called before the app was renamed; found and renamed on the next backup. */
-const LEGACY_FOLDER = 'Yearbook';
+export const BACKUP_FOLDER = 'Lettersplus';
+/** The name of the last version people had before Lettersplus ("Letterplus" and "LetterPlus" were only ever on test phones). Its folder is renamed on the next backup. */
+const LAST_FOLDER = 'LookBack';
+/** What the folder was called before the app's renames, newest first: all found, never removed from this list. */
+const OLD_FOLDERS = ['Letterplus', 'LetterPlus', LAST_FOLDER, 'Yearbook'];
+
+/**
+ * Which of the found folders is the backup, and which others are kept in step with it. Someone's second phone that
+ * still runs LookBack can't see a folder called Lettersplus, so it makes a new "LookBack" one: that one is `older`.
+ * A "Yearbook" folder beside a newer one was always ignored, and still is.
+ */
+export function pickFolder(files: readonly RemoteFile[]): { main: RemoteFile | undefined; older: RemoteFile[] } {
+  const main = [BACKUP_FOLDER, ...OLD_FOLDERS].map((name) => files.find((f) => f.name === name)).find(Boolean);
+  return { main, older: files.filter((f) => f !== main && (f.name === LAST_FOLDER || f.name === BACKUP_FOLDER)) };
+}
 
 export interface TokenSource {
   get(): Promise<string>;
@@ -21,8 +33,8 @@ export interface RemoteFile {
 }
 
 export interface DriveStore {
-  /** Finds the backup folder, creating it on first use. Returns its id. */
-  ensureFolder(): Promise<string>;
+  /** Finds the backup folder, creating it on first use. `older`: folders another phone's older app still backs up to. */
+  ensureFolder(): Promise<{ id: string; older: string[] }>;
   list(folderId: string): Promise<RemoteFile[]>;
   readText(fileId: string): Promise<string>;
   readBytes(fileId: string): Promise<Uint8Array>;
@@ -52,10 +64,10 @@ export function createDriveStore(tokens: TokenSource): DriveStore {
     async ensureFolder() {
       // With the drive.file scope only folders this app created are visible, so this never matches someone else's folder.
       const found = await request(
-        query(`(name = '${BACKUP_FOLDER}' or name = '${LEGACY_FOLDER}') and mimeType = '${FOLDER_MIME}' and trashed = false`),
+        query(`(${[BACKUP_FOLDER, ...OLD_FOLDERS].map((name) => `name = '${name}'`).join(' or ')}) and mimeType = '${FOLDER_MIME}' and trashed = false`),
       );
       const { files } = (await found.json()) as { files?: RemoteFile[] };
-      const existing = files?.find((f) => f.name === BACKUP_FOLDER) ?? files?.[0];
+      const { main: existing, older } = pickFolder(files ?? []);
       if (existing) {
         // A backup made before the rename: give the folder the new name, keep its contents.
         if (existing.name !== BACKUP_FOLDER) {
@@ -65,14 +77,14 @@ export function createDriveStore(tokens: TokenSource): DriveStore {
             body: JSON.stringify({ name: BACKUP_FOLDER }),
           });
         }
-        return existing.id;
+        return { id: existing.id, older: older.map((f) => f.id) };
       }
       const created = await request(`${API}/files?fields=id`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: BACKUP_FOLDER, mimeType: FOLDER_MIME }),
       });
-      return ((await created.json()) as { id: string }).id;
+      return { id: ((await created.json()) as { id: string }).id, older: [] };
     },
 
     async list(folderId) {

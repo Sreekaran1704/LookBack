@@ -1,77 +1,93 @@
-import { portraitTarget } from './keepsakeTargets';
+import type { Href } from 'expo-router';
+import { charmAway, charmSpot, portraitTarget } from './keepsakeTargets';
 import { CouplePortraits, useHomePartner } from './Couple';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
-import { useMemo, useRef, type ComponentProps, type ComponentRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router } from '../lib/router';
+import { useMemo, useRef, type ComponentProps, useState } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import type { Entry } from '../data';
 import { useCapsules } from '../hooks/useCapsules';
+import { laterNow } from '../lib/yourThings';
 import { recentDays, streaks } from '../lib/calendar';
 import { atLocalTime, formatDayMonth, formatDisplayDate, greetingFor, parseLocalDate } from '../lib/dates';
 import { useCharms } from '../hooks/useCharms';
 import { monthName } from '../lib/yearSpread';
 import { useTheme, withAlpha } from '../theme';
-import { GOLD, GOLD_DARK, GOLD_LIGHT, WALNUT_DARK } from '../theme/keepsake';
-import { CharmInPlace } from './KeepsakeReveal';
+import { CharmInRow, WITH_FACE } from './KeepsakeReveal';
+import { openLetter } from './letterFlight';
 import { holdPager } from './pagerPosition';
+import { useSettled } from './opening';
 import { PersonSeal } from './PersonSeal';
+import { useLinesHeight } from '../hooks/useFit';
+import { useWindowDimensions } from '../hooks/useWindowDimensions';
+import { coinFit } from '../theme/fit';
+import { barFace, StampCoin, StampsCard, WaitingCoin } from './StampCoin';
 import { useFriendNumber } from '../hooks/useSharing';
 import { PressableScale } from './PressableScale';
-import type { IconName } from './Buttons';
-import { BarBadge, BarCard, DESK_RULE_INSET, HAND_TAIL, Panel, useInkCard } from './Screen';
-import { notchHaptic } from '../lib/haptics';
+import { ListGroup, ListRow } from './ListParts';
+import { DESK_RULE_INSET, HAND_TAIL } from './Screen';
+import { notchHaptic, pressHaptic, releaseHaptic } from '../lib/haptics';
 
 /** The pieces of Home: the date and a hello at the top, the strip of days (with this month's charms), and the tiles. */
 
 /**
- * The top of Home: today's date big in gilt ("4 December"), "good morning, Sree" under it, and your portrait on the
- * right (it opens You).
+ * The top of Home: today's date ("4 December"), "Good morning, Sree" under it, and your portrait on the right. This is
+ * context, not the point of the page, so it stays smaller than the letter below it (CLAUDE.md, "Emphasis").
  */
 export function HomeGreeting({ today, name, portrait }: { today: string; name: string; portrait: string | null }) {
   // Couple view: your partner's portrait beside yours.
   const partner = useHomePartner();
   const { colors, typography, spacing } = useTheme();
-  const worn = useCharms().placed.some((a) => a.category === 2);
   const hello = `${greetingFor(new Date().getHours())}${name ? `, ${name}` : ''}`;
   const friendNumber = useFriendNumber();
+  const lines = useLinesHeight(typography.headline, typography.caption);
+  const size = Math.round(lines * PORTRAIT_SHARE);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text numberOfLines={1} adjustsFontSizeToFit accessibilityRole="header" style={[typography.title, styles.emboss, { fontFamily: typography.label.fontFamily, fontVariant: ['lining-nums'], color: colors.giltBright }]}>
+      <View style={{ flex: 1, gap: spacing.xxs }}>
+        <Text numberOfLines={1} adjustsFontSizeToFit accessibilityRole="header" style={[typography.headline, { fontFamily: typography.label.fontFamily, fontVariant: ['lining-nums'], color: colors.giltBright }]}>
           {formatDayMonth(today)}
           {HAND_TAIL}
         </Text>
         <Text numberOfLines={2} style={[typography.caption, { color: colors.onDeskMuted }]}>{hello}</Text>
       </View>
-      <PressableScale onPress={() => router.push('/portrait')} accessibilityRole="button" accessibilityLabel="Your portrait">
-        <View ref={portraitTarget} collapsable={false} style={{ padding: 2, borderRadius: 6, borderWidth: 1, borderColor: worn ? colors.gilt : 'transparent' }}>
+      <PressableScale onPress={() => router.push('/portrait')} accessibilityRole="button" accessibilityLabel="Your character">
+        <View ref={portraitTarget} collapsable={false}>
           {partner
-            ? <CouplePortraits name={name} portrait={portrait} partner={partner} size={60} frame={friendNumber} />
-            : <PersonSeal name={name || 'you'} portrait={portrait} size={72} personal frame={friendNumber} />}
+            ? <CouplePortraits name={name} portrait={portrait} partner={partner} height={lines * PAIR_SHARE} />
+            : <PersonSeal name={name || 'you'} portrait={portrait} size={size} personal painted frame={friendNumber} />}
         </View>
       </PressableScale>
     </View>
   );
 }
 
+/** Your portrait, as a share of the two lines it stands beside. */
+const PORTRAIT_SHARE = 0.84;
+/** The two of you: the stamp is as tall as the lines, and the heads and heart stand out over it. */
+const PAIR_SHARE = 1.12;
+
 /** The strip shows exactly this many whole days (its width is shared out among them), and each day's coin. */
 const DAYS_SHOWN = 7;
-const DAY_W_GUESS = 44;
-const COIN = 32;
-/** This month's keepsake, at the streak card's top right: quieter than the run beside it and your portrait above. */
-const KEEPSAKE_SIZE = 50;
 const MIN_DAYS = 30;
 const MAX_DAYS = 730;
 const WEEKDAY = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 /**
- * The streak, on a leather card: your best run on the left and this month's charms as a tiny diary on the right (it
- * opens Charms), then every day since your first page as a sideways strip of day tiles (today at the right end, where
- * it opens). Written days are gold-stamped, days written in a row are chained into one bar, and the run's latest day
- * carries a flame and the run's count. Tap a day to open it (today: write it).
+ * The streak, on a card (leather by lamplight, pale paper by day): your run on the left and this month's charm on the right (it opens Charms), then every
+ * day since your first page as a sideways strip (today at the right end, where it opens). Only what you earned shows:
+ * written days are coins, days in a row are joined by a bar, the run's latest day carries a flame. A missed day is just
+ * its number, and a run of none is never announced. Tap a day to open it (today: write it); anywhere else opens the year's calendar.
  */
 export function HomeDays({ entries, today }: { entries: readonly Entry[]; today: string }) {
-  const { typography, spacing, card } = useTheme();
+  const theme = useTheme();
+  const { typography, spacing, colors } = theme;
+  // This month's keepsake is as tall as the run and the line under it, quieter than both; what you wear is seen close, so it can still be made out (the user: the chain got lost, then a big one shouted).
+  const inPlace = useAnimatedStyle(() => ({ opacity: charmAway.get() ? 0 : 1 }));
+  const keepsakeSize = Math.round(useLinesHeight(typography.cardTitle, typography.small));
+  // Leather by lamplight; by day pale card paper (the dark leather outweighed the letter above it, the user's call).
+  const card = theme.dark ? theme.card : { ink: colors.cardInk, inkMuted: colors.cardMuted, gilt: theme.coin.face };
   const byDate = useMemo(() => new Map(entries.map((e) => [e.localDate, e])), [entries]);
   const dates = useMemo(() => entries.map((e) => e.localDate), [entries]);
   const { current, longest } = useMemo(() => streaks(dates, today), [dates, today]);
@@ -80,162 +96,138 @@ export function HomeDays({ entries, today }: { entries: readonly Entry[]; today:
     const since = first ? Math.round((atLocalTime(today, 12).getTime() - atLocalTime(first, 12).getTime()) / 86_400_000) + 1 : 0;
     return recentDays(dates, today, Math.min(MAX_DAYS, Math.max(MIN_DAYS, since)));
   }, [dates, today]);
+  const settled = useSettled();
+  const latest = useMemo(() => [...days].reverse(), [days]);
   const { month } = parseLocalDate(today);
   const keepsake = useCharms().items.find((a) => a.key === today.slice(0, 7));
-  const strip = useRef<ComponentRef<typeof ScrollView>>(null);
   const notch = useRef<number | null>(null);
   // Seven whole days, never a sliver: the strip's width (less its side padding) is shared out among them, and it
   // stops on a whole day (the review found the first day cut off).
-  const [stripW, setStripW] = useState(0);
   const pad = spacing.lg - DESK_RULE_INSET - 1;
+  const aside = DESK_RULE_INSET + 1 + pad;
+  // As wide as the card leaves it, known before it is measured, or the whole strip would be laid out twice.
+  const { width } = useWindowDimensions();
+  const [stripW, setStripW] = useState(width - spacing.gutter * 2 - aside * 2);
   // The padding sits outside the scrolling window, so the window is exactly seven days wide (padding inside it showed
   // a sliver of an eighth day at the left edge).
-  const DAY_W = stripW > 0 ? stripW / DAYS_SHOWN : DAY_W_GUESS;
+  const DAY_W = stripW / DAYS_SHOWN;
+  const fit = coinFit(DAY_W);
+  const { size: COIN, ...coinIs } = fit;
+  const coinBox = [styles.coin, { width: COIN, height: COIN, borderRadius: COIN }];
+  const coinNumber = [typography.stamp, styles.coinNumber, { fontSize: coinIs.number, lineHeight: coinIs.number * 1.3 }];
   // Where the run ends: today once it's written, otherwise yesterday (the run still stands until today is over).
   const runEnd = current === 0 ? null : byDate.has(today) ? today : days[days.length - 2]?.date ?? null;
+  const openCalendar = () => router.push({ pathname: '/calendar/[year]', params: { year: today.slice(0, 4) } });
   const best = Math.max(longest, current);
-  const goldText = { color: WALNUT_DARK };
+  const run = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
+  const headline = current > 0 ? `${run(current)} in a row` : `Your best · ${run(best)}`;
+  const support = current === 0 ? null : best > current ? `Your best · ${run(best)}` : current > 1 ? 'Your best run yet' : 'Write tomorrow to make it two';
   return (
-    <Panel desk style={{ paddingLeft: 0, paddingRight: 0, paddingTop: spacing.lg, paddingBottom: spacing.md, gap: spacing.md }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg }}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={[typography.stamp, { color: card.gilt }]}>WRITING STREAK</Text>
-          {/* The run in big lining figures, the words beside it. */}
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>
-            <Text style={[typography.title, { color: card.ink, fontSize: 46, lineHeight: 52, fontVariant: ['lining-nums'], paddingRight: 0 }]}>{current}</Text>
-            <Text numberOfLines={1} style={[typography.label, { color: card.ink, flex: 1 }]}>{`${current === 1 ? 'day' : 'days'} in a row${HAND_TAIL}`}</Text>
-          </View>
-          <Text style={[typography.small, { color: card.inkMuted, fontVariant: ['lining-nums'] }]}>
-            {best > current ? `Your best · ${best} days` : current > 1 ? 'Your best run yet' : 'Write tomorrow to make it two'}
-          </Text>
+    <StampsCard style={{ paddingLeft: 0, paddingRight: 0, paddingTop: spacing.lg, paddingBottom: spacing.md, gap: spacing.md }}>
+      {/* The whole card opens the year's calendar; the charm and the written days, over it, open themselves. */}
+      <Pressable onPress={openCalendar} onPressIn={pressHaptic} onPressOut={releaseHaptic} unstable_pressDelay={40} accessibilityRole="button" accessibilityLabel={`${headline}. See every day of ${today.slice(0, 4)}`}
+        style={({ pressed }) => [StyleSheet.absoluteFill, { backgroundColor: pressed ? withAlpha(card.ink, 0.07) : 'transparent' }]} />
+      <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg }}>
+        <View pointerEvents="none" style={{ flex: 1, gap: spacing.xxs }}>
+          <Text style={[typography.stamp, { color: theme.dark ? card.gilt : card.inkMuted }]} accessibilityLabel="Stamps, the days in a row you have written">STAMPS</Text>
+          <Text numberOfLines={2} style={[typography.cardTitle, { color: card.ink }]}>{`${headline}${HAND_TAIL}`}</Text>
+          {support ? <Text style={[typography.small, { color: card.inkMuted }]}>{support}</Text> : null}
         </View>
         {/* This month's keepsake, standing free on the leather; it opens Keepsakes. */}
         <PressableScale onPress={() => router.navigate('/keepsakes')} accessibilityRole="button" hitSlop={8}
-          accessibilityLabel={`${monthName(month)}'s ${keepsake?.title ?? 'mystery charm'}. See your charms`}
-          style={{ alignItems: 'center', gap: 2 }}>
-          {keepsake ? <CharmInPlace item={keepsake} size={KEEPSAKE_SIZE} alone /> : <Text style={[typography.title,{color:card.gilt}]}>?</Text>}
-          <Text style={[typography.stamp, { color: card.inkMuted, fontSize: 10, lineHeight: 13, fontVariant: ['lining-nums'] }]}>{keepsake ? `${keepsake.progress} OF ${keepsake.goal}` : 'MYSTERY'}</Text>
+          accessibilityLabel={`${monthName(month)}'s ${keepsake?.title ?? 'mystery charm'}${keepsake ? `, ${keepsake.progress} of ${keepsake.goal} days` : ''}. See your charms`}>
+          {keepsake ? <Animated.View ref={charmSpot} collapsable={false} style={inPlace}><CharmInRow item={keepsake} size={keepsakeSize} around={WITH_FACE} /></Animated.View> : <Text style={[typography.title,{color:card.gilt}]}>?</Text>}
         </PressableScale>
       </View>
-      <ScrollView
-        ref={strip}
-        // A new length (pages from an earlier start restored or removed) builds the strip afresh: Android keeps the old
-        // scroll position when the content shrinks, which left the strip scrolled past its end, blank.
-        // …and so does a new day width (known once the strip is measured), for the same reason.
-        key={`${days.length}:${Math.round(DAY_W * 10)}`}
+      <FlatList
+        // Today first, turned round: it opens on today by itself, and only the days near the window are built (every day since your first page was, twice, as Home opened).
+        data={latest}
+        inverted
         horizontal
-        style={{ marginHorizontal: DESK_RULE_INSET + 1 + pad, overflow: 'hidden' }}
+        keyExtractor={(day) => day.date}
+        initialNumToRender={DAYS_SHOWN + 1}
+        maxToRenderPerBatch={DAYS_SHOWN}
+        windowSize={settled ? 5 : 1}
+        getItemLayout={(_, index) => ({ length: DAY_W, offset: DAY_W * index, index })}
+        style={{ marginHorizontal: aside, overflow: 'hidden' }}
         onLayout={(e) => { const w = e.nativeEvent.layout.width; if (Math.abs(w - stripW) > 0.5) setStripW(w); }}
         snapToInterval={DAY_W}
         decelerationRate="fast"
         showsHorizontalScrollIndicator={false}
-        onContentSizeChange={() => strip.current?.scrollToEnd({ animated: false })}
         // A sideways drag here moves the days, not the page: hold the page slider while a finger is down.
         onTouchStart={() => holdPager(true)}
         onTouchEnd={() => holdPager(false)}
         onTouchCancel={() => holdPager(false)}
         onMomentumScrollEnd={() => holdPager(false)}
-        // A notch for each day passing under the finger, like a dial (none on the first layout's jump to the end).
+        // A notch for each day passing under the finger, like a dial.
         scrollEventThrottle={16}
         onScroll={(e) => {
           const at = Math.round(e.nativeEvent.contentOffset.x / DAY_W);
           if (notch.current !== null && at !== notch.current) notchHaptic();
           notch.current = at;
         }}
-        contentContainerStyle={{ paddingTop: 2, paddingBottom: 4 }}
-      >
-        {days.map((day, i) => {
+        contentContainerStyle={{ paddingTop: spacing.xxs, paddingBottom: spacing.xs }}
+        renderItem={({ item: day, index }) => {
           const entry = byDate.get(day.date);
           const { day: n, month: m } = parseLocalDate(day.date);
-          const onPress = entry ? () => router.push(`/memory/${entry.id}`) : day.today ? () => router.push('/entry') : undefined;
+          const onPress = entry ? () => router.push(`/memory/${entry.id}`) : day.today ? () => openLetter() : openCalendar;
           const top = n === 1 ? monthName(m).slice(0, 3).toUpperCase() : WEEKDAY[atLocalTime(day.date, 12).getDay()];
-          const joinedBefore = day.written && days[i - 1]?.written;
-          const joinedAfter = day.written && days[i + 1]?.written;
+          const joinedBefore = day.written && latest[index + 1]?.written;
+          const joinedAfter = day.written && latest[index - 1]?.written;
           const flame = day.date === runEnd;
           return (
-            <Pressable key={day.date} onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : 'text'}
+            <Pressable onPress={onPress} accessibilityRole="button"
               accessibilityLabel={`${formatDisplayDate(day.date)}${day.written ? ', written' : day.today ? ', today' : ''}${flame ? `, ${current} days in a row` : ''}`}
-              style={({ pressed }) => ({ width: DAY_W, alignItems: 'center', gap: 6, transform: [{ scale: pressed ? 0.94 : 1 }] })}>
-              <Text style={[typography.stamp, { fontSize: 10, lineHeight: 13, letterSpacing: 1, color: n === 1 || day.today ? card.gilt : card.inkMuted }]}>{top}</Text>
+              style={({ pressed }) => ({ width: DAY_W, alignItems: 'center', gap: spacing.xs, transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+              <Text style={[typography.stampSmall, { letterSpacing: 1, color: n === 1 || day.today ? card.ink : card.inkMuted }]}>{top}</Text>
               <View style={{ alignSelf: 'stretch', height: COIN, alignItems: 'center', justifyContent: 'center' }}>
-                {/* The tooled rule running through the days: a gold bar where days are written in a row. */}
-                <View style={{ position: 'absolute', left: 0, right: 0, top: COIN / 2 - 0.5, height: 1, backgroundColor: withAlpha(card.gilt, 0.22) }} />
-                {joinedBefore ? <View style={{ position: 'absolute', left: 0, width: '50%', top: COIN / 2 - 1.5, height: 3, backgroundImage: GOLD_BAR }} /> : null}
-                {joinedAfter ? <View style={{ position: 'absolute', right: 0, width: '50%', top: COIN / 2 - 1.5, height: 3, backgroundImage: GOLD_BAR }} /> : null}
+                {/* Days written in a row are joined by a bar; nothing is drawn between the others. */}
+                {joinedBefore ? <View style={{ position: 'absolute', left: 0, width: '50%', top: (COIN - coinIs.bar) / 2, height: coinIs.bar, backgroundImage: barFace(theme.coin) }} /> : null}
+                {joinedAfter ? <View style={{ position: 'absolute', right: 0, width: '50%', top: (COIN - coinIs.bar) / 2, height: coinIs.bar, backgroundImage: barFace(theme.coin) }} /> : null}
                 {day.written ? (
-                  // Written: a struck gold coin, its number stamped in.
-                  <View style={[styles.coin, { backgroundImage: GOLD_COIN, boxShadow: `0px 2px 3px ${withAlpha(WALNUT_DARK, 0.65)}, inset 0px 1px 0px ${withAlpha(GOLD_LIGHT, 0.9)}` }]}>
-                    <View style={[StyleSheet.absoluteFill, { margin: 3, borderRadius: COIN, borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(WALNUT_DARK, 0.35) }]} />
-                    {flame ? <Ionicons name="flame" size={14} color={WALNUT_DARK} /> : <Text style={[typography.stamp, styles.coinNumber, goldText]}>{n}</Text>}
-                  </View>
+                  <StampCoin fit={fit} day={n} flame={flame} />
                 ) : day.today ? (
-                  // Today, not yet written: a gilt ring waiting for its coin.
-                  <View style={[styles.coin, { borderWidth: 1.5, borderColor: card.gilt, backgroundColor: withAlpha(card.gilt, 0.1) }]}>
-                    <Ionicons name="add" size={16} color={card.gilt} />
-                  </View>
+                  // Today, not yet written: a ring waiting for its coin (Write is the bar's job, so no plus here).
+                  <WaitingCoin size={COIN} ink={card.gilt}>
+                    <Text allowFontScaling={false} style={[coinNumber, { color: card.ink }]}>{n}</Text>
+                  </WaitingCoin>
                 ) : (
-                  // Missed: pressed blind into the leather.
-                  <View style={[styles.coin, { width: COIN - 6, height: COIN - 6, backgroundColor: withAlpha(WALNUT_DARK, 0.35), boxShadow: `inset 0px 1px 2px ${withAlpha(WALNUT_DARK, 0.7)}, 0px 1px 0px ${withAlpha(GOLD_LIGHT, 0.08)}` }]}>
-                    <Text style={[typography.stamp, styles.coinNumber, { color: card.inkMuted, fontSize: 12 }]}>{n}</Text>
+                  // Missed: only its number, on the leather (no empty hole).
+                  <View style={coinBox}>
+                    <Text allowFontScaling={false} style={[coinNumber, { color: card.inkMuted, fontSize: coinIs.missed }]}>{n}</Text>
                   </View>
                 )}
               </View>
             </Pressable>
           );
-        })}
-      </ScrollView>
-    </Panel>
+        }}
+      />
+    </StampsCard>
   );
 }
 
-/** Polished gold for the coins (lit from the top left) and the bar that joins a run. */
-const GOLD_COIN = `radial-gradient(circle at 35% 30%, ${GOLD_LIGHT} 0%, ${GOLD} 55%, ${GOLD_DARK} 100%)`;
-const GOLD_BAR = `linear-gradient(180deg, ${GOLD_LIGHT} 0%, ${GOLD} 50%, ${GOLD_DARK} 100%)`;
-
-/** A tile made like the bottom bar: a gilt-ringed badge, a title, and a line under it. */
-function Tile({ icon, title, line, label, onPress }: { icon: IconName; title: string; line: string; label: string; onPress: () => void }) {
-  const { typography, spacing, sizes } = useTheme();
-  const bar = useInkCard();
-  return (
-    <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={{ flex: 1 }}>
-      <BarCard style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg }}>
-        <BarBadge size={sizes.icon * 1.9}>
-          <Ionicons name={icon} size={sizes.icon} color={bar.accent} />
-        </BarBadge>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text numberOfLines={1} style={[typography.heading, { color: bar.ink, fontSize: 24, lineHeight: 28 }]}>{`${title} `}</Text>
-          <Text numberOfLines={2} style={[typography.caption, { color: bar.muted, fontSize: 15, lineHeight: 20 }]}>{line}</Text>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color={bar.muted} />
-      </BarCard>
-    </PressableScale>
-  );
-}
-
-/**
- * For later: a letter to your future self, and (only once the year is bound, at wrapped time) your year as a little
- * book. Each tile is a full-width row.
- */
 export type LookbackTile = { key: string; icon: ComponentProps<typeof Ionicons>['name']; title: string; line: string; label: string; onPress: () => void };
 
+/**
+ * The foot of Home: your year (only once it's bound, at wrapped time), pages to look back on, and a letter for later.
+ * The quietest thing on the page, so plain rows in one card, the same as You's.
+ */
 export function HomeTiles({ today, reviewYear, lookbacks = [] }: { today: string; reviewYear: number | undefined; lookbacks?: readonly LookbackTile[] }) {
-  const { spacing } = useTheme();
-  const sealed = useCapsules().filter((c) => c.opensOn > today).length;
+  const later = laterNow(useCapsules(), today);
   return (
-    <View style={{ gap: spacing.md }}>
-      {lookbacks.map((t) => <Tile key={t.key} icon={t.icon} title={t.title} line={t.line} label={t.label} onPress={t.onPress} />)}
-      <Tile icon="mail-outline" title="Future me" line={sealed ? `${sealed} sealed · write another` : 'Seal a letter for a day to come'}
-        label="Write a letter to your future self" onPress={() => router.push('/capsule/new')} />
+    <ListGroup>
       {reviewYear !== undefined ? (
-        <Tile icon="book-outline" title={`Your ${reviewYear}`} line="Bound and ready to open" label={`Open your ${reviewYear}, bound`}
-          onPress={() => router.push(`/review/${reviewYear}`)} />
+        <ListRow icon="book-outline" label={`Your ${reviewYear}`} sub="Bound and ready to open" onPress={() => router.push(`/review/${reviewYear}`)} />
       ) : null}
-    </View>
+      {lookbacks.map((t) => <ListRow key={t.key} icon={t.icon} label={t.title} hint={t.label} sub={t.line} onPress={t.onPress} />)}
+      {/* A letter that's here already leads the page, so this row doesn't say it again. */}
+      <ListRow icon="time-outline" label="Later" hint="letters to your future self" sub={later.here ? undefined : later.line ?? 'Seal a letter for a day to come'}
+        onPress={() => router.push(later.here ? '/future' : later.href as Href)} />
+    </ListGroup>
   );
 }
 
 const styles = StyleSheet.create({
-  coin: { width: COIN, height: COIN, borderRadius: COIN, alignItems: 'center', justifyContent: 'center' },
-  coinNumber: { fontSize: 14, lineHeight: 18, letterSpacing: 0, fontVariant: ['lining-nums'], paddingRight: 0 },
-  emboss: { textShadowColor: 'rgba(0, 0, 0, 0.55)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 0 },
+  coin: { alignItems: 'center', justifyContent: 'center' },
+  coinNumber: { letterSpacing: 0, fontVariant: ['lining-nums'], paddingRight: 0 },
 });

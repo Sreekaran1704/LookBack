@@ -1,4 +1,5 @@
 import type { TextStyle } from 'react-native';
+import { STATUS } from './roles';
 import { withAlpha } from './yearColors';
 
 /**
@@ -23,8 +24,6 @@ const palette = {
   letteringFaint: 'rgba(233, 221, 192, 0.46)',
   leatherInk: '#14201A',
   wax: '#7A231C',
-  /** Replaced by papers.ts' WINE in `makeTheme`. */
-  wine: '#6A1030',
   /** The person's own words are blue-black ink; replies to the past self are sepia. */
   inkBlue: '#23304A',
   sepia: '#6B2A22',
@@ -48,10 +47,6 @@ const palette = {
   leather: '#1F3A2E',
   leatherDeep: '#17291F',
   lamp: '#FFB866',
-  amber: '#F5B23C',
-  amberInk: '#3D2600',
-  green: '#2DB86A',
-  greenInk: '#FFFFFF',
   metal: '#9AA3AD',
   metalLight: '#D9DEE3',
   white: '#FFFFFF',
@@ -62,16 +57,25 @@ export interface ColorTokens {
   /** The desk / journal page behind everything. */
   desk: string;
   deskDeep: string;
-  /** Paper card that groups content. Paper: text on it uses `ink`, never `onDesk`. */
+  /** A card that groups content: a brighter sheet of the page by day, a little lighter than the page by lamplight. Text on it uses `cardInk`. */
   panel: string;
-  /** Round buttons and quiet pills (paper discs; text on them uses `ink`). */
+  /** A sheet above the cards: by lamplight a step lighter than `panel`, by day the same. */
+  raised: string;
+  /** Pale paper in both tones, for a thing that is paper (a received letter, a kept page). Text on it uses `ink`. */
+  sheet: string;
+  /** Round buttons and quiet pills (made like the cards). */
   control: string;
-  /** Main buttons on the page, the bar and bar-paper sheets: wine by day, the paper's strong shade by lamplight. */
+  /** Text on `panel`, `raised`, `control` and the bar: dark by day, soft light by lamplight; a quieter one; what a person writes there; a hairline. */
+  cardInk: string;
+  cardMuted: string;
+  cardHand: string;
+  cardLine: string;
+  /** Main buttons on the page, the bar and bar-paper sheets: the paper's accent (roles.ts). */
   primary: string;
   onPrimary: string;
-  /** The accent on pale paper cards, which stay pale by lamplight: wine in both tones, and the lettering on it. */
-  wine: string;
-  onWine: string;
+  /** A filled button and its lettering. By day the accent itself; by lamplight a deep shade of it, since the pale one glares over an area. */
+  fill: string;
+  onFill: string;
   hairline: string;
   /** Paper objects. Stay light in dark mode (dimmed cream under the lamp). */
   paper: string;
@@ -92,12 +96,12 @@ export interface ColorTokens {
   onDeskMuted: string;
   /** Counts next to titles ("Memories 56"). */
   onDeskFaint: string;
-  amber: string;
-  onAmber: string;
   green: string;
   onGreen: string;
   /** Something to fix (a time out of range): a deep red by day, a softer one by lamplight. */
   warn: string;
+  /** Lettering on a red button (one that deletes). */
+  onWarn: string;
   metal: string;
   metalLight: string;
   lamp: string;
@@ -110,10 +114,6 @@ export interface ColorTokens {
   /** Thin line around the buddy's white sticker edge, so it separates from any page. */
   buddyOutline: string;
   /** The wooden cupboard the year diaries stand in: frame, shelf tops, back panel, deep shadow inside. */
-  wood: string;
-  woodLight: string;
-  woodDark: string;
-  woodDeep: string;
   /** Handwriting on the cupboard's back panel (the diaries' age lines). */
   cupboardLabel: string;
   /** Grain overlay color. */
@@ -139,11 +139,17 @@ export const lightColors: ColorTokens = {
   desk: palette.leather,
   deskDeep: palette.leatherDeep,
   panel: palette.page,
+  raised: palette.page,
+  sheet: palette.page,
   control: palette.page,
+  cardInk: palette.ink,
+  cardMuted: palette.inkMuted,
+  cardHand: palette.inkBlue,
+  cardLine: palette.ruleLine,
   primary: palette.gilt,
   onPrimary: palette.leatherInk,
-  wine: palette.wine,
-  onWine: palette.pageBright,
+  fill: palette.leatherInk,
+  onFill: palette.leatherInk,
   hairline: palette.inkFaint,
   paper: palette.page,
   paperWhite: palette.pageBright,
@@ -161,11 +167,10 @@ export const lightColors: ColorTokens = {
   onDesk: palette.ink,
   onDeskMuted: 'rgba(42, 33, 24, 0.82)',
   onDeskFaint: 'rgba(42, 33, 24, 0.45)',
-  amber: palette.amber,
-  onAmber: palette.amberInk,
-  green: palette.green,
-  onGreen: palette.greenInk,
-  warn: '#B23A2A',
+  green: STATUS.day.done,
+  onGreen: STATUS.day.onDone,
+  warn: STATUS.day.warn,
+  onWarn: STATUS.day.onWarn,
   metal: palette.metal,
   metalLight: palette.metalLight,
   lamp: palette.lamp,
@@ -176,10 +181,6 @@ export const lightColors: ColorTokens = {
   buddyNose: palette.buddyNose,
   buddyOutline: palette.buddyOutline,
   // A dark walnut bookcase, so the leather volumes stand on something as old and quiet as they are.
-  wood: '#5A3A24',
-  woodLight: '#7A5234',
-  woodDark: '#3A2416',
-  woodDeep: '#24160D',
   cupboardLabel: '#E9DDC0',
   grain: palette.black,
   shadowBase: '#4A3A28',
@@ -196,7 +197,12 @@ export const lightColors: ColorTokens = {
 /** Lamplight: the same diary at night. The leather is deeper, the pages and the gold a little dimmer. */
 export const darkColors: ColorTokens = {
   ...lightColors,
-  warn: '#F08A72',
+  // The pages are dimmer, so what is printed small on them is a little darker.
+  inkMuted: '#5C5142',
+  warn: STATUS.night.warn,
+  onWarn: STATUS.night.onWarn,
+  green: STATUS.night.done,
+  onGreen: STATUS.night.onDone,
   panel: palette.pageLamp,
   control: palette.pageLamp,
   primary: palette.giltLamp,
@@ -210,10 +216,6 @@ export const darkColors: ColorTokens = {
   onDeskMuted: 'rgba(227, 215, 188, 0.82)',
   onDeskFaint: 'rgba(227, 215, 188, 0.44)',
   shadowBase: palette.black,
-  wood: '#4A2F1D',
-  woodLight: '#644329',
-  woodDark: '#2E1C11',
-  woodDeep: '#1C1109',
   cupboardLabel: '#DDD0B2',
   scrim: 'rgba(0, 0, 0, 0.6)',
   gilt: palette.giltLamp,
@@ -345,33 +347,51 @@ const serif = (size: number, lineHeight: number, family: string, letterSpacing =
   fontVariant: ['lining-nums'],
 });
 
+/**
+ * The type scale. Each step does one job and is plainly different from the next, so a difference in size always means
+ * something: title 40 (the page) · heading 28 (a sheet, a section) · cardTitle 21 (a card) · print 18 (what you read) ·
+ * caption / small 16 (what helps) · fine 13 (times, counts, weekday letters). Reading text has lines 1.5 times its size; one-line
+ * labels and titles stay tight. A screen never sets its own size (`__tests__/typography.test.ts`).
+ */
 export const typography = {
   /** Page titles: gilt italic, like a name tooled on the cover. */
   title: serif(40, 46, GILT_ITALIC),
   /** Title on narrow phones, so title, count and buttons still share one line. */
   titleNarrow: serif(34, 40, GILT_ITALIC),
-  heading: serif(28, 32, GILT_ITALIC),
+  heading: serif(28, 34, GILT_ITALIC),
   headline: serif(30, 36, GILT_ITALIC),
   month: serif(32, 38, GILT_ITALIC),
+  /** The line that says what a card is about, one step above its labels. */
+  cardTitle: serif(21, 27, GILT, 0.4),
   /** Buttons and short labels. */
   label: serif(18, 22, GILT, 0.4),
   /** Quiet printed notes on the leather or a page: subtitles, help text, dates. */
-  caption: serif(17, 24, PRINT),
+  caption: serif(16, 24, PRINT),
   /** Small tooled capitals ("RETURNED TO YOU TODAY", "MMXXVI"). */
   stamp: serif(13, 16, GILT, 2.4),
   stampLarge: serif(20, 24, GILT, 2.8),
   albumYear: serif(32, 38, GILT),
   /** Printed text on a page or the leather (settings rows, notes), upright and italic. */
-  print: serif(18, 24, PRINT),
-  printItalic: serif(18, 24, PRINT_ITALIC),
+  print: serif(18, 27, PRINT),
+  printItalic: serif(18, 27, PRINT_ITALIC),
   /** The person's own words, in their hand. */
   hand: hand(24, 28),
   handSmall: serif(15, 20, PRINT_ITALIC),
   handLarge: hand(32, 36, BOLD),
-  body: hand(22, 28, MEDIUM),
-  bodyStrong: hand(22, 28, BOLD),
+  body: hand(22, 30, MEDIUM),
+  bodyStrong: hand(22, 30, BOLD),
   ticket: hand(23, 26),
-  small: serif(16, 22, PRINT),
+  small: serif(16, 24, PRINT),
+  /** The smallest step: times, counts, weekday letters. Never a sentence. */
+  fine: serif(13, 18, PRINT),
+  /** A label where 18 is too loud: a chip, a tab, who said it. */
+  labelSmall: serif(15, 20, GILT, 0.4),
+  /** Capitals under a number or over a coin. */
+  stampSmall: serif(10, 14, GILT, 1.4),
+  /** Messages in a chat, printed. */
+  chat: serif(16, 24, PRINT),
+  /** Someone's own words, quoted small. */
+  handNote: hand(20, 26),
 } as const;
 
 /** Paper-on-desk shadow: tight + offset, layered, tinted by the object's color (never flat gray). */
@@ -405,9 +425,8 @@ export const motion = {
   statusPillVisibleMs: 2200,
   statusPillOffset: 24,
   imageFadeMs: 200,
-  /** Writing on Home: today's page lifts off the diary into a full-width sheet, and settles back when you're done. */
+  /** Writing on Home: today's page lifts off the diary into the writing page. */
   writeLiftMs: 340,
-  writeSettleMs: 420,
   /** A polaroid turning over to its back: the turn, how high it lifts and how far it leans mid-air. */
   flipMs: 620,
   flipLiftPx: 22,
@@ -459,7 +478,7 @@ export const motion = {
     diveMs: 475,
   },
   /**
-   * Opening a diary you've already opened since LookBack started: the same pull, flight and spine-to-cover turn, but
+   * Opening a diary you've already opened since Lettersplus started: the same pull, flight and spine-to-cover turn, but
    * the cover, the page turns and the zoom are quicker. Both are slow enough to follow each beat (the user found ~1.9 s too fast to register).
    */
   bookFlightRevisit: {
@@ -510,7 +529,6 @@ export const scrap = {
   scatterColumns: 3,
   scatterScale: 1.22,
   scatterRowRatio: 0.62,
-  tidyColumns: 3,
   tidyTilt: 2.5,
 } as const;
 

@@ -1,11 +1,63 @@
 -- Merging decision tree log ---
 manifest
-ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:1:1-72
-INJECTED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:1:1-72
+ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:1:1-20:12
+INJECTED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:1:1-20:12
 	package
 		INJECTED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml
 	xmlns:android
 		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:1:11-69
+application
+ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:2:3-19:17
+activity#expo.modules.lookbacknotify.WriteBackActivity
+ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:4:5-11:16
+	android:excludeFromRecents
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:4:161-194
+	android:launchMode
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:5:7-38
+	android:windowSoftInputMode
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:5:39-81
+	android:exported
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:4:76-100
+	android:configChanges
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:5:82-191
+	android:theme
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:4:101-136
+	android:taskAffinity
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:4:137-160
+	android:name
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:4:15-75
+intent-filter#action:name:android.intent.action.VIEW+category:name:android.intent.category.DEFAULT+data:scheme:yearbookwrite
+ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:6:7-10:23
+action#android.intent.action.VIEW
+ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:7:9-61
+	android:name
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:7:17-58
+category#android.intent.category.DEFAULT
+ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:8:9-68
+	android:name
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:8:19-65
+data
+ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:9:9-48
+	android:scheme
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:9:15-45
+service#expo.modules.lookbacknotify.PushService
+ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:13:5-17:15
+	android:exported
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:13:69-93
+	android:name
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:13:14-68
+intent-filter#action:name:com.google.firebase.MESSAGING_EVENT
+ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:14:7-16:23
+action#com.google.firebase.MESSAGING_EVENT
+ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:15:9-70
+	android:name
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:15:17-67
+receiver#expo.modules.lookbacknotify.RehearsedPush
+ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:18:5-99
+	android:exported
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:18:72-96
+	android:name
+		ADDED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml:18:15-71
 uses-sdk
 INJECTED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml reason: use-sdk injection requested
 INJECTED from /Users/sreekaran1704/Documents/LookBack/modules/lookback-notify/android/src/main/AndroidManifest.xml

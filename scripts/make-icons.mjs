@@ -1,6 +1,6 @@
 /**
  * Paints the bunny's poses, the cassette stamp and the widget previews into ./assets. The app icon, splash, favicon and
- * notification pictures are the LetterPlus logo files, copied as they are: this script must never write them.
+ * notification pictures are the Lettersplus logo files, copied as they are: this script must never write them.
  * Uses CanvasKit (Skia for Node, already installed with react-native-skia) so the bunny here is
  * drawn with the same shapes, gradients and blurs as the in-app Buddy (src/components/scrapbook/Buddy.tsx).
  *
@@ -11,8 +11,7 @@
  */
 import { createRequire, registerHooks } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 // The app's theme files import each other without the .ts ending (Metro's way); let Node find them the same way.
@@ -25,14 +24,13 @@ registerHooks({
     return next(specifier, context);
   },
 });
-const { cassetteArtwork, cassetteSvgDocument } = await import('../src/theme/cassetteArtwork.ts');
-const { WAX_SEAL, widgetColors, widgetLayout } = await import('../src/widget/widgetDesign.ts');
+const { WAX_SEAL, sealWax, widgetColors, widgetLayout } = await import('../src/widget/widgetDesign.ts');
 import { CASSETTE_STYLES, cassetteStyle } from '../src/theme/cassettes.ts';
 const { PAPERS } = await import('../src/theme/papers.ts');
-import {
+const {
   CASSETTE_HUB_RADIUS, CASSETTE_HUB_X, CASSETTE_HUB_Y,
-  cassetteBrand, cassetteFace as cassetteLayout, cassetteScrews, cassetteWindowPanels, reelRadii,
-} from '../src/theme/cassetteFaces.ts';
+  CASSETTE_NAME_ROOM, cassetteNameBox, cassetteFace: cassetteLayout, CASSETTE_SCREWS, cassetteWindowPanels, reelRadii,
+} = await import('../src/theme/cassetteFaces.ts');
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CanvasKitInit = require('canvaskit-wasm');
@@ -398,10 +396,10 @@ const caveat = CK.Typeface.MakeTypefaceFromData(
   readFileSync(path.join(root, 'node_modules/@expo-google-fonts/caveat/700Bold/Caveat_700Bold.ttf')).buffer,
 );
 
-/** "LookBack" in Caveat Bold with a highlighter swipe behind it, centered on cx. */
+/** "Lettersplus" in Caveat Bold with a highlighter swipe behind it, centered on cx. */
 function drawName(canvas, cx, baseline, size, { ink = C.ink, swipe = C.highlight } = {}) {
   const font = new CK.Font(caveat, size);
-  const text = 'LookBack';
+  const text = 'Lettersplus';
   const widths = font.getGlyphWidths(font.getGlyphIDs(text));
   const w = widths.reduce((a, b) => a + b, 0);
   const x = cx - w / 2;
@@ -881,7 +879,7 @@ function cassette(canvas, x, y, scale, { state = 'default', mono = false, size =
     canvas.drawText('A', x + 9.7 * u, y + 11.7 * u, paint({ hex: '#F4F1EA' }), new CK.Font(cormorant, 6.5 * u));
     for (const ly of [9, 15.2]) canvas.drawLine(x + 18 * u, y + ly * u, x + 91 * u, y + ly * u, paint({ hex: '#8E8E96', alpha: 0.6, stroke: 0.25 * u }));
     canvas.drawText('NR', x + 78 * u, y + 7.8 * u, paint({ hex: '#5A5A60' }), new CK.Font(cormorant, 2.6 * u));
-    canvas.drawText(state === 'waiting' ? 'today?' : 'LookBack', x + 19.5 * u, y + 14.3 * u, paint({ hex: '#1D3A7A', alpha: 0.9 }), new CK.Font(caveat, 9 * u));
+    canvas.drawText(state === 'waiting' ? 'today?' : 'Lettersplus', x + 19.5 * u, y + 14.3 * u, paint({ hex: '#1D3A7A', alpha: 0.9 }), new CK.Font(caveat, 9 * u));
     // The printed band under the window.
     const band = CK.RRectXY(R(6, 44.5, 88, 6.5), 0.6 * u, 0.6 * u);
     const bandPaint = paint();
@@ -929,7 +927,7 @@ function cassette(canvas, x, y, scale, { state = 'default', mono = false, size =
 
 /**
  * A close-up of a real cassette filling the icon square (1024): smoky charcoal shell with grain and a soft bevel, the
- * paper label across the top (printed "A" box and rules, "LookBack" in blue ballpoint), a big clear window onto the two
+ * paper label across the top (printed "A" box and rules, "Lettersplus" in blue ballpoint), a big clear window onto the two
  * wound tape packs and their white toothed hubs, the tape running across, and screws in the corners.
  */
 function cassetteFace(canvas, s) {
@@ -965,7 +963,7 @@ function cassetteFace(canvas, s) {
   canvas.drawRect(CK.XYWHRect(X(126), X(128), X(84), X(84)), paint({ hex: '#4A2638' }));
   canvas.drawText('A', X(146), X(198), paint({ hex: '#F4F1EA' }), new CK.Font(cormorant, X(76)));
   for (const ly of [176, 252]) canvas.drawLine(X(236), X(ly), X(900), X(ly), paint({ hex: '#8E8E96', alpha: 0.55, stroke: X(2.5) }));
-  canvas.drawText('LookBack', X(250), X(242), paint({ hex: '#1D3A7A', alpha: 0.92 }), new CK.Font(caveat, X(112)));
+  canvas.drawText('Lettersplus', X(250), X(242), paint({ hex: '#1D3A7A', alpha: 0.92 }), new CK.Font(caveat, X(112)));
   canvas.drawText('C-60   NR', X(760), X(160), paint({ hex: '#5A5A60' }), new CK.Font(cormorant, X(30)));
   canvas.drawText('SIDE A', X(130), X(318), paint({ hex: '#F4EDE0' }), new CK.Font(cormorant, X(30)));
 
@@ -1121,7 +1119,7 @@ function oldCassetteIcon(canvas, s, state) {
 
 /**
  * The cassette exactly as the app shows it (src/components/scrapbook/Cassette.tsx, in its 100 × 63 units): black shell,
- * cream label with the "A" box and "LookBack" handwritten, red stripe, the smoked window onto the brown tape packs and
+ * cream label with the "A" box and "Lettersplus" handwritten, red stripe, the smoked window onto the brown tape packs and
  * white hubs, the printed band ("LOOKBACK" · "C·365"), the trapezoid with its holes and the screws. Drawn `w` wide at
  * (x, y), tilted a little and casting a shadow, on a transparent sheet.
  */
@@ -1176,7 +1174,7 @@ function appCassette(canvas, x, y, w, { shadow = true, tilt = -4, bandText = tru
   canvas.drawRRect(RR(6, 4, 88, 13.6, 1.2), paint({ hex: '#F4F1EA' }));
   canvas.drawRect(R(8, 7.3, 7, 7), paint({ hex: '#4A2A3A' }));
   canvas.drawText('A', x + 9.9 * u, y + 12.9 * u, paint({ hex: '#F4F1EA' }), new CK.Font(cormorant, 6 * u));
-  canvas.drawText('LookBack', x + 17 * u, y + 15 * u, paint({ hex: '#23304A' }), new CK.Font(caveat, 8.5 * u));
+  canvas.drawText('Lettersplus', x + 17 * u, y + 15 * u, paint({ hex: '#23304A' }), new CK.Font(caveat, 8.5 * u));
   canvas.drawRect(R(17, 15.9, 74, 0.4), paint({ hex: '#9A9A9A' }));
   // The band.
   canvas.drawRRect(RR(6, 44, 88, 7, 0.8), paint({ hex: '#E9DFC4' }));
@@ -1228,39 +1226,6 @@ function iconBg(canvas, s, style = CASSETTE_STYLES[0]) {
   for (let gx = step / 2; gx < s; gx += step) for (let gy = step / 2; gy < s; gy += step) canvas.drawCircle(gx, gy, s / 512, paint({ hex: light ? '#000000' : '#FFFFFF', alpha: 0.05 }));
 }
 
-/** Phillips heads and take-up hubs share the app face's placement and colors. */
-function screws(c, X, Y, u, style) {
-  for (const [sx, sy] of cassetteScrews(style)) screwHead(c, X(sx), Y(sy), 1.42 * u);
-}
-
-function hubsAt(c, X, Y, u, face) {
-  for (const hx of CASSETTE_HUB_X) {
-    const cx = X(hx);
-    const cy = Y(CASSETTE_HUB_Y);
-    const r = CASSETTE_HUB_RADIUS * u;
-    c.drawCircle(cx, cy + 0.25 * u, r + 0.45 * u, paint({ hex: '#101214', alpha: 0.65 }));
-    c.drawCircle(cx, cy, r, paint({ hex: face.hub }));
-    c.drawCircle(cx, cy, r, paint({ hex: face.hubEdge, stroke: 0.37 * u }));
-    c.drawCircle(cx, cy, 3.5 * u, paint({ hex: '#151719' }));
-    for (let i = 0; i < 6; i++) {
-      rotated(c, i * 60 + 12, cx, cy, () => c.drawRect(
-        CK.XYWHRect(cx - 0.65 * u, cy - 3.6 * u, 1.3 * u, 1.7 * u), paint({ hex: face.hub }),
-      ));
-    }
-  }
-}
-
-/** Tape packs wound in fine rings, with light catching the edge. */
-function packsAt(c, X, Y, u, packs, hubY, tape, rnd) {
-  packs.forEach(([hx, r]) => {
-    const cx = X(hx);
-    const cy = Y(hubY);
-    c.drawCircle(cx, cy, r * u, grad('rad', [cx, cy], r * u, [[mixHex(tape, '#FFFFFF', 0.12), 1, 0.3], [tape, 1, 0.75], [mixHex(tape, '#000000', 0.5), 1, 1]]));
-    for (let rr = 8.5; rr < r; rr += 0.55) c.drawCircle(cx, cy, rr * u, paint({ hex: rnd() < 0.5 ? '#000000' : '#8A7A6A', alpha: 0.16, stroke: 0.1 * u }));
-    const arc = svg(`M ${cx - r * 0.75 * u} ${cy - r * 0.45 * u} Q ${cx - r * 0.2 * u} ${cy - r * 1.02 * u} ${cx + r * 0.55 * u} ${cy - r * 0.7 * u}`);
-    c.drawPath(arc, paint({ hex: '#FFFFFF', alpha: 0.2, stroke: 1.1 * u, blur: 0.5 * u }));
-  });
-}
 function mixHex(a, b, t) {
   const pa = parseInt(a.slice(1), 16);
   const pb = parseInt(b.slice(1), 16);
@@ -1268,47 +1233,42 @@ function mixHex(a, b, t) {
   return '#' + [16, 8, 0].map((sh) => ch(sh).toString(16).padStart(2, '0')).join('');
 }
 
-/** How sharp the shared art is painted for the icons (px across the cassette). */
-const ART_PX = 2048;
+/** How sharp the cassette is painted for the icons (px across it). */
+const ART_PX = 1200;
 const artCache = new Map();
 
-/**
- * The very drawing the app and the widget show (src/theme/cassetteArtwork.ts), painted to a picture by macOS's own SVG
- * renderer (Quick Look), so the icons can never drift from the app. Quick Look makes square thumbnails, so the art
- * sits in a square page (viewBox 0 -18.5 100 100: the cassette's 63 units, centred).
- */
+/** The very pictures the app shows (assets/cassettes), put together from the back: the well, the wound tape, the hubs, the shell. */
 function cassetteArt(style) {
   if (artCache.has(style.id)) return artCache.get(style.id);
-  const dir = mkdtempSync(path.join(tmpdir(), 'lookback-cassette-'));
-  const art = cassetteSvgDocument(cassetteArtwork(style, 0.3, true, true))
-    .replace(/viewBox="[^"]*" width="400" height="252">/, `viewBox="0 -18.5 100 100" width="${ART_PX}" height="${ART_PX}">`);
-  // Quick Look paints on white. Painted once on white and once on black, the difference between the two is how
-  // see-through each pixel is (white − black = 1 − alpha), so the soft and clear parts keep their exact transparency.
-  const paintOn = (page) => {
-    const file = path.join(dir, `${style.id}-${page}.svg`);
-    writeFileSync(file, art.replace(/(viewBox="[^"]*" width="\d+" height="\d+">)/, `$1<rect x="-10" y="-30" width="120" height="130" fill="${page}"/>`));
-    execFileSync('qlmanage', ['-t', '-s', String(ART_PX), '-o', dir, file], { stdio: 'ignore' });
-    const img = CK.MakeImageFromEncoded(readFileSync(`${file}.png`));
-    if (!img) throw new Error(`Couldn't paint the ${style.id} cassette (needs macOS Quick Look).`);
-    const info = { width: img.width(), height: img.height(), colorType: CK.ColorType.RGBA_8888, alphaType: CK.AlphaType.Unpremul, colorSpace: CK.ColorSpace.SRGB };
-    const px = img.readPixels(0, 0, info);
-    img.delete();
-    return { px, info };
-  };
-  const onWhite = paintOn('#FFFFFF');
-  const onBlack = paintOn('#000000');
-  rmSync(dir, { recursive: true, force: true });
-  const { width, height } = onWhite.info;
-  const out = new Uint8Array(width * height * 4);
-  for (let i = 0; i < width * height * 4; i += 4) {
-    const w = onWhite.px;
-    const k = onBlack.px;
-    const alpha = 255 - Math.max(0, Math.min(255, ((w[i] - k[i]) + (w[i + 1] - k[i + 1]) + (w[i + 2] - k[i + 2])) / 3));
-    out[i + 3] = alpha;
-    // On black, what shows is colour × alpha: divide it back out.
-    for (let ch = 0; ch < 3; ch++) out[i + ch] = alpha > 0 ? Math.min(255, Math.round((k[i + ch] * 255) / alpha)) : 0;
+  const dir = path.join(root, 'assets/cassettes');
+  const files = readdirSync(dir);
+  const picture = (name) => CK.MakeImageFromEncoded(readFileSync(path.join(dir, files.find((f) => f.startsWith(`${name}-`) && !/^\w+-love-pearl|-night-/.test(f)))));
+  const surface = CK.MakeSurface(ART_PX, Math.round(ART_PX * 0.63));
+  const c = surface.getCanvas();
+  c.clear(CK.TRANSPARENT);
+  c.scale(ART_PX / 100, ART_PX / 100);
+  const put = (img, x, y, w, h) => c.drawImageRectOptions(img, CK.XYWHRect(0, 0, img.width(), img.height()), CK.XYWHRect(x, y, w, h), CK.FilterMode.Linear, CK.MipmapMode.Linear, null);
+  if (style.id === 'clear') put(picture('inside-clear'), 0, 0, 100, 63);
+  else {
+    c.save();
+    c.clipRect(CK.XYWHRect(8, 21, 84, 25), CK.ClipOp.Intersect, true);
+    put(picture('inside-dark'), 0, 0, 100, 63);
+    c.restore();
   }
-  const img = CK.MakeImage({ ...onWhite.info, alphaType: CK.AlphaType.Unpremul }, out, width * 4);
+  const [pack, hub] = [picture('pack'), picture(`hub-${style.id}`)];
+  reelRadii(0.3).forEach((r, i) => {
+    const x = CASSETTE_HUB_X[i];
+    c.save();
+    c.clipRRect(CK.RRectXY(CK.XYWHRect(x - r, CASSETTE_HUB_Y - r, r * 2, r * 2), r, r), CK.ClipOp.Intersect, true);
+    put(pack, x - 18, CASSETTE_HUB_Y - 18, 36, 36);
+    c.restore();
+    put(hub, x - 7, CASSETTE_HUB_Y - 7, 14, 14);
+  });
+  put(picture(`shell-${style.id}`), 0, 0, 100, 63);
+  const name = cassetteNameBox(cassetteLayout(style.id));
+  const room = CASSETTE_NAME_ROOM;
+  put(picture(`name-${style.id}`), name.x - room, name.y - room, name.width + 2 * room, name.height + 2 * room);
+  const img = surface.makeImageSnapshot();
   artCache.set(style.id, img);
   return img;
 }
@@ -1320,7 +1280,7 @@ function engrave(c, text, x, y, font, ink, light, u) {
   c.drawText(text, x, y, paint({ hex: ink, alpha: light ? 0.86 : 0.92 }), font);
 }
 
-/** The shared cassette face in the launcher artwork, with its words engraved on the label. */
+/** The shared cassette face in the launcher artwork, its name engraved in it. */
 function styledCassette(c, x, y, w, style, { shadow = true } = {}) {
   const u = w / 100;
   const X = (v) => x + v * u;
@@ -1329,17 +1289,8 @@ function styledCassette(c, x, y, w, style, { shadow = true } = {}) {
   const label = face.label;
   if (shadow) c.drawRRect(CK.RRectXY(CK.LTRBRect(X(0.5), Y(2.5), X(99.5), Y(65)), face.corner * u, face.corner * u), paint({ alpha: 0.55, blur: 3 * u }));
   const art = cassetteArt(style);
-  c.drawImageRectOptions(art, CK.XYWHRect(0, 0, art.width(), art.height()), CK.LTRBRect(X(0), Y(-18.5), X(100), Y(81.5)), CK.FilterMode.Linear, CK.MipmapMode.Linear, paint());
+  c.drawImageRectOptions(art, CK.XYWHRect(0, 0, art.width(), art.height()), CK.LTRBRect(X(0), Y(0), X(100), Y(63)), CK.FilterMode.Linear, CK.MipmapMode.Linear, paint());
 
-  const detailFont = new CK.Font(cormorant, 4.4 * u);
-  const detail = 'C·365';
-  const light = isLight(style.label);
-  const brand = cassetteBrand(style.id);
-  const titleFont = new CK.Font(brand.handwriting ? diaryScript : cormorant, brand.size * u);
-  engrave(c, 'LookBack', X(label.x + 3.2), Y(label.y + 10), titleFont, style.ink, light, u);
-  titleFont.delete();
-  engrave(c, detail, X(label.x + label.width - 3) - textWidth(detailFont, detail), Y(label.y + 9), detailFont, style.ink, light, u);
-  detailFont.delete();
 }
 
 /** Where the cassette sits in a visible box: front-on, 82% of it wide, centred (inside a circle mask). */
@@ -1728,9 +1679,9 @@ function renderWidgetPreviews() {
       c.translate(left, 15);
       c.scale(0.7, 0.7);
       c.translate(0, 1);
-      c.drawPath(svg(WAX_SEAL.edge), paint({ hex: WAX_SEAL.shadow }));
+      c.drawPath(svg(WAX_SEAL.edge), paint({ hex: sealWax(PAPERS[0]).shadow }));
       c.translate(0, -1);
-      c.drawCircle(20, 19, 16, paint({ hex: WAX_SEAL.fresh }));
+      c.drawCircle(20, 19, 16, paint({ hex: sealWax(PAPERS[0]).fresh }));
       c.drawCircle(20, 19, 12.5, paint({ hex: WAX_SEAL.rim, alpha: 0.42, stroke: 1 }));
       c.drawPath(svg(WAX_SEAL.envelope), paint({ hex: WAX_SEAL.mark, stroke: 1.2 }));
       c.restore();
@@ -1753,21 +1704,12 @@ function renderWidgetPreviews() {
     const mid = top + (contentHeight + 5) / 2;
     const tapeWidth = Math.floor(Math.min(210, contentWidth * 0.55, (contentHeight - 4) / 0.63));
     text(c, 'Blank tape', left + 9, mid - 2, headline, 21, colors.ink);
-    text(c, 'Today’s page is', left + 9, mid + 15, fell, 12, colors.inkMuted);
+    text(c, 'Today’s letter is', left + 9, mid + 15, fell, 12, colors.inkMuted);
     text(c, 'unwritten', left + 9, mid + 29, fell, 12, colors.inkMuted);
     styledCassette(c, right - tapeWidth - 9, mid - tapeWidth * 0.315, tapeWidth, cassetteStyle());
   }, 'widget-preview.png', 480);
 
-  render(640, (c) => {
-    frame(c, 'From Priya', 'Nov 14', 'Open page', 'New · 2h ago', true);
-    const page = round(left, top, contentWidth, contentHeight + 5, 6);
-    c.drawRRect(page, paint({ hex: colors.page }));
-    c.drawRRect(page, paint({ hex: colors.rule, stroke: 1 }));
-    c.drawLine(left + 2, top + 5, left + 2, top + contentHeight, paint({ hex: colors.filmEdge, stroke: 3 }));
-    const lines = ['I saved you the window seat.', 'The rain finally stopped on', 'the way home.'];
-    const first = top + (contentHeight - 2 * 25) / 2 + 11;
-    lines.forEach((line, i) => text(c, line, left + 12, first + i * 25, handwriting, 21, colors.pageInk));
-  }, 'widget-person-preview.png', 480);
+  // The friend widget's preview is a picture of the widget itself (made-up people), not drawn here.
 }
 
 renderWidgetPreviews();

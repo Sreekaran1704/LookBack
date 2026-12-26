@@ -51,10 +51,10 @@ function describeEntry(entry: PlannableEntry, title: string, lead: string): Noti
 }
 
 /**
- * Notification text for a day with at least one matching memory, written as a little letter from
+ * Notification text for a day with at least one matching memory, written as a letter from
  * your past self:
- *   "💌 A little letter from 2025" / "One year ago today: Coffee with Sam"
- *   "💌 3 little letters from your past self" / "One year ago today: Coffee with Sam · and 2 more 🐰"
+ *   "💌 A letter from 2025" / "One year ago today: Coffee with Sam"
+ *   "💌 3 letters from your past self" / "One year ago today: Coffee with Sam · and 2 more"
  */
 export function describeMemories(
   matches: readonly PlannableEntry[],
@@ -65,9 +65,9 @@ export function describeMemories(
   const year = parseLocalDate(newest.localDate).year;
   const lead = yearsAgoLabel(yearsBetween(newest.localDate, day));
   const more = matches.length - 1;
-  const title = more > 0 ? `💌 ${matches.length} little letters from your past self` : `💌 A little letter from ${year}`;
+  const title = more > 0 ? `💌 ${matches.length} letters from your past self` : `💌 A letter from ${year}`;
   const copy = describeEntry(newest, title, lead);
-  if (more > 0) copy.body += ` · and ${more} more 🐰`;
+  if (more > 0) copy.body += ` · and ${more} more`;
   return copy;
 }
 

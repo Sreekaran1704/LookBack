@@ -1,4 +1,5 @@
-import { router } from 'expo-router';
+import { problemLine } from '../lib/problems';
+import { router } from '../lib/router';
 import { useState } from 'react';
 import { acceptGift, declineGift, dismissGift } from '../data/social/postman';
 import { useIncomingGifts } from '../hooks/useSharing';
@@ -23,7 +24,7 @@ export function GiftArrival() {
       <ConfirmSheet
         visible
         title={`${gift.name}'s phone has changed`}
-        message={`This page says it's from ${gift.name}, but from a different phone. If they changed phones, scan their code again.`}
+        message={`This page came from a phone you don’t know as ${gift.name}’s. It won’t be opened.\nIf they have a new phone, scan their code again.`}
         confirmLabel="OK"
         confirmIcon="shield-checkmark-outline"
         cancelLabel="Close"
@@ -36,13 +37,13 @@ export function GiftArrival() {
       <ConfirmSheet
         visible
         title={`${gift.name} has a page for you`}
-        message={`A page from ${day}${what ? `, with ${what}` : ''}. It comes straight from their phone to yours.${problem ? `\n\n${problem}` : ''}`}
+        message={`A page from ${day}${what ? `, with ${what}` : ''}. It comes straight from their phone to yours.${problem ? `\n${problem}` : ''}`}
         confirmLabel="Accept"
         confirmIcon="mail-open-outline"
         cancelLabel="Not now"
         onConfirm={() => {
           setProblem('');
-          acceptGift(gift.gift).catch((e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
+          acceptGift(gift.gift).catch((e: unknown) => setProblem(problemLine('page', e)));
         }}
         onCancel={() => void declineGift(gift.gift)}
       />

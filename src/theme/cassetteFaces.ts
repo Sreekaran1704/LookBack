@@ -1,4 +1,5 @@
-import type { CassetteStyle, CassetteStyleId } from './cassettes';
+import { NAME_MARK } from './logoPaths';
+import type { CassetteStyleId } from './cassettes';
 
 export const CASSETTE_WIDTH = 100;
 export const CASSETTE_HEIGHT = 63;
@@ -14,87 +15,24 @@ interface Panel {
   radius: number;
 }
 
-interface Mark {
-  d: string;
-  color: string;
-  stroke?: number;
-  opacity?: number;
-}
-
 interface CassetteFace {
   label: Panel;
   window: Panel;
   corner: number;
+  /** What a person writes on its label is in their own hand (on a paper label), or cut into it. */
   handwriting: boolean;
-  hub: string;
-  hubEdge: string;
-  marks?: readonly Mark[];
+  /** Two round ports instead of one window. */
   windowSplit?: boolean;
 }
 
 const faces: Record<CassetteStyleId, CassetteFace> = {
-  clear: {
-    label: { x: 8, y: 5.5, width: 84, height: 14.8, radius: 1 },
-    window: { x: 6.5, y: 21, width: 87, height: 27, radius: 6 },
-    corner: 4.5, handwriting: true, hub: '#F7EAD1', hubEdge: '#AE9884',
-  },
-  retro: {
-    label: { x: 6.5, y: 5.5, width: 87, height: 43, radius: 2 },
-    window: { x: 14, y: 24, width: 72, height: 18, radius: 9 },
-    corner: 4.2, handwriting: true, hub: '#F9E8BB', hubEdge: '#AD8D5F',
-    marks: [
-      { d: 'M6.5 28H23L40 19H93.5V25H41L24 34H6.5Z', color: '#DA9F3F' },
-      { d: 'M6.5 34H24L41 25H93.5V31H42L25 40H6.5Z', color: '#CE6934' },
-      { d: 'M6.5 40H25L42 31H93.5V36.5H43L26 45.5H6.5Z', color: '#A64330' },
-      { d: 'M27 48L44 38H93.5V41L81 48Z', color: '#71312D' },
-      { d: 'M9 47H88', color: '#7A4B26', opacity: 0.32, stroke: 0.28 },
-      { d: 'M8 24H22L40 15.5H56', color: '#B6753D', opacity: 0.36, stroke: 0.42 },
-      { d: 'M8 50H39 M61 50H92', color: '#E2B283', opacity: 0.33, stroke: 0.42 },
-      { d: 'M12 53V58 M14.5 53V58 M85.5 53V58 M88 53V58', color: '#1B1110', opacity: 0.59, stroke: 0.85 },
-    ],
-  },
-  black: {
-    label: { x: 6.5, y: 5.5, width: 87, height: 41, radius: 2 },
-    window: { x: 17, y: 24, width: 66, height: 18, radius: 3.8 },
-    corner: 3.2, handwriting: false, hub: '#FFE1A0', hubEdge: '#996333',
-  },
-  ivory: {
-    label: { x: 6.5, y: 5.5, width: 87, height: 42, radius: 3 },
-    window: { x: 16, y: 23.5, width: 68, height: 19, radius: 4.5 },
-    corner: 5.2, handwriting: true, hub: '#EBD6A9', hubEdge: '#AA8958',
-    marks: [
-      { d: 'M9 20.5H91 M10 45.5H90', color: '#834417', stroke: 0.65, opacity: 0.56 },
-      { d: 'M72 6V20.5 M74 10H89 M74 15H89', color: '#7C421E', stroke: 0.45, opacity: 0.46 },
-      { d: 'M9 22.6H13V43.5H9Z M87 22.6H91V43.5H87Z', color: '#A65626', opacity: 0.68 },
-      { d: 'M7.5 7H92.5V46.5H7.5Z', color: '#FAE0A2', opacity: 0.65, stroke: 0.38 },
-      { d: 'M11 15.7H69 M11 18.3H69 M76 8.2V18.5 M85 8.2V18.5', color: '#5F381D', opacity: 0.41, stroke: 0.35 },
-      { d: 'M7 49H36 M64 49H93', color: '#96764D', opacity: 0.61, stroke: 0.45 },
-      { d: 'M10 52H16V58H10Z M84 52H90V58H84Z', color: '#B39A73', opacity: 0.53, stroke: 0.45 },
-    ],
-  },
-  blue: {
-    label: { x: 6.5, y: 5.5, width: 87, height: 41, radius: 2.5 },
-    window: { x: 16, y: 25, width: 68, height: 16, radius: 8 },
-    corner: 4.2, handwriting: true, hub: '#EFFAFF', hubEdge: '#88A6CA',
-  },
-  love: {
-    label: { x: 6.5, y: 5.5, width: 87, height: 42, radius: 3 },
-    window: { x: 16, y: 23.5, width: 68, height: 19, radius: 9.5 },
-    corner: 5.6, handwriting: true, hub: '#FFE6EC', hubEdge: '#C2647E',
-    marks: [
-      { d: 'M9 20.5H91 M10 45.5H90', color: '#B8476A', stroke: 0.6, opacity: 0.6 },
-      { d: heart(11, 27, 2.4) + heart(89, 27, 2.4) + heart(11.6, 34.5, 1.9) + heart(88.4, 34.5, 1.9) + heart(11, 41.2, 2.4) + heart(89, 41.2, 2.4), color: '#E9849D', opacity: 0.9 },
-      { d: 'M7.5 7H92.5V46.5H7.5Z', color: '#F6B9C8', opacity: 0.7, stroke: 0.4 },
-      { d: 'M7 49H36 M64 49H93', color: '#FBE3E9', opacity: 0.7, stroke: 0.45 },
-      { d: heart(13, 55, 2.6) + heart(87, 55, 2.6), color: '#FCE7EC', opacity: 0.85 },
-    ],
-  },
-  metal: {
-    label: { x: 9, y: 6, width: 82, height: 14, radius: 1 },
-    window: { x: 19.5, y: 23.5, width: 61, height: 19, radius: 9.5 },
-    corner: 2.4, handwriting: false, hub: '#FAEBD3', hubEdge: '#867565',
-    windowSplit: true,
-  },
+  clear: { label: { x: 7, y: 6, width: 86, height: 13.6, radius: 1.4 }, window: { x: 9, y: 22, width: 82, height: 22, radius: 11 }, corner: 5, handwriting: true },
+  retro: { label: { x: 6, y: 6, width: 88, height: 42, radius: 1.8 }, window: { x: 15.5, y: 24.5, width: 69, height: 17, radius: 8.5 }, corner: 4.6, handwriting: true },
+  black: { label: { x: 6, y: 6, width: 88, height: 41.5, radius: 1.2 }, window: { x: 17, y: 24, width: 66, height: 18, radius: 2.4 }, corner: 3.6, handwriting: false },
+  ivory: { label: { x: 6, y: 6, width: 88, height: 41.5, radius: 1.4 }, window: { x: 16.5, y: 23.5, width: 67, height: 19, radius: 9.5 }, corner: 4.6, handwriting: true },
+  blue: { label: { x: 6, y: 6, width: 88, height: 41.5, radius: 1.8 }, window: { x: 18.5, y: 24, width: 63, height: 18, radius: 5 }, corner: 5, handwriting: true },
+  love: { label: { x: 6, y: 6, width: 88, height: 41.5, radius: 1.8 }, window: { x: 16.5, y: 23.5, width: 67, height: 19, radius: 9.5 }, corner: 5.4, handwriting: true },
+  metal: { label: { x: 7, y: 6, width: 86, height: 13.6, radius: 0.8 }, window: { x: 18.5, y: 22.5, width: 63, height: 21, radius: 10.5 }, corner: 2.8, handwriting: false, windowSplit: true },
 };
 
 /** A heart centred on (cx, cy), `s` across, as one closed path. */
@@ -106,12 +44,6 @@ export function heart(cx: number, cy: number, s: number): string {
 
 export function cassetteFace(id: CassetteStyleId): CassetteFace {
   return faces[id];
-}
-
-// Keep the original diary script on the two paper editions.
-export function cassetteBrand(id: CassetteStyleId) {
-  const handwriting = id === 'ivory' || id === 'retro' || id === 'love';
-  return { handwriting, size: handwriting ? 10 : 8.8 };
 }
 
 export function cassetteWindowPanels(face: CassetteFace): Panel[] {
@@ -136,8 +68,35 @@ export function reelPeriod(played: number, takeUp: boolean) {
   return Math.round(1700 * (radii[takeUp ? 1 : 0] ?? 13) / 13);
 }
 
-export function cassetteScrews(style: CassetteStyle) {
-  return style.id === 'metal'
-    ? [[4.4, 4.3], [95.6, 4.3], [4.4, 58.7], [95.6, 58.7]]
-    : [[4, 4], [96, 4], [4, 59], [96, 59], [50, 50]];
+/** The four screws that hold the shell. */
+export const CASSETTE_SCREWS = [[4.9, 4.9], [95.1, 4.9], [4.9, 58.1], [95.1, 58.1]] as const;
+
+/** The wound tape's picture is this wide; a pack is a circle cut from its middle. */
+export const CASSETTE_PACK_BOX = 36;
+/** Where the tape turns the corner, at the two rollers. */
+export const CASSETTE_GUIDES = [10.8, 89.2] as const;
+const GUIDE_Y = 54;
+const GUIDE_R = 3;
+
+/** The stretch of tape from a reel's outer edge down to its corner roller: where it starts, how long it is and how it leans (degrees). It leans more as the reel empties. */
+export function tapeStrand(side: 'left' | 'right', radius: number) {
+  const hub = CASSETTE_HUB_X[side === 'left' ? 0 : 1] ?? 0;
+  const out = side === 'left' ? -1 : 1;
+  const [px, py] = [CASSETTE_GUIDES[side === 'left' ? 0 : 1] + out * GUIDE_R, GUIDE_Y];
+  const [dx, dy] = [px - hub, py - CASSETTE_HUB_Y];
+  const toward = Math.atan2(dy, dx);
+  const open = Math.acos(Math.min(1, radius / Math.hypot(dx, dy)));
+  // Of the two places a line from the roller touches the reel, the outer, upper one.
+  const at = toward - out * open;
+  const [x, y] = [hub + radius * Math.cos(at), CASSETTE_HUB_Y + radius * Math.sin(at)];
+  return { x, y, length: Math.hypot(px - x, py - y), angle: (Math.atan2(py - y, px - x) * 180) / Math.PI };
 }
+
+/** Where "Lettersplus" is cut into a cassette: the name of the opening screen (`NAME_MARK`), as wide as a title may be beside its small print. */
+export function cassetteNameBox({ label }: Pick<CassetteFace, 'label'>) {
+  const width = Math.min(46, label.width - 24);
+  const height = (width * NAME_MARK.height) / NAME_MARK.width;
+  return { x: label.x + 3.2, y: label.y + 6.75 - height / 2, width, height };
+}
+/** Its picture is this much larger on every side, and fades out there into the shell it lies on. */
+export const CASSETTE_NAME_ROOM = 1;

@@ -151,7 +151,8 @@ export function useShowKeepsakes(): boolean {
 /** What the bunny calls you. */
 /** Your profile as last read: pages that open on it (the portrait page) have it in their first frame. */
 let profileSnapshot: Profile | undefined;
-function loadProfile(): Promise<Profile> {
+/** Also read while the launch picture stands: your own character and name are in Home's first draw. */
+export function loadProfile(): Promise<Profile> {
   return settingsRepository.getProfile().then((profile) => (profileSnapshot = profile));
 }
 

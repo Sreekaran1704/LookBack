@@ -14,6 +14,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -26,6 +27,7 @@ import io.github.expo.modules.v2.ExpoModule
 import io.github.expo.modules.v2.JS
 import io.github.expo.modules.v2.Module
 import io.github.expo.modules.v2.react.androidContext
+import io.github.expo.modules.v2.react.currentActivity
 
 /**
  * The notifications expo-notifications can't draw on Android:
@@ -121,9 +123,11 @@ class LookBackNotifyModule : Module() {
     }
     val isMessage = url.contains("/person/")
     // What's already showing for this friend, so a run of messages reads as one notification.
-    val earlier = (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).activeNotifications
+    // Love letters news isn't counted: the newest says it all.
+    val news = tag.startsWith("couple-")
+    val earlier = if (news) listOf() else (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).activeNotifications
       .firstOrNull { it.tag == tag && it.id == ID_CONVERSATION }
-      ?.notification?.extras?.getStringArrayList(EXTRA_LINES) ?: arrayListOf()
+      ?.notification?.extras?.getStringArrayList(EXTRA_LINES)?.filter { it != PushWake.PLAIN } ?: listOf()
     val lines = ArrayList((earlier + text).takeLast(MAX_LINES))
     val count = earlier.size + 1
     val heading = when {
@@ -184,6 +188,32 @@ class LookBackNotifyModule : Module() {
     }
   }
 
+  /**
+   * The launch screen Android draws next time, before the app runs: the theme `Splash.<name>` (plugins/withPaperSplash.js),
+   * or the app's usual one when there is none by that name. Android remembers it. Android 12 and later.
+   */
+  @JS
+  fun splash(name: String): Boolean {
+    if (Build.VERSION.SDK_INT < 31) return false
+    val ctx = androidContext
+    val activity = currentActivity ?: return false
+    val theme = ctx.resources.getIdentifier("Splash.$name", "style", ctx.packageName)
+    activity.runOnUiThread { activity.splashScreen.setSplashScreenTheme(theme) }
+    return true
+  }
+
+  /** The app has dealt with the push that woke it (PushWake). */
+  @JS
+  fun pushHandled() = PushWake.handled()
+
+  /** Friends who may be announced if the app can't start: `{ id: name }`. */
+  @JS
+  fun keepPeople(json: String) = PushWake.keepPeople(androidContext, json)
+
+  /** Developer panel only. */
+  @JS
+  fun rehearsePush(seconds: Double, what: String, sender: String) = PushWake.rehearse(androidContext, seconds.toInt(), what, sender)
+
   /** Takes a conversation or a download away. */
   @JS
   fun cancel(tag: String) {
@@ -192,9 +222,9 @@ class LookBackNotifyModule : Module() {
   }
 
   companion object {
-    private const val ID_CONVERSATION = 7101
+    internal const val ID_CONVERSATION = 7101
     private const val ID_PROGRESS = 7102
-    private const val EXTRA_LINES = "lookback.lines"
+    internal const val EXTRA_LINES = "lookback.lines"
     private const val MAX_LINES = 6
   }
 }

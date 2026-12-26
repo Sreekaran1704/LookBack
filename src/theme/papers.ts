@@ -1,11 +1,13 @@
 /**
- * One ink, many papers: the theme a person picks is the paper, by day and by lamplight, and the lettering on it is
- * always the same wine. By day the page is a pale sheet of the color; by lamplight a deep shade of it, lettered in the
- * paper's strong shade (`tile`). Gold is only for thin rules, stitching and tooling, never for text on a day page (its
- * contrast there is about 3.4). `dots` is the paper's own muted accent (dot grid, tape, widget glow).
+ * Every paper is a world of its own: its page, title ink, accent, leather and metal are chosen together (`roles.ts`, which
+ * also says what every color is for). By day the page is a pale sheet of the color; by lamplight a deep shade of it,
+ * lettered in a pale one. The metal is only for thin rules, stitching and tooling, never for text on a day page (its
+ * contrast there is about 3.5). `dots` is the paper's own muted accent (dot grid, tape, widget glow).
  * Pure module (no React Native imports).
  */
+import { inLight, matte } from './light';
 import { DEFAULT_CASSETTE, isCassetteStyleId, type CassetteStyleId } from './cassettes';
+import { LOVE, rolesFor, dayInks } from './roles';
 import { mixHex, withAlpha } from './yearColors';
 
 export type PaperTone = 'light' | 'dark';
@@ -23,38 +25,49 @@ export interface Paper {
   darkDeep: string;
   /** The dot grid printed on the page (light tone; the dark tone uses pale dots). Also the paper's main accent. */
   dots: string;
-  /** The partner accent next to `dots` (the bar's second tape, the write button by day): the wine ink. */
+  /** The partner accent next to `dots` (the bar's second tape, the write button by day): the paper's day accent. */
   accent2: string;
   /** Tooling by day (rules, outlines, washes) and the ink titles are lettered in. */
   giltDay: string;
   titleDay: string;
-  /** Tooling by lamplight, and the shade titles are lettered in (the paper's own `tile`). */
+  /** Tooling by lamplight, and the pale shade titles are lettered in. */
   giltNight: string;
   titleNight: string;
 }
 
-/** The one ink of the app by day, on every paper. */
+/** The brand's wine: the logo's ink on the splash and intro. In the app each paper has its own accent. */
 export const WINE = '#6A1030';
 
-/** What every paper shares: wine lettering by day, and one antique gold for thin rules, stitching and tooling. */
-const shared = { titleDay: WINE, accent2: WINE, giltDay: '#9C7A3C', giltNight: '#C3A060' };
+type Themed = 'titleNight' | 'titleDay' | 'accent2' | 'giltDay' | 'giltNight';
 
-/** By lamplight ink and paper swap: titles are lettered in the paper's own strong shade. */
-const paper = (p: Omit<Paper, 'titleNight' | keyof typeof shared>): Paper => ({ ...p, ...shared, titleNight: p.tile });
+/** The page's shades, joined by the inks and the metal that belong to it (`rolesFor`). */
+const paper = (p: Omit<Paper, Themed>): Paper => {
+  const r = rolesFor(p.name);
+  return { ...p, titleDay: r.titleDay, accent2: r.pop, giltDay: r.metalDay, giltNight: r.metalNight, titleNight: r.title };
+};
 
 /**
- * In the order the picker shows them (Butter first: `paperByName` falls back to it). The names are saved in each person's
+ * Every paper there is (`PAPER_CHOICES` are the ones offered); Butter first, `paperByName` falls back to it. The names are saved in each person's
  * settings, so they never change; only the labels and colors do.
  */
 export const PAPERS: readonly Paper[] = [
   paper({ name: 'ivory', label: 'Butter', tile: '#FFDD8A', light: '#FBF0D2', lightDeep: '#FDE8B5', dark: '#1F1A14', darkDeep: '#15110C', dots: '#B08A35' }),
   paper({ name: 'tobacco', label: 'Peach', tile: '#FFC49A', light: '#FBE5D5', lightDeep: '#FDD8BD', dark: '#26190F', darkDeep: '#1A110A', dots: '#B8703F' }),
-  paper({ name: 'oxblood', label: 'Blush', tile: '#FFC2CD', light: '#FBE4E8', lightDeep: '#FDD6DD', dark: '#2B1418', darkDeep: '#1D0D10', dots: '#B5566C' }),
+  paper({ name: 'oxblood', label: 'Blush', tile: '#FFC2CD', light: '#FBE4E8', lightDeep: '#FDD6DD', dark: '#20171E', darkDeep: '#161015', dots: '#B5566C' }),
   paper({ name: 'plum', label: 'Lilac', tile: '#CFC4FF', light: '#EBE6FA', lightDeep: '#E0D8FC', dark: '#211830', darkDeep: '#160F21', dots: '#8468AE' }),
-  paper({ name: 'navy', label: 'Sky', tile: '#B5D6F5', light: '#E0ECF8', lightDeep: '#CFE3F7', dark: '#122337', darkDeep: '#0B1726', dots: '#4A7DB5' }),
-  paper({ name: 'bottle', label: 'Mint', tile: '#BFE6D2', light: '#E0F1E7', lightDeep: '#D3EDDF', dark: '#10241B', darkDeep: '#0A1812', dots: '#4E8A6C' }),
+  paper({ name: 'navy', label: 'Sky', tile: '#B5D6F5', light: '#E0ECF8', lightDeep: '#CFE3F7', dark: '#0D1D30', darkDeep: '#0B1726', dots: '#4A7DB5' }),
+  paper({ name: 'bottle', label: 'Mint', tile: '#BFE6D2', light: '#E0F1E7', lightDeep: '#D3EDDF', dark: '#0F2219', darkDeep: '#0A1812', dots: '#4E8A6C' }),
   paper({ name: 'ink', label: 'Pearl', tile: '#D9D5D6', light: '#EFECEC', lightDeep: '#E6E3E3', dark: '#16191E', darkDeep: '#0E1014', dots: '#7C7580' }),
 ];
+
+/**
+ * The papers offered (the five with their own logo), in the user's order (2026-12-24): Pearl, which new people start on, Sky, Blush, Peach, Butter. The others stay in
+ * `PAPERS`: someone already on one has it saved, and keeps it until they pick another.
+ */
+const OFFERED: readonly string[] = ['ink', 'navy', 'oxblood', 'tobacco', 'ivory'];
+
+/** The papers a person can pick, in the picker's order. */
+export const PAPER_CHOICES: readonly Paper[] = OFFERED.map((name) => PAPERS.find((p) => p.name === name)!);
 
 /** Looks saved by earlier versions (the pastel papers, and before them the leathers) become the nearest paper. */
 const OLD_NAMES: Record<string, string> = {
@@ -62,6 +75,7 @@ const OLD_NAMES: Record<string, string> = {
   green: 'bottle', chestnut: 'tobacco', black: 'ink',
 };
 
+/** What a look saved without a paper means (it always has: people from before never see their page change). */
 export const DEFAULT_PAPER = 'ivory';
 
 export interface Look {
@@ -74,6 +88,31 @@ export interface Look {
 }
 
 export const DEFAULT_LOOK: Look = { paper: DEFAULT_PAPER, tone: 'light', cassette: DEFAULT_CASSETTE };
+
+/** What someone new starts on: a paper that is still offered. */
+export const FIRST_LOOK: Look = { ...DEFAULT_LOOK, paper: 'ink' };
+
+/**
+ * A paper with no hue of its own (Pearl). Pink poured over one doesn't tint it, it replaces it: it takes the page, the cards and the accent
+ * at once, and Pearl became Blush (2026-12-24, the user: pink is wrong on Pearl). So it keeps its page, cards, accent and metal in Love
+ * view, and only the leather, the wax and the heart say love.
+ */
+const HUELESS = 12;
+export function isHueless(p: Paper): boolean {
+  const c = [1, 3, 5].map((i) => parseInt(p.light.slice(i, i + 2), 16));
+  return Math.max(...c) - Math.min(...c) < HUELESS;
+}
+
+/** The same paper in Love view: blushing by day, with a trace of rose by lamplight (its inks, accent and leather: `loveRoles`). */
+export function lovePaper(p: Paper): Paper {
+  if (isHueless(p)) return paper({ name: `${LOVE}${p.name}`, label: p.label, tile: p.tile, light: p.light, lightDeep: p.lightDeep, dark: p.dark, darkDeep: p.darkDeep, dots: p.dots });
+  const blush = (hex: string) => mixHex(hex, '#F6C3CF', 0.38);
+  const dusk = (hex: string) => mixHex(hex, '#3B1A2C', 0.36);
+  return paper({
+    name: `${LOVE}${p.name}`, label: p.label, tile: blush(p.tile), light: blush(p.light), lightDeep: mixHex(p.lightDeep, '#F3AFC0', 0.42),
+    dark: dusk(p.dark), darkDeep: mixHex(p.darkDeep, '#2A101E', 0.36), dots: mixHex(p.dots, '#B02B5B', 0.45),
+  });
+}
 
 export function paperByName(name: string | null | undefined): Paper {
   return PAPERS.find((p) => p.name === name) ?? (PAPERS[0] as Paper);
@@ -131,12 +170,8 @@ export interface NavColors {
   brassDark: string;
 }
 
-const BAKELITE = '#2A2420';
-/** The dark ink words are set in on day paper (titles are wine). */
+/** The dark ink words are set in on day paper (titles have the paper's own deep ink). */
 export const ENGRAVED_DAY = '#2A2118';
-const ENGRAVED_NIGHT = '#F0E4CC';
-/** How much of the paper's deep shade the bakelite keys take at night. */
-const NIGHT_KEY_TINT = 0.75;
 const LED = '#F0A23C';
 const OAK = '#4E2F18';
 const WALNUT = '#2C1A0D';
@@ -147,24 +182,65 @@ const BLACK = '#000000';
 export const DAY_CARD_LIFT = 0.3;
 const WHITE = '#FFFFFF';
 
+/** The underside of a board is also hidden from most of the room's light. */
+const UNDER_BOARD = 0.82;
+
+/** The case the year diaries stand in: the theme's own card, lining and metal (`Cupboard`). */
+export interface ShelfColors { frame: string; rule: string; lining: string; wallShade: string; wallLit: string; ceiling: string; floor: string; glow: string; shade: string; clear: string; board: string; lit: string; under: string;
+  /** What the case is made of where the window lights it (`WindowCase`): by lamplight timber of the paper's own metal, or the lamp would have nothing to light. */
+  timber: string; bars: string; /** The window's latch and hinges. */ metal: string }
+
+/**
+ * By day a pale case a shade deeper inside than the page, so the dark leather diaries are what you see; by lamplight a lining darker than the
+ * page, so they stand out by being lighter than it.
+ */
+export function shelfColors(paper: Paper, dark: boolean): ShelfColors {
+  const { card } = rolesFor(paper.name);
+  const frame = dark ? card : mixHex(paper.light, WHITE, DAY_CARD_LIFT);
+  const metal = dark ? paper.giltNight : paper.giltDay;
+  const ink = dark ? BLACK : paper.titleDay;
+  const lining = dark ? mixHex(paper.darkDeep, paper.dark, 0.55) : mixHex(paper.lightDeep, paper.giltDay, 0.14);
+  return {
+    frame,
+    rule: withAlpha(metal, 0.5),
+    lining,
+    // Its insides, each in the light the lamp gives a surface facing that way (theme/light.ts, `Compartment`).
+    wallShade: inLight(lining, matte([1, 0, 0])),
+    wallLit: inLight(lining, matte([-1, 0, 0])),
+    ceiling: inLight(lining, matte([0, 1, 0]) * UNDER_BOARD),
+    // The boards are the case's own lining coming into the light, never brighter than the frame: only the diaries stand out.
+    floor: dark ? mixHex(lining, card, 0.7) : mixHex(lining, frame, 0.3),
+    glow: withAlpha(dark ? card : WHITE, dark ? 0.55 : 0.2),
+    shade: withAlpha(inLight(lining, 0.3), dark ? 0.6 : 0.42),
+    clear: withAlpha(inLight(lining, 0.3), 0),
+    board: dark ? mixHex(lining, card, 0.95) : mixHex(lining, frame, 0.5),
+    lit: withAlpha(WHITE, dark ? 0.07 : 0.4),
+    under: withAlpha(ink, dark ? 0.45 : 0.22),
+    timber: dark ? mixHex(paper.darkDeep, paper.giltNight, 0.72) : lining,
+    metal,
+    bars: dark ? mixHex(paper.darkDeep, paper.giltNight, 0.5) : frame,
+  };
+}
+
 /** The desk is the same wood on every paper; the keys take a whisper of the paper's accent. */
 export function navColors(paper: Paper, tone: PaperTone): NavColors {
   const day = tone === 'light';
+  const roles = rolesFor(paper.name);
   // By day the keys are a brighter sheet of the chosen paper (the same as the cards), so the bar matches the page.
-  const key = day ? mixHex(paper.light, WHITE, DAY_CARD_LIFT) : mixHex(mixHex(BAKELITE, paper.dark, NIGHT_KEY_TINT), WHITE, 0.05);
+  const key = day ? mixHex(paper.light, WHITE, DAY_CARD_LIFT) : roles.card;
   const wood = day ? OAK : WALNUT;
   return {
     strip: key,
     edge: day ? withAlpha(BLACK, 0.2) : withAlpha(WHITE, 0.08),
     stitch: day ? withAlpha(BLACK, 0.12) : withAlpha(WHITE, 0.08),
     shadow: withAlpha(BLACK, day ? 0.3 : 0.6),
-    ink: day ? ENGRAVED_DAY : ENGRAVED_NIGHT,
-    inkMuted: day ? mixHex(ENGRAVED_DAY, key, 0.3) : mixHex(ENGRAVED_NIGHT, BAKELITE, 0.25),
+    ink: day ? dayInks(paper.name).text : roles.text,
+    inkMuted: day ? dayInks(paper.name).muted : roles.muted,
     active: LED,
     tape: paper.dots,
     tape2: paper.accent2,
-    // Wine would vanish on the dark night key (contrast 1.2), so by lamplight the button is the paper's strong shade.
-    plus: day ? paper.accent2 : paper.tile,
+    // The day accent would vanish on the dark night key, so by lamplight it is the paper's pale one.
+    plus: day ? paper.accent2 : roles.accent,
     rim: day ? mixHex(key, WHITE, 0.45) : mixHex(key, WHITE, 0.08),
     wood,
     woodDark: mixHex(wood, BLACK, day ? 0.35 : 0.45),
@@ -174,74 +250,32 @@ export function navColors(paper: Paper, tone: PaperTone): NavColors {
   };
 }
 
-/**
- * The leather the streak card is bound in: the paper's own colour (its dots) turned to the opposite side of the colour
- * wheel and turned to the nearest real leather (cognac, oxblood, navy, forest, teal), at the depth of the cognac that
- * partners the Sky page (Sky → cognac, Butter → navy, Blush → teal, Mint → oxblood…). Lettered in cream and tooled in gold like the diaries; a little deeper by lamplight.
- */
-const LEATHER_SATURATION = 0.4;
-/** Real leathers: cognac, oxblood, navy, forest green, teal. A complement is turned to the nearest of these hues. */
-const LEATHER_HUES = [24, 352, 214, 150, 182];
-const LEATHER_LIGHTNESS = 0.28;
-/** Greens and yellows look lighter at the same depth: such a leather is taken down until cream reads on it this well. */
-const LEATHER_MAX_LUMINANCE = 0.05;
-
-function hexToHsl(hex: string): [number, number, number] {
-  const n = parseInt(hex.slice(1), 16);
-  const r = ((n >> 16) & 255) / 255;
-  const g = ((n >> 8) & 255) / 255;
-  const b = (n & 255) / 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  if (max === min) return [0, 0, l];
-  const d = max - min;
-  const sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [h * 60, sat, l];
-}
-
-function hslToHex(h: number, sat: number, l: number): string {
-  const k = (n: number) => (n + h / 30) % 12;
-  const a = sat * Math.min(l, 1 - l);
-  const f = (n: number) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
-  return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
-}
-
-function luminance(hex: string): number {
-  const n = parseInt(hex.slice(1), 16);
-  const lin = (v: number) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * lin(((n >> 16) & 255) / 255) + 0.7152 * lin(((n >> 8) & 255) / 255) + 0.0722 * lin((n & 255) / 255);
-}
-
-/** The streak card's leather for a paper: its complement, at a fixed depth. */
-export function leatherFor(paper: Paper): string {
-  const [h] = hexToHsl(paper.dots);
-  const opposite = (h + 180) % 360;
-  const gap = (x: number) => Math.min(Math.abs(x - opposite), 360 - Math.abs(x - opposite));
-  const hue = LEATHER_HUES.reduce((best, x) => (gap(x) < gap(best) ? x : best));
-  let l = LEATHER_LIGHTNESS;
-  while (l > 0.12 && luminance(hslToHex(hue, LEATHER_SATURATION, l)) > LEATHER_MAX_LUMINANCE) l -= 0.01;
-  return hslToHex(hue, LEATHER_SATURATION, l);
-}
 const CARD_CREAM = '#F5EAD6';
-const CARD_GOLD = '#E2C27C';
 
+/** The Stamps card's leather, in the paper's own color (`rolesFor`): a partner color from across the wheel fought the page. */
 export interface CardColors {
   /** The leather. */
   face: string;
-  /** Lettering on it, a quieter line, and the gold tooling. */
+  /** Lettering on it, a quieter line, and the paper's metal. */
   ink: string;
   inkMuted: string;
   gilt: string;
 }
 
+/**
+ * This year's diary: its cover and the foil stamped into it. A thing keeps its color after dark (2026-12-24, the user: it looked dull in the window), so it is the
+ * paper's deep color by lamplight too, never a night card's grey; only the light on it changes.
+ */
+export interface DiaryColors { cover: string; foil: string }
+export function diaryColors(paper: Paper, tone: PaperTone): DiaryColors {
+  const roles = rolesFor(paper.name);
+  return { cover: roles.bound ?? roles.stampsDay, foil: (tone === 'dark' && roles.foilNight) || roles.coin };
+}
+
 export function cardColors(paper: Paper, tone: PaperTone): CardColors {
-  const leather = leatherFor(paper);
-  return {
-    face: tone === 'dark' ? mixHex(leather, BLACK, 0.12) : leather,
-    ink: CARD_CREAM,
-    inkMuted: mixHex(CARD_CREAM, leather, 0.25),
-    gilt: CARD_GOLD,
-  };
+  const roles = rolesFor(paper.name);
+  const night = tone === 'dark';
+  const face = night ? roles.stamps : roles.stampsDay;
+  const ink = night ? roles.title : CARD_CREAM;
+  return { face, ink, inkMuted: night ? roles.muted : mixHex(CARD_CREAM, face, 0.25), gilt: night ? roles.coinNight : roles.coin };
 }

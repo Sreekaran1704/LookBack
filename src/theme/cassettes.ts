@@ -1,10 +1,6 @@
 /**
- * The cassette the person picks (You → Look): it is every cassette in the app (home, the tape
- * recorder, memory pages, the intro, the widget). Pure, so it is tested in __tests__/cassettes.test.ts, and the icon
- * script (scripts/make-icons.mjs) draws each one from the same colors.
- *
- * `clear` shells are see-through: the tape packs, hubs, rollers and leader show through the plastic. The others are
- * solid plastic with a paper label and a window onto the tape.
+ * The cassette the person picks (You → Look): it is every cassette in the app (the recorder, voice letters, the widget). Each one is a modelled object, rendered
+ * once from these colors (`scripts/make-cassettes.mjs`: run it after changing one, and give the pictures new names). Pure, tested in __tests__/cassettes.test.ts.
  */
 export type CassetteStyleId = 'clear' | 'retro' | 'black' | 'ivory' | 'blue' | 'metal' | 'love';
 
@@ -21,155 +17,66 @@ export interface CassetteStyle {
   name: string;
   /** One line about it, for the picker. */
   note: string;
-  /** See-through plastic. */
+  /** See-through plastic: the whole reels, the rollers and the back show through the shell. */
   clear: boolean;
-  /** The plastic: lit edge, body, shaded edge (top to bottom). */
-  shell: [string, string, string];
-  /** The shell's rim. */
-  edge: string;
-  /** The paper label and the ink written on it. */
+  /** The shell's own color (its light and shade are real: `scripts/blender/cassette.py`), and the foot's. */
+  shell: string;
+  foot: string;
+  /** The label's paper, and the ink a title is written in on it. */
   label: string;
   ink: string;
-  /** The little side box ("A") on the label. */
-  side: string;
-  /** The window onto the tape (solid shells). */
-  window: string;
-  /** Tape wound on the hubs. */
-  tape: string;
-  /** The corner rollers and the printed length box: the one bright color on it. */
-  accent: string;
-  /** The foot (the trapezoid at the bottom). */
-  foot: string;
-  /** Behind the launcher icon. */
+  /** The metal stamped on the label and round the window, and the four screws. */
+  foil: string;
+  screw: string;
+  /** The wax that holds the label down, and the mark pressed in it: the one strong color on a tape. */
+  wax: string;
+  waxMark: string;
+  hub: string;
+  /** Behind it, where a cassette stands on a tile. */
   iconBackground: string;
 }
 
 export const CASSETTE_STYLES: readonly CassetteStyle[] = [
   {
-    id: 'clear',
-    material: 'glass',
-    name: 'Clear',
-    note: 'Smoked glass with vermilion guides',
-    clear: true,
-    shell: ['#9EA7AE', '#454D54', '#202228'],
-    edge: '#B1CBC3',
-    label: '#F6F1DE',
-    ink: '#192D32',
-    side: '#263F40',
-    window: '#4D565D',
-    tape: '#211714',
-    accent: '#FF5432',
-    foot: '#3B4046',
-    iconBackground: '#0B0B0C',
+    id: 'clear', material: 'glass', name: 'Clear', note: 'Crystal, with everything inside to see', clear: true,
+    shell: '#D5DDDF', foot: '#C3CDD0', label: '#FBFAF7', ink: '#23262B', foil: '#B9C1C6', screw: '#D9DDE0', wax: '#1B1B20', waxMark: '#D9DDE0', hub: '#F4F4F0', iconBackground: '#0B0B0C',
   },
   {
-    id: 'retro',
-    material: 'plastic',
-    name: 'Retro',
-    note: 'Diagonal stripes on cream paper',
-    clear: false,
-    shell: ['#574034', '#34241F', '#1B1513'],
-    edge: '#5A524A',
-    label: '#F1E2BE',
-    ink: '#1F2A4A',
-    side: '#2C2622',
-    window: '#1C1612',
-    tape: '#5A3720',
-    accent: '#B5482A',
-    foot: '#2B2723',
-    iconBackground: '#EFE2C4',
+    id: 'retro', material: 'plastic', name: 'Retro', note: 'Oiled walnut, enamel and brass', clear: false,
+    shell: '#5B3520', foot: '#C08E45', label: '#EFDFBF', ink: '#4A1220', foil: '#C9974A', screw: '#D8B673', wax: '#B9691F', waxMark: '#FFE9C6', hub: '#EADBBB', iconBackground: '#EFE2C4',
   },
   {
-    id: 'black',
-    material: 'plastic',
-    name: 'Black',
-    note: 'Black lacquer with champagne inlay',
-    clear: false,
-    shell: ['#434145', '#19191D', '#09090C'],
-    edge: '#625847',
-    label: '#17161B',
-    ink: '#FFEAC2',
-    side: '#D2AD69',
-    window: '#161317',
-    tape: '#3F261F',
-    accent: '#D8B56D',
-    foot: '#212025',
-    iconBackground: '#1F3D2C',
+    id: 'black', material: 'plastic', name: 'Black', note: 'Black lacquer, a gold moon and its dust', clear: false,
+    shell: '#17171A', foot: '#141417', label: '#1B1A1D', ink: '#EBC988', foil: '#DDB76C', screw: '#D9B670', wax: '#C49A4C', waxMark: '#2A1A08', hub: '#E6C684', iconBackground: '#1F3D2C',
   },
   {
-    id: 'ivory',
-    material: 'plastic',
-    name: 'Ivory',
-    note: 'Bone shell with an ochre label',
-    clear: false,
-    shell: ['#FBF6EA', '#EFE5CF', '#DCCDAA'],
-    edge: '#C9B98F',
-    label: '#D4A058',
-    ink: '#3A2410',
-    side: '#7A3A1E',
-    window: '#2A1E16',
-    tape: '#4A2E1F',
-    accent: '#C8452F',
-    foot: '#D8C8A6',
-    iconBackground: '#1E2A44',
+    id: 'ivory', material: 'plastic', name: 'Ivory', note: 'Bone china, cobalt and gilt', clear: false,
+    shell: '#EDE4D3', foot: '#EDE4D3', label: '#F4ECDD', ink: '#1F3F86', foil: '#D8A449', screw: '#CFAE72', wax: '#6E0F2B', waxMark: '#F6D9D2', hub: '#EFE6D4', iconBackground: '#1E2A44',
   },
   {
-    id: 'blue',
-    material: 'glass',
-    name: 'Blue',
-    note: 'Cobalt waves under a setting sun',
-    clear: true,
-    shell: ['#456698', '#142F60', '#081932'],
-    edge: '#799ABB',
-    label: '#EFE4C8',
-    ink: '#102E55',
-    side: '#1A4064',
-    window: '#122744',
-    tape: '#201C22',
-    accent: '#FFC778',
-    foot: '#19365C',
-    iconBackground: '#E9EEF4',
+    id: 'blue', material: 'plastic', name: 'Blue', note: 'Ink blue, with the sea on its label', clear: false,
+    shell: '#152C58', foot: '#12264D', label: '#EAF0F5', ink: '#17305A', foil: '#D3DBE3', screw: '#D3D9DF', wax: '#A65F28', waxMark: '#FFE7CC', hub: '#EEF3F7', iconBackground: '#E9EEF4',
   },
   {
-    id: 'metal',
-    material: 'metal',
-    name: 'Metal',
-    note: 'Satin titanium with a ruby index',
-    clear: false,
-    shell: ['#FAF6E9', '#B5B2A9', '#625E59'],
-    edge: '#8F8A7C',
-    label: '#CAC7B9',
-    ink: '#202022',
-    side: '#494641',
-    window: '#181819',
-    tape: '#38251F',
-    accent: '#AC3421',
-    foot: '#88847B',
-    iconBackground: '#101012',
+    id: 'metal', material: 'metal', name: 'Metal', note: 'Milled titanium, one garnet ring', clear: false,
+    shell: '#8B8883', foot: '#8B8883', label: '#6E6B67', ink: '#F3F0EA', foil: '#E8E4DB', screw: '#EDEAE4', wax: '#7A1029', waxMark: '#F7D7D6', hub: '#C9C6C0', iconBackground: '#101012',
   },
 ];
 
 /**
- * Couple view's own cassette (2026-12-17): a rose shell, a cream label printed with hearts, hubs with little hearts.
- * It stands in for the chosen cassette while couple view is on (`makeTheme`); it is never picked, stored or an icon,
- * so it is not in `CASSETTE_STYLES`.
+ * Love letters' own cassette: a rose shell, hearts down its label, a heart in its wax. It stands in for the chosen one while Love view is on (`makeTheme`);
+ * it is never picked or stored, so it is not in `CASSETTE_STYLES`.
  */
 export const LOVE_CASSETTE: CassetteStyle = {
-  id: 'love',
-  material: 'plastic',
-  name: 'Love',
-  note: 'Rose with a label of hearts',
-  clear: false,
-  shell: ['#FBD3DC', '#E98FA6', '#B4506D'],
-  edge: '#9C3E5A',
-  label: '#FFF4EF',
-  ink: '#7A1F3A',
-  side: '#B8476A',
-  window: '#3A1220',
-  tape: '#4A2430',
-  accent: '#D23A64',
-  foot: '#C96E88',
-  iconBackground: '#4A1430',
+  id: 'love', material: 'plastic', name: 'Love', note: 'Rose, with hearts on its label', clear: false,
+  shell: '#BC7484', foot: '#B26B7B', label: '#FFF6F2', ink: '#7A1F3A', foil: '#E0B09A', screw: '#E6C2B2', wax: '#92183D', waxMark: '#FFE1E2', hub: '#FBE6E8', iconBackground: '#4A1430',
+};
+
+/** The same tape on Pearl: mother-of-pearl and garnet, no pink. */
+export const LOVE_CASSETTE_PEARL: CassetteStyle = {
+  ...LOVE_CASSETTE,
+  note: 'Pearl, with hearts on its label',
+  shell: '#DDD8D6', foot: '#D4CECC', label: '#FFFDFB', ink: '#5A0F28', foil: '#D2CDCB', screw: '#DEDAD8', wax: '#6B0F2B', waxMark: '#F5E6E4', hub: '#F3EFEC', iconBackground: '#2B2A38',
 };
 
 /** The cassette everyone starts with (1.5.4: the ivory one; 1.3.3–1.5.3 metal); anyone can pick another in You → Look. */

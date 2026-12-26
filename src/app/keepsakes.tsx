@@ -1,4 +1,5 @@
-import { router } from "expo-router";
+import { Ionicons } from '@expo/vector-icons';
+import { router } from "../lib/router";
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   BackHandler,
@@ -10,6 +11,7 @@ import {
 } from "react-native";
 import { useWindowDimensions } from "../hooks/useWindowDimensions";
 import Animated, {
+  FadeIn,
   type SharedValue,
   runOnJS,
   useAnimatedStyle,
@@ -23,10 +25,8 @@ import { PillButton } from "../components/Buttons";
 import { DiaryDock } from "../components/DiaryDock";
 import {
   CharmInPlace,
-  CharmNext,
-  untilNext,
-  writtenToday,
 } from "../components/KeepsakeReveal";
+import { CharmBar } from "../components/CharmBar";
 import { SectionLabel } from "../components/ListParts";
 import { PressableScale } from "../components/PressableScale";
 import {
@@ -39,12 +39,13 @@ import {
 import { PaperBackground } from "../components/scrapbook/PaperBackground";
 import { Raster } from "../components/scrapbook/Raster";
 import { EASE_IN_OUT, EASE_OUT } from "../components/transitions";
+import { useAfterTransition } from "../hooks/useAfterTransition";
 import { useCharms } from "../hooks/useCharms";
 import { useToday } from "../hooks/useData";
-import { charmProgress, type Charm } from "../lib/charmCollection";
+import { charmNews, type Charm } from "../lib/charmCollection";
 import { liftHaptic, setDownHaptic } from "../lib/haptics";
 import { monthName } from "../lib/yearSpread";
-import { useTheme, withAlpha } from "../theme";
+import { useTheme } from "../theme";
 
 /** Where a charm was picked up from (its place in the window). */
 interface Picked {
@@ -60,53 +61,12 @@ const CENTRED = { alignSelf: "stretch", textAlign: "center" } as const;
 const PLACE = [
   "Place on shelf",
   "Attach to diary",
-  "Wear on portrait",
+  "Wear on character",
   "Add to cassettes",
 ];
 type CharmRow = { key: string; items: Charm[] };
-
-/**
- * How far a charm has got, in a few words. This month's, before today's page, says how near its next form is; once
- * today is written `CharmNext` shows what that form is instead.
- */
-const lineFor = (item: Charm, today = "") => {
-  const next =
-    today.slice(0, 7) === item.key && !writtenToday(item, today)
-      ? untilNext(item)
-      : null;
-  return next
-    ? `${item.details[item.stage]} · ${next}`
-    : `${item.details[item.stage]} · ${item.progress} of ${item.goal}`;
-};
-
-/**
- * This month's charm, how far along: a gilt bar filling with the days written, a notch at each form it unlocks (lit once
- * reached). No words under it (the user's call): the counts are for screen readers only (`charmProgress`, tested).
- */
-function CharmProgress({ item, today }: { item: Charm; today: string }) {
-  const { spacing, colors } = useTheme();
-  const bar = useInkCard();
-  const p = charmProgress(item, today);
-  const next = p.next === null ? "every form unlocked"
-    : p.reachable ? `next form in ${p.toNext}` : `next form needs ${p.toNext}, ${p.daysLeft} left`;
-  return (
-    <View style={{ alignSelf: "stretch", gap: spacing.sm, marginTop: spacing.xs }}
-      accessibilityLabel={`${p.written} of ${p.goal} days written, ${p.daysLeft} days left to write, ${next}`}>
-      <View style={{ height: 14, justifyContent: "center" }}>
-        <View style={{ height: 4, borderRadius: 2, backgroundColor: withAlpha(colors.gilt, 0.22), overflow: "hidden" }}>
-          <View style={{ width: `${(p.written / p.goal) * 100}%`, height: 4, backgroundColor: colors.giltBright }} />
-        </View>
-        {item.milestones.map((m) => {
-          const lit = p.written >= m;
-          return (
-            <View key={m} style={{ position: "absolute", left: `${(m / p.goal) * 100}%`, marginLeft: -7, width: 14, height: 14, borderRadius: 7,
-              backgroundColor: lit ? colors.giltBright : bar.bg, borderWidth: 1.5, borderColor: lit ? colors.giltBright : withAlpha(colors.gilt, 0.6) }} />
-          );
-        })}
-      </View>
-    </View>
-  );
-}
+/** What a screen reader hears about it: the one line, and the quieter one if there is one. */
+const lineFor = (item: Charm, today: string) => Object.values(charmNews(item, today)).filter(Boolean).join(', ');
 
 /**
  * Your charms, as 1.7.0 laid out its keepsakes: this month's, growing a detail for every day you write, big at the top
@@ -117,6 +77,8 @@ export default function KeepsakesScreen() {
   const theme = useTheme();
   const { typography, spacing, colors } = theme;
   const bar = useInkCard();
+  const arrived = useAfterTransition(theme.motion.screenFallbackMs);
+  const reduceMotion = useReducedMotion();
   const today = useToday();
   const key = today.slice(0, 7);
   const { width } = useWindowDimensions();
@@ -171,23 +133,33 @@ export default function KeepsakesScreen() {
       collapsable={false}
       style={{ opacity: picked?.key === item.key ? 0 : 1 }}
     >
-      <Raster>
-        <View style={{ padding: SPOT_PAD }}>
-          <CharmInPlace item={item} size={size} />
-        </View>
-      </Raster>
+      {/* Its place is kept; the drawing comes once the page has arrived (drawn during the slide it held the page back 120 ms). */}
+      {arrived ? (
+        <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(theme.motion.tabFadeMs)}>
+          <Raster>
+            <View style={{ padding: SPOT_PAD }}>
+              <CharmInPlace item={item} size={size} />
+            </View>
+          </Raster>
+        </Animated.View>
+      ) : (
+        <View style={{ width: size + SPOT_PAD * 2, height: size + SPOT_PAD * 2 }} />
+      )}
     </View>
   );
   const header = (
     <View style={{ gap: spacing.xxl }}>
       <PageHeader
         accent={colors.gilt}
-        title="Charms"
+        title="Glitter"
+        hint="your charms"
+        // A jewel, as on the You row: the name alone doesn't say these are charms.
+        emblem={<Ionicons name="diamond-outline" size={40} color={colors.giltBright} />}
         count={items.length || undefined}
       />
       {error && (
         <Text style={[typography.caption, { color: colors.onDesk }]}>
-          Your charms couldn’t be loaded. Reopen LookBack to retry.
+          Your charms couldn’t be loaded. Reopen Lettersplus to retry.
         </Text>
       )}
       {current ? (
@@ -213,11 +185,8 @@ export default function KeepsakesScreen() {
             >{`${current.finish} ${current.title.toLowerCase()}${HAND_TAIL}`}</Text>
             <Text
               style={[typography.caption, CENTRED, { color: bar.muted }]}
-            >{`${current.details[current.stage]} `}</Text>
-            <CharmProgress item={current} today={today} />
-            {writtenToday(current, today) ? (
-              <CharmNext item={current} ink={bar.muted} />
-            ) : null}
+            >{`${charmNews(current, today).main} `}</Text>
+            <CharmBar item={current} today={today} ground={bar.bg} />
           </BarCard>
         </PressableScale>
       ) : ready ? (
@@ -270,7 +239,7 @@ export default function KeepsakesScreen() {
                     style={{ width: cell }}
                     onPress={() => pickUp(item)}
                     accessibilityRole="button"
-                    accessibilityLabel={`${monthName(item.month)} ${item.year}, ${item.finish} ${item.title}: ${lineFor(item)}. Pick it up`}
+                    accessibilityLabel={`${monthName(item.month)} ${item.year}, ${item.finish} ${item.title}: ${lineFor(item, today)}. Pick it up`}
                   >
                     <BarCard
                       style={{
@@ -293,8 +262,8 @@ export default function KeepsakesScreen() {
                         ]}
                       >
                         {item.stage === 4
-                          ? `Complete · ${item.title.toLowerCase()} `
-                          : `${item.progress} of ${item.goal} · ${item.title.toLowerCase()} `}
+                          ? "Complete "
+                          : `${item.progress} of ${item.goal} letters `}
                       </Text>
                     </BarCard>
                   </PressableScale>
@@ -353,6 +322,7 @@ function LiftedCharm({
   const { colors, typography, spacing, motion } = theme;
   const { toggle } = useCharms();
   const today = useToday();
+  const news = charmNews(item, today);
   const lift = motion.charmLift;
   const reduceMotion = useReducedMotion();
   const { width, height } = useWindowDimensions();
@@ -510,11 +480,8 @@ function LiftedCharm({
             { color: colors.paperWhite, textAlign: "center", opacity: 0.85 },
           ]}
         >
-          {`${lineFor(item, today)} `}
+          {`${news.main}${news.note ? ` · ${news.note}` : ""} `}
         </Text>
-        {writtenToday(item, today) ? (
-          <CharmNext item={item} ink={colors.paperWhite} accent={colors.gilt} />
-        ) : null}
         <View
           style={{
             flexDirection: "row",

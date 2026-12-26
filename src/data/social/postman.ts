@@ -1,3 +1,4 @@
+import { Said } from '../../lib/problems';
 import * as Crypto from 'expo-crypto';
 import { File, Paths } from 'expo-file-system';
 import * as Network from 'expo-network';
@@ -12,25 +13,27 @@ import { backupRepository } from '../backupRepository';
 import { CHAT_BOX_MAX, GIFT_CHUNK, GiftAssembler, hasCandidate, helloBack, offerAddBack, sealAfterMs, trustKnock, withCandidates, parseHeader, parseSignal, type GiftHeader, type Hello, type Knock, type SdpNote, type Signal } from '../../lib/giftProtocol';
 import { fromBase64Url, toBase64Url, verifyHandshake } from '../../lib/identity';
 import { isEmojiCode } from '../../lib/googleEmoji';
-import { COUPLE_ACTS, type CoupleAct } from '../../lib/couple';
+import { COUPLE_ACTS, coupleLine, type CoupleAct } from '../../lib/couple';
 import { heardCouple, leaveCoupleWith, settleCouple } from './couple';
 import { IMAGE_EXTS, LATER_MIN_MS, flipReply, imageSize, type ImageExt, isChat, packChat, parseGif, unpackChat, type ChatMessage, type Gif, type Reply, type StickerName } from '../../lib/chat';
 import { shownPortraitCode } from '../../lib/portrait';
 import { parseSong, type Song } from '../../lib/song';
 import { mailExpired, mailPath, packPage, parseMailPath, readEnvelope, unpackPage } from '../../lib/mailbox';
 import { memoryPreview, messagePreview } from '../../lib/notices';
-import { notifyMemory, notifyMessage } from '../../notifications/live';
+import { isMuted, notifyMemory, notifyMessage } from '../../notifications/live';
 import { MESSAGES_CHANNEL_ID } from '../../notifications/scheduler';
 import { entriesRepository } from '../entriesRepository';
 import { settingsRepository } from '../settingsRepository';
 import { sharingRepository, type ChatRow, type FriendRequest, type OutboxItem } from '../sharingRepository';
 import { socialClient } from './client';
 import { alertPerson, registerForAlerts } from './alerts';
-import { myPublicKey, openForMe, sealForThem, signMine } from './keys';
+import { keepPushPeople } from '../../../modules/lookback-notify';
+import { judgeKey, movedPhone, type PhoneLog } from '../../lib/phoneKeys';
+import { myPublicKey, openForMe, renewMyKey, sealForThem, signMine } from './keys';
 import { isSampleId } from '../../lib/sampleIds';
 import { envelopesFor, fetchEnvelope, leaveEnvelope, readAll, removeEnvelope } from './mailbox';
 import { myAccountId, rpc } from './repository';
-import { clearFriendRequest, profilesOf, refreshMyUsername, sendFriendRequest, updateMyProfile, waitingFriendRequests, type FoundPerson } from './usernames';
+import { clearFriendRequest, profilesOf, refreshMyUsername, sendFriendRequest, settleMyPhone, updateMyProfile, waitingFriendRequests, type FoundPerson } from './usernames';
 
 /**
  * The postman: gives memories phone to phone (see giftProtocol.ts for the conversation), on the same Wi-Fi or across
@@ -196,7 +199,7 @@ function scheduleRetry(gift: string) {
 async function post(to: string, note: Omit<Signal, 'from'> & Record<string, unknown>): Promise<void> {
   // The Developer panel's sample friend lives only on this phone: nothing is ever sent for it.
   if (isSampleId(to)) return;
-  if (!socialClient || !me) throw new Error('Sign in to give memories.');
+  if (!socialClient || !me) throw new Said('Sign in to give memories.');
   try {
     // A fresh tag on every note, so a note that arrives twice is only acted on once.
     await rpc('send_note', { p_to: to, p_note: { ...note, n: Crypto.randomUUID() } });
@@ -231,6 +234,129 @@ export function gonePeople(): ReadonlySet<string> {
   return gone;
 }
 
+/** People writing from a phone they had left (lib/phoneKeys.ts): person id → its key. Nothing goes either way there until you say it's them (`itsThem`). */
+let oldPhones: ReadonlyMap<string, string> = new Map();
+export function peopleOnOldPhones(): ReadonlyMap<string, string> {
+  return oldPhones;
+}
+/** When each friend moved to a new phone, for the line that says so in their chat. */
+let phoneLog: PhoneLog | null = null;
+const NO_LOG: PhoneLog = {};
+export function phoneNotes(): PhoneLog {
+  if (!phoneLog) void readLog();
+  return phoneLog ?? NO_LOG;
+}
+async function readLog(): Promise<PhoneLog> {
+  if (phoneLog) return phoneLog;
+  const read = await settingsRepository.getPhoneLog().catch(() => NO_LOG);
+  if (!phoneLog) {
+    phoneLog = read;
+    changed();
+  }
+  return phoneLog;
+}
+async function writeLog(log: PhoneLog) {
+  phoneLog = log;
+  changed();
+  await settingsRepository.setPhoneLog(log).catch(() => undefined);
+}
+const reseal = new Set<string>();
+/**
+ * Something of theirs came signed with `key`. The same account on another phone is let in, with a line in the chat saying so, and what hadn't reached them is sealed
+ * again for the phone they have now. False: a phone they had left, so it isn't opened.
+ */
+async function knowPhone(personId: string, key: string | null): Promise<boolean> {
+  const person = await sharingRepository.person(personId);
+  if (!person) return true;
+  const log = await readLog();
+  const verdict = judgeKey(person.publicKey, key, log[person.id]);
+  if (verdict === 'refuse') {
+    if (key && person.publicKey && oldPhones.get(person.id) !== key) {
+      oldPhones = new Map(oldPhones).set(person.id, key);
+      changed();
+    }
+    return !person.publicKey;
+  }
+  if (verdict === 'learn') await sharingRepository.addPerson(person.id, person.name, key);
+  if (verdict === 'new') await takePhone(person, key!);
+  return true;
+}
+/** Sealed on the phone they had, before they moved, and picked up after: it's theirs like any other. */
+async function sentBeforeMoving(from: string, env: NonNullable<ReturnType<typeof readEnvelope>>): Promise<boolean> {
+  const note = (await readLog())[from];
+  if (!me || !note?.old.includes(env.head.key)) return false;
+  const bytes = await openForMe({ head: env.head, sealed: env.sealed, me, senderKey: env.head.key }).catch(() => null);
+  const chat = bytes && isChat(bytes) ? unpackChat(bytes, env.head.gift) : null;
+  return !!chat && chat.message.at < note.at;
+}
+async function takePhone(person: { id: string; name: string; publicKey: string | null }, key: string) {
+  await sharingRepository.addPerson(person.id, person.name, key, 'scanned');
+  if (person.publicKey) await writeLog(movedPhone(await readLog(), person.id, person.publicKey, key, new Date().toISOString()));
+  if (oldPhones.has(person.id)) oldPhones = new Map([...oldPhones].filter(([k]) => k !== person.id));
+  changed();
+  if (reseal.has(person.id)) return;
+  reseal.add(person.id);
+  soonOrOnLeaving(() => sealAgain(person.id).finally(() => reseal.delete(person.id)), 300);
+}
+/** The line stands over the first thing they said from it, which may be older than when it reached you. */
+async function heardFromNewPhone(personId: string, at: string) {
+  const log = await readLog();
+  const note = log[personId];
+  if (note && at < note.at && Date.now() - Date.parse(note.at) < 60_000) await writeLog({ ...log, [personId]: { ...note, at } });
+}
+async function sealAgain(id: string) {
+  if (!me) return;
+  for (const row of await sharingRepository.undelivered()) {
+    if (row.personId !== id || row.state === 'returned') continue;
+    await deliverChat({ ...row, state: 'sending' }, true).catch(() => undefined);
+  }
+  for (const g of await sharingRepository.given(id)) {
+    if (g.state !== 'sealed') continue;
+    await sharingRepository.setGiven(g.id, 'waiting');
+    outgoing.delete(g.id);
+  }
+  await deliverWaiting(id);
+}
+/** You say it's really them, back on a phone they had left. */
+export async function itsThem(personId: string): Promise<void> {
+  const id = personId.toLowerCase();
+  const key = oldPhones.get(id);
+  const person = await sharingRepository.person(id);
+  if (!key || !person) return;
+  await takePhone(person, key);
+  if (!me) return;
+  await post(id, { t: 'here', ...(await helloFor(id)) }).catch(() => undefined);
+  await collectMail();
+}
+
+/** Where your own chats live (lib/phoneKeys.ts), and whether there's something to ask about it. */
+let myPhone: 'here' | 'tookOver' | 'moved' = 'here';
+export function myChatsPhone(): typeof myPhone {
+  return myPhone;
+}
+function setMyPhone(next: typeof myPhone) {
+  if (myPhone === next) return;
+  myPhone = next;
+  changed();
+}
+async function settled(live: Awaited<ReturnType<typeof settleMyPhone>>) {
+  if (live === 'takeOver') setMyPhone('tookOver');
+  if (live !== 'moved') return;
+  setMyPhone('moved');
+  await stopPostman();
+}
+/** Answered: this phone keeps them, whatever becomes of the other one. */
+export function keepChatsHere(): void {
+  if (myPhone === 'tookOver') setMyPhone('here');
+}
+/** Your chats come back to this phone, or you've just signed in on it: it takes over from the one that had them. */
+export async function bringChatsHere(): Promise<void> {
+  if (myPhone === 'moved') await renewMyKey();
+  await settingsRepository.setToldKey('');
+  setMyPhone('here');
+  await startPostman();
+}
+
 /** Opens your inbox (when signed in) and says hello to your people, so gifts waiting either way can go. */
 /** One start at a time: two overlapping starts would open the inbox twice and hear every note twice. */
 let starting: Promise<void> | null = null;
@@ -247,12 +373,15 @@ async function openInbox(): Promise<void> {
     await stopPostman();
     return;
   }
-  if (inbox && me === id) return;
+  // Your chats live on another phone now: what's in the box is sealed for that one.
+  if (myPhone === 'moved') return;
+  if (inbox && me === id && live) return;
   await stopPostman();
   me = id;
   void warmUp();
   void loadRequests().then(fetchServerRequests);
-  void refreshMyUsername().catch(() => undefined);
+  // Before any hello: a phone your chats have moved away from says nothing.
+  const settling = refreshMyUsername().then(settleMyPhone).then(settled).catch(() => undefined);
   void refreshPortraits();
   await socialClient.realtime.setAuth();
   // Any channel left on this topic (from a socket that reconnected) goes first.
@@ -261,19 +390,53 @@ async function openInbox(): Promise<void> {
     .channel(`inbox:${id}`, { config: { private: true } })
     .on('broadcast', { event: 'signal' }, ({ payload }) => void hear(payload))
     .subscribe((status) => {
-      if (status !== 'SUBSCRIBED') return;
+      live = status === 'SUBSCRIBED';
+      if (!live) return listenAgain();
+      tries = 0;
       // Pick up anything sealed for you first, then say hello (so your people hear "had" for what you just kept).
       // Couple mode catches up too (a request run out, an end that's due) before the hello carries your cuts.
-      void collectMail().then(() => settleCouple()).catch(() => undefined).finally(() => void sayHello());
-      // Messages you scheduled while LookBack was closed go now.
+      void collectMail().then(() => settleCouple()).catch(() => undefined).then(() => settling).finally(() => { if (me) void sayHello(); });
+      // Messages you scheduled while Lettersplus was closed go now.
       void armChatClock();
       // Pages of yours that have waited sealed for a week come off the server.
       void takeBackOldMail();
-      // Where alerts can reach this phone while LookBack is closed.
+      // Where alerts can reach this phone while Lettersplus is closed.
       void registerForAlerts().catch(() => undefined);
+      keepPushNames();
     });
 }
+/** The names a push may use when the app itself can't start (PushWake): kept as your friends change, without anyone muted. */
+let pushNames: string | null = null;
+let namesKept = false;
+function keepPushNames() {
+  const keep = async () => {
+    const people = Object.fromEntries((await sharingRepository.people()).filter((p) => p.friends && !p.muted).map((p) => [p.id.toLowerCase(), p.name]));
+    const next = JSON.stringify(people);
+    if (next === pushNames) return;
+    pushNames = next;
+    keepPushPeople(people);
+  };
+  void keep().catch(() => undefined);
+  if (namesKept) return;
+  namesKept = true;
+  sharingRepository.subscribe(() => void keep().catch(() => undefined));
+}
+/** Whether your inbox is open right now: closed, nothing arrives as it's sent. */
+let live = false;
+let tries = 0;
+let again: ReturnType<typeof setTimeout> | null = null;
+/** The inbox closed by itself (a dropped connection): opened again, at once and then less and less often, while Lettersplus is in front. */
+function listenAgain() {
+  if (again || !me) return;
+  again = setTimeout(() => {
+    again = null;
+    if (me && !live && AppState.currentState === 'active') void startPostman().catch(() => undefined);
+  }, Math.min(30_000, 1000 * 2 ** tries++));
+}
 export async function stopPostman(): Promise<void> {
+  if (again) clearTimeout(again);
+  again = null;
+  live = false;
   for (const s of sessions.values()) s.close();
   sessions.clear();
   for (const t of retryTimers.values()) clearTimeout(t);
@@ -324,7 +487,7 @@ export async function deliverWaiting(personId?: string, giftId?: string): Promis
 /** Gives a memory to someone: queued on this phone, and offered to them right away if they're online. */
 export async function giveMemory(entryId: string, personId: string): Promise<string> {
   const person = await sharingRepository.person(personId);
-  if (!person?.friends) throw new Error(`${person?.name ?? 'They'} hasn't added you back yet. Once they do, you can give them pages.`);
+  if (!person?.friends) throw new Said(`${person?.name ?? 'They'} hasn't added you back yet. Once they do, you can give them pages.`);
   if (isSampleId(person.id)) {
     // The sample friend (Developer panel): the page shows as kept in your chat, and nothing leaves the phone.
     const date = (await entriesRepository.getAll()).find((e) => e.id === entryId)?.localDate ?? null;
@@ -365,7 +528,7 @@ async function knock(item: OutboxItem) {
   heardKnock.delete(item.id);
   const unanswered = () => {
     if (outgoing.get(item.id)?.state !== 'knocking') return;
-    // No answer: try again shortly, and (once per gift) send an alert, like Blip's: their LookBack is probably closed.
+    // No answer: try again shortly, and (once per gift) send an alert, like Blip's: their Lettersplus is probably closed.
     scheduleRetry(item.id);
     // Their phone is off, asleep or far away: leave the page sealed in their mailbox, so it doesn't wait for you both.
     void mailGift(item);
@@ -374,10 +537,10 @@ async function knock(item: OutboxItem) {
     void alertPerson(item.personId, name || 'Someone').catch(() => undefined);
   };
   const unheard = sealAfterMs(false);
-  setTimeout(() => {
+  soonOrOnLeaving(() => {
     if (outgoing.get(item.id)?.state !== 'knocking') return;
     // Their phone heard it and they're deciding: give them time to tap Accept before sealing it instead.
-    if (heardKnock.has(item.id)) setTimeout(unanswered, sealAfterMs(true) - unheard);
+    if (heardKnock.has(item.id)) soonOrOnLeaving(unanswered, sealAfterMs(true) - unheard);
     else unanswered();
   }, unheard);
 }
@@ -454,7 +617,7 @@ async function applyHello(note: Hello) {
 }
 
 /**
- * Adds someone to your people and tells their phone, so they can add you back in one tap (if their LookBack is open;
+ * Adds someone to your people and tells their phone, so they can add you back in one tap (if their Lettersplus is open;
  * otherwise they hear it with your next hello). Use this wherever a person adds someone (scan, nearby, link).
  */
 export async function addPersonAndTell(id: string, name: string, key: string | null = null, trust: 'scanned' | 'learned' = 'learned'): Promise<void> {
@@ -478,7 +641,7 @@ export async function addPersonAndTell(id: string, name: string, key: string | n
 
 /** Reminds someone you added (who hasn't added you back) that you'd like to be friends: their "Add back" again. */
 export async function remindToAddBack(id: string): Promise<void> {
-  if (!me) throw new Error('Sign in to give memories.');
+  if (!me) throw new Said('Sign in to give memories.');
   await post(id.toLowerCase(), { t: 'added', ...(await helloFor(id)) });
 }
 
@@ -515,13 +678,13 @@ export async function notNowAddBack(id: string): Promise<void> {
 
 /**
  * Asks someone you found by their username to be friends: they're added on this phone (so pages and chats can go
- * once they add you back), told live if their LookBack is open, and the request waits on the server (with a
+ * once they add you back), told live if their Lettersplus is open, and the request waits on the server (with a
  * notification) for when it isn't. If they'd already asked you, you're friends at once.
  * 'friends' or 'requested'.
  */
 export async function requestFriend(person: FoundPerson): Promise<'friends' | 'requested'> {
-  if (!me) throw new Error('Sign in to add friends.');
-  if (person.id === me) throw new Error('That’s you.');
+  if (!me) throw new Said('Sign in to add friends.');
+  if (person.id === me) throw new Said('That’s you.');
   const theyAsked = addBackOffers.has(person.id);
   await addPersonAndTell(person.id, person.name, person.key, 'learned');
   if (person.portrait) await sharingRepository.setPortrait(person.id, person.portrait).catch(() => undefined);
@@ -598,6 +761,8 @@ async function heardHello(note: Hello, from: { fresh?: boolean; username?: strin
       const shown = shownPortraitCode(null, note.name);
       if (shown) await sharingRepository.setPortraitIfMissing(note.from, shown).catch(() => undefined);
     }
+    // Their key: learned if you had none (nothing of yours could be sealed for them), or their new phone's.
+    if (note.key) await knowPhone(note.from, note.key);
     const newly = await sharingRepository.markFriends(note.from);
     // You're friends: a request between you that waited on the server is answered.
     if (newly || from.fresh) void clearFriendRequest(note.from).catch(() => undefined);
@@ -718,7 +883,8 @@ async function handle(note: Signal) {
       changed();
       return;
     case 'mail':
-      await collectMail();
+      // That very envelope first, without asking what else is there; the whole box only if it can't be had.
+      if (me) await pickUp(mailPath(me, note.from, note.gift)).catch(() => collectMail());
       return;
     case 'knock': {
       const known = incoming.get(note.gift);
@@ -744,7 +910,7 @@ async function handle(note: Signal) {
       await sharingRepository.markFriends(note.from);
       // Pages from your people (whose phone you know) come in by themselves, like Blip: decided before anything shows,
       // so no question flashes up.
-      const { changed: keyChanged, auto, expectedKey } = trustKnock(friend?.publicKey, note.key, await settingsRepository.getAutoAccept());
+      const { changed: keyChanged, auto, expectedKey } = trustKnock((await knowPhone(note.from, note.key)) && friend.publicKey ? note.key : friend.publicKey, note.key, await settingsRepository.getAutoAccept());
       incomingKeys.set(note.gift, expectedKey);
       incoming.set(note.gift, { ...note, name: friend?.name ?? note.name, at: Date.now(), state: 'waiting', progress: 0, changed: keyChanged, problem: keyChanged ? 'changed' : null });
       if (auto) await acceptGift(note.gift).catch(() => undefined);
@@ -1202,18 +1368,33 @@ interface MailPage {
 /** Envelopes opened but waiting for your yes (from someone whose pages don't come in by themselves). */
 const mailWaiting = new Map<string, MailPage>();
 
-/** Picks up everything sealed for this phone (one pickup at a time). */
+/** Picks up everything sealed for this phone (one pickup at a time; asked for again meanwhile, it looks once more when done, or what came since would lie there). */
 let collecting: Promise<void> | null = null;
+let lookAgain = false;
 export function collectMail(): Promise<void> {
+  if (collecting) lookAgain = true;
   collecting ??= (async () => {
-    if (!me) return;
-    const paths = await envelopesFor(me).catch(() => [] as string[]);
-    for (const path of paths) await takeEnvelope(path).catch(() => undefined);
+    do {
+      lookAgain = false;
+      if (!me) return;
+      const paths = await envelopesFor(me).catch(() => [] as string[]);
+      for (const path of paths) await pickUp(path).catch(() => undefined);
+    } while (lookAgain);
   })().finally(() => {
     collecting = null;
   });
   return collecting;
 }
+/** Envelopes being opened now: a pickup and a "mail" note may both come for the same one. */
+const opening = new Map<string, Promise<void>>();
+function pickUp(path: string): Promise<void> {
+  const now = opening.get(path) ?? takeEnvelope(path).finally(() => opening.delete(path));
+  opening.set(path, now);
+  return now;
+}
+
+/** Envelopes this phone can't open, whose sender has been told (once a run). */
+const sealedElsewhere = new Set<string>();
 
 /** One envelope: checked, opened, and kept (or asked about, the way a knock is). */
 async function takeEnvelope(path: string) {
@@ -1256,19 +1437,29 @@ async function takeEnvelope(path: string) {
   // From someone you haven't added: it stays sealed in your box until you add them back (then it's picked up).
   if (!friend) return;
   await sharingRepository.markFriends(at.from);
-  const trust = trustKnock(friend.publicKey, env.head.key, await settingsRepository.getAutoAccept());
-  // Not from the phone you know for them: left unopened until you scan their code again.
-  if (trust.changed) return;
+  // From a phone they had left: unopened until you say it's them.
+  if (!(await sentBeforeMoving(at.from, env)) && !(await knowPhone(at.from, env.head.key))) return;
+  const trust = trustKnock(friend.publicKey ? env.head.key : null, env.head.key, await settingsRepository.getAutoAccept());
   const bytes = await openForMe({ head: env.head, sealed: env.sealed, me, senderKey: trust.expectedKey ?? env.head.key });
   // A chat message (text, voice or a reaction) left sealed for you: keep it, throw the envelope away, tick it.
   if (bytes && isChat(bytes)) {
     const opened = unpackChat(bytes, at.gift);
-    if (opened) await keepChat(at.from, opened.message, opened.audio);
+    if (opened) {
+      await heardFromNewPhone(at.from, opened.message.at);
+      await keepChat(at.from, opened.message, opened.audio);
+    }
     await removeEnvelope(path).catch(() => undefined);
     if (opened) await post(at.from, { t: 'got', gift: at.gift }).catch(() => undefined);
     return;
   }
   const page = bytes ? unpackPage(bytes, at.gift) : null;
+  if (!bytes) {
+    // Sealed for another phone of yours (or the one before a reinstall). It stays: that phone may open it, or theirs seals it again once it hears the key you have now.
+    if (sealedElsewhere.has(path)) return;
+    sealedElsewhere.add(path);
+    if ((await settleMyPhone().catch(() => null)) !== 'moved') await post(at.from, { t: 'here', ...(await helloFor(at.from)) }).catch(() => undefined);
+    return;
+  }
   if (!page) {
     await removeEnvelope(path).catch(() => undefined);
     return;
@@ -1324,8 +1515,35 @@ function retryAll() {
   void deliverWaiting().catch(() => undefined);
 }
 
-// Back in front: reopen the inbox (the socket may have dropped) and offer what's waiting.
+/**
+ * Waits for an answer from their phone, but never past your leaving the app: Android stops every timer then, so a message sent just before switching to another app lay here,
+ * unsent, until you came back (2026-12-25: a Love letters request never rang).
+ */
+const onLeaving = new Set<() => void>();
+function soonOrOnLeaving(work: () => unknown, ms: number) {
+  const run = () => {
+    if (!onLeaving.delete(run)) return;
+    clearTimeout(timer);
+    void (async () => work())().catch(() => undefined);
+  };
+  const timer = setTimeout(run, ms);
+  onLeaving.add(run);
+  if (AppState.currentState === 'background') run();
+}
 AppState.addEventListener('change', (state) => {
+  if (state === 'background') for (const run of [...onLeaving]) run();
+});
+
+// Back in front: reopen the inbox (the socket may have dropped) and offer what's waiting.
+/** Away longer than this, Android has likely put the connection to sleep, though it still says it's open. */
+const ASLEEP_MS = 15_000;
+let awaySince = 0;
+AppState.addEventListener('change', (state) => {
+  if (state !== 'active') awaySince ||= Date.now();
+  else {
+    if (awaySince && Date.now() - awaySince > ASLEEP_MS) live = false;
+    awaySince = 0;
+  }
   if (state === 'active') void armChatClock();
   if (state === 'active')
     void startPostman()
@@ -1343,7 +1561,7 @@ Network.addNetworkStateListener(({ isConnected }) => {
 
 /**
  * A sealed message waits this long for its tick before it goes into their mailbox (and a push wakes their phone). A
- * tick from an open LookBack takes well under a second; 5 s left a friend whose LookBack was closed waiting.
+ * tick from an open Lettersplus takes well under a second; 5 s left a friend whose Lettersplus was closed waiting.
  */
 const CHAT_GOT_WAIT_MS = 1500;
 
@@ -1366,9 +1584,9 @@ export type ChatInput =
  * Sends a message or reaction to a friend: kept here at once, then sealed and sent (or left in their mailbox). `reply`:
  * the message it answers, from this phone's side.
  */
-export async function sendChat(personId: string, input: ChatInput, reply: Reply | null = null): Promise<void> {
+export async function sendChat(personId: string, input: ChatInput, reply: Reply | null = null, straight = false): Promise<void> {
   const person = await sharingRepository.person(personId);
-  if (!person?.friends) throw new Error(`${person?.name ?? 'They'} hasn't added you back yet.`);
+  if (!person?.friends) throw new Said(`${person?.name ?? 'They'} hasn't added you back yet.`);
   const id = Crypto.randomUUID();
   const at = new Date().toISOString();
   const base = { id, personId: person.id, mine: true, voicePath: null, voiceMs: null, voiceWave: null, at, state: 'sending' as const, reply };
@@ -1414,13 +1632,35 @@ export async function sendChat(personId: string, input: ChatInput, reply: Reply 
   }
   await sharingRepository.addMessage(row);
   if (row.state === 'scheduled') void armChatClock();
+  else if (straight) await deliverChat(row, true).catch(() => undefined);
   else void deliverChat(row).catch(() => undefined);
 }
+
+/**
+ * An answer written on the home screen's widget, maybe with Lettersplus closed: sealed straight into their mailbox, as nobody would be here to hear their phone's tick.
+ * Offline it stays on this phone as Sending, and `sendWaiting` or opening the app sends it.
+ */
+export async function answerFromWidget(personId: string, text: string): Promise<void> {
+  if (!me) me = await myAccountId().catch(() => null);
+  await sendChat(personId, { kind: 'text', text }, null, true);
+}
+
+/** Answers from the widget that couldn't leave yet (offline then), tried again whenever Android redraws it. True when there were any. */
+export async function sendWaiting(): Promise<boolean> {
+  const since = Date.now() - WAITING_MS;
+  const rows = (await sharingRepository.undelivered().catch(() => [] as ChatRow[])).filter((r) => r.state === 'sending' && r.kind === 'text' && new Date(r.at).getTime() < since);
+  if (!rows.length) return false;
+  if (!me) me = await myAccountId().catch(() => null);
+  for (const row of rows) await deliverChat(row, true).catch(() => undefined);
+  return true;
+}
+/** Younger than this, a message may still be on its way from the app itself. */
+const WAITING_MS = 20_000;
 
 let chatClock: ReturnType<typeof setTimeout> | null = null;
 /**
  * Sends the messages whose time has come, then waits for the next. Runs on start, back in front, and whenever a
- * message is scheduled. A message scheduled for while LookBack is closed goes the next time it's opened.
+ * message is scheduled. A message scheduled for while Lettersplus is closed goes the next time it's opened.
  */
 export async function armChatClock(): Promise<void> {
   if (chatClock) clearTimeout(chatClock);
@@ -1461,8 +1701,13 @@ async function deliverChats(personId?: string): Promise<void> {
   }
 }
 
+/** What shows a notification on their phone (keepChat, couple.ts). */
+function isLoud(m: ChatMessage): boolean {
+  if (m.kind === 'couple') return m.act === 'ask' || m.act === 'yes' || m.act === 'end' || m.act === 'back' || m.act === 'miss';
+  return m.kind !== 'react' && m.kind !== 'read' && m.kind !== 'unsend' && m.kind !== 'cut';
+}
 const chatSending = new Set<string>();
-async function deliverChat(row: ChatRow): Promise<void> {
+async function deliverChat(row: ChatRow, /** Into their mailbox at once, without waiting for a tick. */ straight = false): Promise<void> {
   if (isSampleId(row.personId)) {
     // The sample friend (Developer panel): delivered on the spot, nothing leaves the phone.
     if (row.state === 'sending' || row.state === 'returned') await sharingRepository.setMessageState(row.id, 'delivered');
@@ -1518,16 +1763,14 @@ async function deliverChat(row: ChatRow): Promise<void> {
     const sealed = await sealForThem({ gift: row.id, from: me, to: person.id, recipientKey: person.publicKey, page: packChat(message, audio) });
     // Taken back after a week in the mailbox: only straight to their phone from now on.
     const mailboxOk = row.state !== 'returned';
-    if (row.kind !== 'voice' && row.kind !== 'image' && sealed.length <= CHAT_BOX_MAX) {
+    if (!straight && row.kind !== 'voice' && row.kind !== 'image' && sealed.length <= CHAT_BOX_MAX) {
       await post(person.id, { t: 'msg', gift: row.id, box: toBase64Url(sealed) });
-      setTimeout(() => {
-        void (async () => {
-          const now = (await sharingRepository.messages(person.id)).find((m) => m.id === row.id);
-          if (now && (now.state === 'sending' || now.state === 'returned') && mailboxOk) await mailChat(person.id, row.id, sealed);
-        })().catch(() => undefined);
+      soonOrOnLeaving(async () => {
+        const now = (await sharingRepository.messages(person.id)).find((m) => m.id === row.id);
+        if (now && (now.state === 'sending' || now.state === 'returned') && mailboxOk) await mailChat(person.id, row.id, sealed, isLoud(message));
       }, CHAT_GOT_WAIT_MS);
     } else if (mailboxOk) {
-      await mailChat(person.id, row.id, sealed);
+      await mailChat(person.id, row.id, sealed, isLoud(message));
     }
   } finally {
     chatSending.delete(row.id);
@@ -1535,29 +1778,47 @@ async function deliverChat(row: ChatRow): Promise<void> {
 }
 
 /** Leaves a sealed message in their mailbox and tells their phone (if it's listening). */
-async function mailChat(to: string, id: string, sealed: Uint8Array) {
+async function mailChat(to: string, id: string, sealed: Uint8Array, /** Something they'd be told about. */ loud: boolean) {
   if (!me) return;
   await leaveEnvelope(to, me, id, sealed);
   await sharingRepository.setMessageState(id, 'sent');
   await post(to, { t: 'mail', gift: id }).catch(() => undefined);
-  // Their LookBack didn't tick it: probably closed. A push wakes it to pick the message up and show it (the push
+  // Their Lettersplus didn't tick it: probably closed. A push wakes it to pick the message up and show it (the push
   // itself carries nothing of the message; the server never sees it).
+  // Seen ticks, reactions and the like wait quietly: each push counts against the few an hour a person may be sent.
+  if (!loud) return;
   const { name } = await settingsRepository.getProfile();
   void alertPerson(to, name || 'Someone', 'chat').catch(() => undefined);
 }
 
 /**
- * Woken by a friend's push (index.ts, the headless message task, also when LookBack is closed): collects what's
- * sealed for you, and each new message shows its own notification. Returns how many envelopes were waiting; throws
- * if the mailbox couldn't be read (then the task shows a plain "sent you a message").
+ * Woken by a friend's push (index.ts, the headless message task, also when Lettersplus is closed): collects what's
+ * sealed for you, and each new message shows its own notification. 'sealed' = none of what `sender` left could be
+ * opened here (held back, or for another phone of yours); throws if the mailbox couldn't be read. Either way the task
+ * shows a plain "sent you a message": a push is never silent.
  */
-export async function collectMailNow(): Promise<number> {
-  if (!socialClient) return 0;
+export async function collectMailNow(sender: string): Promise<'nothing' | 'collected' | 'sealed'> {
+  if (!socialClient) return 'nothing';
   if (!me) me = await myAccountId();
-  if (!me) return 0;
+  if (!me) return 'nothing';
   const paths = await envelopesFor(me);
-  if (paths.length) await collectMail();
-  return paths.length;
+  if (!paths.length) return 'nothing';
+  await collectMail();
+  // Android may stop the app the moment this returns: every notification is up first.
+  await noticesUp();
+  const theirs = paths.filter((path) => parseMailPath(path)?.from === sender.toLowerCase());
+  if (!theirs.length) return 'collected';
+  const left = new Set(await envelopesFor(me));
+  return theirs.every((path) => left.has(path)) ? 'sealed' : 'collected';
+}
+/** Notifications on their way up: nothing in front waits for them, a phone woken by a push does. */
+const notices = new Set<Promise<void>>();
+export async function noticesUp(): Promise<void> {
+  await Promise.all([...notices]);
+}
+function say(notice: Promise<void>) {
+  const done = notice.catch(() => undefined).finally(() => notices.delete(done));
+  notices.add(done);
 }
 
 /** A sealed message in a note: only from your people, opened with the key you know for them. */
@@ -1568,19 +1829,19 @@ async function heardChat(from: string, id: string, box: string) {
   const bytes = fromBase64Url(box);
   const env = bytes ? readEnvelope(bytes) : null;
   if (!env || env.head.from !== from || env.head.gift !== id) return;
-  const trust = trustKnock(person.publicKey, env.head.key, true);
-  if (trust.changed) return;
-  const opened = await openForMe({ head: env.head, sealed: env.sealed, me, senderKey: trust.expectedKey ?? env.head.key });
+  if (!(await knowPhone(from, env.head.key))) return;
+  const opened = await openForMe({ head: env.head, sealed: env.sealed, me, senderKey: env.head.key });
   const msg = opened ? unpackChat(opened, id) : null;
   if (!msg) return;
   // The tick goes first, so their phone shows Delivered at once (keeping it and its notification come after).
   void post(from, { t: 'got', gift: id }).catch(() => undefined);
   // A message from them means they have you: friends.
   await sharingRepository.markFriends(from);
+  await heardFromNewPhone(from, msg.message.at);
   await keepChat(from, msg.message, msg.audio);
 }
 
-/** Keeps a message (or reaction) that arrived, and says so if LookBack isn't in front. */
+/** Keeps a message (or reaction) that arrived, and says so if Lettersplus isn't in front. */
 async function keepChat(from: string, m: ChatMessage, audio: Uint8Array | null) {
   if (m.kind === 'react') {
     await sharingRepository.setReaction({ target: m.target, from, emoji: m.emoji, at: m.at });
@@ -1591,7 +1852,11 @@ async function keepChat(from: string, m: ChatMessage, audio: Uint8Array | null) 
     return;
   }
   if (m.kind === 'couple') {
-    await heardCouple(from, m.act, m.at);
+    const told = await heardCouple(from, m.act, m.at);
+    // Kept in the conversation, so it can say what happened there ("Sam invited you to Love letters").
+    if (told && coupleLine(m.act, false, '')) {
+      await sharingRepository.addMessage({ id: m.id, personId: from, mine: false, kind: 'couple', body: m.act, voicePath: null, voiceMs: null, voiceWave: null, at: m.at, state: 'read', reply: null });
+    }
     return;
   }
   if (m.kind === 'cut') {
@@ -1630,7 +1895,7 @@ async function keepChat(from: string, m: ChatMessage, audio: Uint8Array | null) 
     reply: m.re ? flipReply(m.re) : null,
   });
   // A wrapped gift: a note when it can be unwrapped (if that's still ahead).
-  if (fresh && m.kind === 'text' && m.opens && new Date(m.opens).getTime() > Date.now()) {
+  if (fresh && m.kind === 'text' && m.opens && new Date(m.opens).getTime() > Date.now() && !(await isMuted(from))) {
     const giver = (await sharingRepository.person(from))?.name ?? 'Someone';
     await Notifications.scheduleNotificationAsync({
       content: { title: `🎁 ${giver}'s gift is ready`, body: 'Unwrap it', data: { kind: 'chat', person: from } },
@@ -1640,7 +1905,7 @@ async function keepChat(from: string, m: ChatMessage, audio: Uint8Array | null) 
   // New, and not already in front of you in their chat: their portrait, name and the message (live.ts).
   if (!fresh) return;
   const person = await sharingRepository.person(from);
-  void notifyMessage({ personId: from, name: person?.name ?? 'Someone', portrait: person?.portrait ?? null, text: messagePreview(m, new Date()) }).catch(() => undefined);
+  say(notifyMessage({ personId: from, name: person?.name ?? 'Someone', portrait: person?.portrait ?? null, text: messagePreview(m, new Date()) }));
 }
 
 /** DEV ONLY (Developer panel): a message "arrives" from the sample friend through the same path as a real one. */
@@ -1744,7 +2009,7 @@ async function forgetShared(personId: string, since: string) {
 export async function deleteForEveryone(personId: string, id: string): Promise<void> {
   const m = await sharingRepository.message(id);
   if (!m || !m.mine) return;
-  if (m.state === 'seen') throw new Error("They've seen it already, so it can only be deleted for you.");
+  if (m.state === 'seen') throw new Said("They've seen it already, so it can only be deleted for you.");
   await sharingRepository.deleteMessage(id);
   backupRepository.syncUrgently();
   await sendChat(personId, { kind: 'unsend', target: id });

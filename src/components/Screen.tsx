@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { mixHex, useTheme, withAlpha } from '../theme';
+import { grain, mixHex, useTheme, withAlpha } from '../theme';
 import { Texture } from './scrapbook/Texture';
 import { PaperTabs, Stitches, WashIn, useBarPaper } from './PaperTabs';
 import { Raster } from './scrapbook/Raster';
 import type { IconName } from './Buttons';
-import { WaveformIcon } from './WaveformIcon';
+import { ComposerIcon } from './ComposerIcons';
 import { PressableScale } from './PressableScale';
 import { useNavBarSpace } from './NavBar';
 import { Buddy, type BuddyMood } from './scrapbook/Buddy';
@@ -28,14 +28,14 @@ export const HAND_TAIL = ' ';
 /**
  * A shared serif title with an optional compact count.
  */
-export function ScreenTitle({ title, count }: { title: string; count?: number | string; accent?: string }) {
+export function ScreenTitle({ title, count, hint }: { title: string; count?: number | string; accent?: string; hint?: string }) {
   const { colors, typography, spacing, sizes } = useTheme();
   const { width: windowW } = useWindowDimensions();
   // Title, count and the buttons share one line, so narrow phones get a smaller title rather than a wrapped one.
   const titleStyle = windowW < sizes.narrowWindow ? typography.titleNarrow : typography.title;
   return (
     <View style={[styles.titleRow, { gap: spacing.md }]} accessibilityRole="header">
-      <Text style={[titleStyle, styles.emboss, { color: colors.giltBright }]} numberOfLines={1} textBreakStrategy="simple">
+      <Text style={[titleStyle, styles.emboss, { color: colors.giltBright }]} numberOfLines={1} textBreakStrategy="simple" accessibilityLabel={hint ? `${title}, ${hint}` : undefined}>
         {title}
         {HAND_TAIL}
       </Text>
@@ -105,6 +105,8 @@ export function usePageContentStyle({ withNavBar = true, gap = true, thumbBar = 
 
 interface PageHeaderProps {
   title: string;
+  /** What the page does, for screen readers only: "Flashback, your past years". */
+  hint?: string;
   count?: number | string;
   /** A printed line under the title ("hi, Sree"). */
   subtitle?: string;
@@ -128,7 +130,7 @@ interface PageHeaderProps {
  * The top of every page, built the same way everywhere: an optional row of buttons, then the gilt title (with
  * its count), one printed line under it, and the diary's emblem on the right, as tall as the title block.
  */
-export function PageHeader({ title, count, subtitle, buddy = true, buddyMood = 'happy', bump, left, right, emblem: own }: PageHeaderProps) {
+export function PageHeader({ title, hint, count, subtitle, buddy = false, buddyMood = 'happy', bump, left, right, emblem: own }: PageHeaderProps) {
   const { colors, typography, spacing, sizes } = useTheme();
   const [textH, setTextH] = useState(0);
   const onTextLayout = (e: LayoutChangeEvent) => {
@@ -142,9 +144,9 @@ export function PageHeader({ title, count, subtitle, buddy = true, buddyMood = '
       {left || right ? <TopBar left={left} right={right} /> : null}
       <View style={[styles.headerRow, { gap: spacing.md }]}>
         <View style={{ flex: 1 }} onLayout={onTextLayout}>
-          <ScreenTitle title={title} count={count} />
+          <ScreenTitle title={title} count={Number(count) === 1 ? undefined : count} hint={hint} />
           {/* Full width, so Android never under-measures a shrink-wrapped label. */}
-          {line ? <Text style={[typography.caption, { color: colors.onDeskMuted, marginTop: spacing.xs, fontSize: (typography.caption.fontSize ?? 17) + 1 }]}>{line}</Text> : null}
+          {line ? <Text style={[typography.caption, { color: colors.onDeskMuted, marginTop: spacing.xs }]}>{line}</Text> : null}
         </View>
         {own ?? (buddy && emblem > 0 ? <Buddy mood={buddyMood === 'peek' ? 'happy' : buddyMood} size={emblem} bump={bump} tappable /> : null)}
       </View>
@@ -155,8 +157,8 @@ export function PageHeader({ title, count, subtitle, buddy = true, buddyMood = '
 /** One button in a page's action bar. */
 export interface BarAction {
   key: string;
-  /** An Ionicons name, or 'waveform' (Speak to type's own icon, `WaveformIcon`). */
-  icon: IconName | 'waveform';
+  /** An Ionicons name, or 'speak' (Speak to type's own drawing, `ComposerIcon`). */
+  icon: IconName | 'speak';
   label: string;
   onPress: () => void;
   /** The page's main action (save): a filled capsule in this color (an `ActionRow` is pale paper, so wine there). */
@@ -166,6 +168,8 @@ export interface BarAction {
   /** Shown as switched on (its sheet is open, it is recording…). */
   active?: boolean;
   disabled?: boolean;
+  /** Working on it: softer, with a turning wheel, not switched off. */
+  busy?: boolean;
   accessibilityLabel?: string;
 }
 
@@ -201,40 +205,44 @@ export function ActionRow({ actions, lead, style }: { actions: readonly BarActio
   const theme = useTheme();
   const { sizes, typography, colors, control } = theme;
   const slotH = useActionRowHeight();
-  const ink = colors.ink;
-  const muted = withAlpha(colors.ink, 0.74);
+  const ink = colors.cardInk;
+  const muted = colors.cardMuted;
   return (
     <View style={style}>
       <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.panel, borderRadius: control.radius, padding: control.stitchInset, boxShadow: theme.shadow(undefined, 1) }}>
-        <Texture kind="paper" opacity={0.5} radius={control.radius} />
+        <Texture kind="paper" opacity={grain(0.5, theme.dark)} radius={control.radius} />
         <Stitches />
         {lead}
         {actions.map((a) => {
           const on = a.active || !!a.primary;
           // The row is pale paper in both tones, so its main action is always wine.
-          const fg = a.primary ? colors.onWine : a.tint && !on ? a.tint : on ? ink : muted;
+          // Off, it loses the accent instead of fading (the same rule as PaperTabs and Hardware).
+          const off = !!a.primary && !!a.disabled && !a.busy;
+          const s = theme.states.accent;
+          const fg = off ? muted : a.primary ? s.onRest : a.tint && !on ? a.tint : on ? ink : muted;
           return (
             <PressableScale
               key={a.key}
               haptic={!['play', 'rewind', 'stop'].includes(a.key)}
               love={!!a.primary}
               onPress={a.onPress}
-              disabled={a.disabled}
+              disabled={a.disabled || a.busy}
+              fadeOff={!a.primary}
               accessibilityRole="button"
               accessibilityLabel={a.accessibilityLabel ?? a.label}
-              accessibilityState={{ disabled: a.disabled, selected: a.active }}
+              accessibilityState={{ disabled: a.disabled, selected: a.active, busy: a.busy }}
               style={{ flex: 1 }}
             >
               <View style={{ height: slotH - control.stitchInset * 2, ...(a.active && {
                 transform: [{ translateY: 1.5 }], borderRadius: control.radius,
                 boxShadow: 'inset 0px 2px 4px rgba(30,18,7,0.24)',
               }), alignItems: 'center', justifyContent: 'center' }}>
-                {on ? <WashIn color={a.primary ? colors.wine : colors.gilt} solid={!!a.primary} /> : null}
-                {a.icon === 'waveform'
-                  ? <View style={{ height: sizes.icon - 2, justifyContent: 'center' }}><WaveformIcon color={fg} size={sizes.icon - 6} /></View>
+                {on ? <WashIn color={a.primary ? (off ? s.off : a.busy ? s.working : s.rest) : ink} solid={!!a.primary} pressed={a.primary ? s.pressed : undefined} /> : null}
+                {a.busy ? <ActivityIndicator size="small" color={fg} /> : a.icon === 'speak'
+                  ? <View style={{ height: sizes.icon - 2, justifyContent: 'center' }}><ComposerIcon name="speak" color={fg} size={sizes.icon - 2} /></View>
                   : <Ionicons name={on ? (a.icon.replace('-outline', '') as IconName) : a.icon} size={sizes.icon - 2} color={fg} />}
                 {/* Full width + centred, so Android never under-measures a shrink-wrapped label. */}
-                <Text numberOfLines={1} style={[typography.small, { fontSize: 13, lineHeight: 16, marginTop: 3, color: a.primary ? colors.onWine : on ? ink : muted, fontWeight: on ? '700' : '600', alignSelf: 'stretch', textAlign: 'center', paddingRight: 0 }]}>
+                <Text numberOfLines={1} style={[typography.fine, { marginTop: 3, color: off ? muted : a.primary ? s.onRest : on ? ink : muted, fontWeight: on ? '700' : '600', alignSelf: 'stretch', textAlign: 'center', paddingRight: 0 }]}>
                   {a.label}
                 </Text>
               </View>
@@ -293,13 +301,13 @@ export function Panel({ children, paper, desk, bar, single, raster = true, style
   return (
     <Raster enabled={raster}>
       <View>
-        {single ? null : <View style={[StyleSheet.absoluteFill, shape, { backgroundColor: mixHex(colors.paper, '#000000', 0.14), transform: [{ translateX: 3 }, { translateY: 3 }], opacity: 0.75 }]} />}
+        {single ? null : <View style={[StyleSheet.absoluteFill, shape, { backgroundColor: mixHex(paper ?? colors.panel, '#000000', 0.14), transform: [{ translateX: 3 }, { translateY: 3 }], opacity: 0.75 }]} />}
         <View style={[shape, { paddingLeft: spacing.gutter + spacing.sm, paddingRight: spacing.gutter, paddingTop: spacing.lg, paddingBottom: spacing.md }, style]}>
           {/* The sheet itself (paper, shadow, grain). While the card isn't one texture (something inside it moves),
               the sheet still is: its shadow, with uneven corners, was re-masked in software every frame (~10 ms). */}
-          <Raster enabled={!raster} style={StyleSheet.absoluteFill}>
+          <Raster enabled={!raster} fill>
             <View pointerEvents="none" style={[shape, { flex: 1, backgroundColor: paper ?? colors.panel, boxShadow: theme.shadow(undefined, 1) }]}>
-              <Texture kind="paper" radius={7} opacity={0.35} />
+              <Texture kind="paper" radius={7} opacity={grain(0.35, theme.dark && !paper)} />
             </View>
           </Raster>
           {children}
@@ -361,6 +369,12 @@ export function barCardFace(theme: ReturnType<typeof useTheme>, bg: string): Vie
   };
 }
 
+/** The sheet you write or speak on at the foot of a page: the bar's own corners, a step lighter than it, no metal rim. (The chat's box, the notes in its place, the recorder.) */
+export function writingSheet(theme: ReturnType<typeof useTheme>): ViewStyle {
+  const { colors, control } = theme;
+  return { borderRadius: control.radius, backgroundColor: colors.raised, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.cardLine, boxShadow: theme.shadow(undefined, 1.4) };
+}
+
 export function BarCard({ children, style, raster = true, radius = 18 }: { children: ReactNode; style?: StyleProp<ViewStyle>; raster?: boolean; radius?: number }) {
   const theme = useTheme();
   const card = useInkCard();
@@ -407,15 +421,26 @@ export interface BarSlot {
 export function BarCapsule({ width, height, icon, label, children }: { width: number; height: number; icon: IconName; label: string; children?: ReactNode }) {
   const theme = useTheme();
   const card = useInkCard();
-  const { typography, spacing, sizes } = theme;
+  const { spacing } = theme;
   return (
     <View style={{ width, height, borderRadius: height / 2, backgroundColor: card.bg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
       gap: spacing.sm, paddingHorizontal: spacing.md, boxShadow: theme.shadow(undefined, 1.6) }}>
       <Texture kind="paper" opacity={card.texture} radius={height / 2} />
       <Stitches radius={height / 2} />
+      <CapsuleFace icon={icon} label={label}>{children}</CapsuleFace>
+    </View>
+  );
+}
+
+/** What a labelled capsule says, without its paper (Search's fades off as the capsule stretches into the bar). */
+export function CapsuleFace({ icon, label, children }: { icon: IconName; label: string; children?: ReactNode }) {
+  const card = useInkCard();
+  const { typography, spacing, sizes } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm }}>
       {children ?? <Ionicons name={icon} size={sizes.icon - 4} color={card.ink} />}
       {/* The tail: Android under-measures the hand and would drop the end of the word. */}
-      <Text numberOfLines={1} style={[typography.small, { color: card.ink, fontSize: 16, lineHeight: 20, fontWeight: '700', flexShrink: 1 }]}>{label}{HAND_TAIL}</Text>
+      <Text numberOfLines={1} style={[typography.small, { color: card.ink, fontWeight: '700', flexShrink: 1 }]}>{label}{HAND_TAIL}</Text>
     </View>
   );
 }

@@ -1,8 +1,10 @@
+import { ProblemLine } from './ProblemLine';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Image } from 'expo-image';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Keyboard, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { KeyboardRoom } from './KeyboardRoom';
 import { Modal } from './AppColumn';
 import Animated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
@@ -191,47 +193,38 @@ function ClipBar({ progress, color, track }: { progress: number; color: string; 
 }
 
 /**
- * A song in the chat, the same as when you picked it: its sleeve with the record peeking out (tap it: the record slides
- * out and spins while your clip plays), then
- * the title and artist, which seconds, how far through, the line sent with it in handwriting, and "Full song".
+ * A song in the chat: its sleeve with the record peeking out (tap it: the record slides out and spins while the clip plays), what it is beside it, and under both, in
+ * handwriting, why they sent it.
  */
-export function SongCard({ song, bare = false }: { song: Song; bare?: boolean }) {
+export function SongCard({ song, width }: { song: Song; /** The room it has in the thread. */ width: number }) {
   const { colors, typography, spacing, sizes } = useTheme();
-  // Bare: straight on the page (no bubble), so its words take the page's ink.
-  const ink = bare ? colors.onDesk : colors.ink;
-  const muted = bare ? colors.onDeskMuted : colors.inkMuted;
-  const hand = bare ? colors.giltBright : colors.inkBlue;
   const clip = useClip(song, true);
-  const cover = 150;
+  const [cover, play] = [Math.round(width * 0.36), Math.round(width * 0.15)];
   return (
-    <View style={{ gap: spacing.sm, width: 240 }}>
-      <PressableScale onPress={clip.toggle} accessibilityRole="button" accessibilityLabel={clip.playing ? 'Pause the song' : `Play ${song.clipMs / 1000} seconds of ${song.title}`}
-        style={{ alignSelf: 'center', paddingTop: spacing.xs }}>
-        <Cover song={song} size={cover} playing={clip.playing} />
-        {/* Play / pause on the sleeve. */}
-        <View pointerEvents="none" style={{ position: 'absolute', top: spacing.xs, left: 0, width: cover, height: cover, alignItems: 'center', justifyContent: 'center' }}>
-          <View style={{ width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', backgroundColor: withAlpha(colors.ink, 0.6), borderWidth: 1.5, borderColor: withAlpha(colors.paperWhite, 0.45) }}>
-            {clip.loading ? <ActivityIndicator size="small" color={colors.paperWhite} /> : <Ionicons name={clip.playing ? 'pause' : 'play'} size={28} color={colors.paperWhite} style={{ marginLeft: clip.playing ? 0 : 3 }} />}
-          </View>
-        </View>
-      </PressableScale>
-      <View style={{ gap: 2 }}>
-        <Text numberOfLines={2} style={[typography.label, { color: ink, textAlign: 'center' }]}>{`${song.title} `}</Text>
-        <Text numberOfLines={1} style={[typography.small, { color: muted, textAlign: 'center' }]}>{song.artist}</Text>
-      </View>
+    <View style={{ width, gap: spacing.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-        <Text style={[typography.small, { color: bare ? muted : colors.sepia, fontSize: 15, lineHeight: 19 }]}>{`♪ ${clipLabel(song.startMs, song.clipMs)} `}</Text>
-        <View style={{ flex: 1 }}><ClipBar progress={clip.progress} color={hand} track={withAlpha(ink, 0.15)} /></View>
+        <PressableScale onPress={clip.toggle} accessibilityRole="button" accessibilityLabel={clip.playing ? 'Pause the song' : `Play ${song.clipMs / 1000} seconds of ${song.title}`}>
+          <Cover song={song} size={cover} playing={clip.playing} />
+          <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, width: cover, height: cover, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ width: play, height: play, borderRadius: play / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: withAlpha(colors.ink, 0.6) }}>
+              {clip.loading ? <ActivityIndicator size="small" color={colors.paperWhite} /> : <Ionicons name={clip.playing ? 'pause' : 'play'} size={play * 0.5} color={colors.paperWhite} style={{ marginLeft: clip.playing ? 0 : play * 0.05 }} />}
+            </View>
+          </View>
+        </PressableScale>
+        <View style={{ flex: 1 }}>
+          <Text numberOfLines={2} style={[typography.label, { color: colors.onDesk }]}>{`${song.title} `}</Text>
+          <Text numberOfLines={1} style={[typography.small, { color: colors.onDeskMuted }]}>{`${song.artist} `}</Text>
+          <Pressable accessibilityRole="link" accessibilityLabel={`Hear all of ${song.title} in YouTube Music`} onPress={() => void overOurApp(() => Linking.openURL(fullSongUrl(song)))}
+            hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 36 }}>
+            <Text style={[typography.small, { color: colors.onDesk, textDecorationLine: 'underline' }]}>Full song</Text>
+            <Ionicons name="open-outline" size={sizes.iconSmall - 2} color={colors.onDeskMuted} />
+          </Pressable>
+        </View>
       </View>
-      {song.line ? <Text style={[typography.hand, { color: hand, fontSize: 20, lineHeight: 24, textAlign: 'center' }]}>{song.line}</Text> : null}
-      <Pressable accessibilityRole="link" accessibilityLabel={`Hear all of ${song.title} in YouTube Music`} onPress={() => void overOurApp(() => Linking.openURL(fullSongUrl(song)))}
-        hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, alignSelf: 'center', minHeight: 44,
-          paddingHorizontal: spacing.md, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(muted, 0.5) }}>
-        {/* A real button (it was a 13 pt line of text): the whole song in YouTube Music. */}
-        <Ionicons name="logo-youtube" size={sizes.iconSmall + 4} color={ink} />
-        <Text style={[typography.small, { color: ink, fontSize: 16, lineHeight: 20, fontWeight: '700' }]}>{'Full song '}</Text>
-        <Ionicons name="arrow-forward" size={16} color={ink} />
-      </Pressable>
+      {/* How far the clip has got, only once it's playing. */}
+      {clip.playing ? <ClipBar progress={clip.progress} color={colors.onDesk} track={withAlpha(colors.onDesk, 0.15)} /> : null}
+      {/* Why they sent it, in their own hand. */}
+      {song.line ? <Text style={[typography.handNote, { color: colors.onDesk }]}>{`${song.line} `}</Text> : null}
     </View>
   );
 }
@@ -350,18 +343,18 @@ export function SongSheet({ visible, name, onClose, onSend }: { visible: boolean
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.6) }, dimDrag]} />
       <View style={StyleSheet.absoluteFill}>
         <Pressable accessibilityLabel="Close" onPress={close} style={StyleSheet.absoluteFill} />
-        <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
+        <KeyboardRoom pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
           <Animated.View style={sheetDrag}>
           <Animated.View entering={sheetIn(reduce)} style={{
             marginHorizontal: spacing.sm, marginBottom: insets.bottom + spacing.sm, maxHeight: '86%', borderRadius: radii.card * 1.5,
-            backgroundColor: colors.panel, overflow: 'hidden', boxShadow: theme.shadow(undefined, 3),
+            backgroundColor: colors.raised, overflow: 'hidden', boxShadow: theme.shadow(undefined, 3),
           }}>
             <Texture kind="paper" opacity={0.45} radius={radii.card * 1.5} />
             <GestureDetector gesture={pull}>
             <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.md, gap: 2 }}>
-              <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: withAlpha(colors.ink, 0.18), marginBottom: spacing.sm }} />
-              <Text style={[typography.heading, { color: colors.ink }]}>{picked ? `Pick your ${clipMs / 1000} seconds ` : `A song for ${name} `}</Text>
-              <Text style={[typography.small, { color: colors.inkMuted }]}>
+              <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: withAlpha(colors.cardInk, 0.18), marginBottom: spacing.sm }} />
+              <Text style={[typography.heading, { color: colors.cardInk }]}>{picked ? `Pick your ${clipMs / 1000} seconds ` : `A song for ${name} `}</Text>
+              <Text style={[typography.small, { color: colors.cardMuted }]}>
                 {picked ? (typing ? 'A line to go with it, if you like.' : 'Slide to pick the part. It plays when you let go.') : 'Something that sounds like them, or like you two.'}
               </Text>
             </View>
@@ -375,8 +368,8 @@ export function SongSheet({ visible, name, onClose, onSend }: { visible: boolean
                     <Cover song={chosen} size={typing ? 56 : 168} playing={clip.playing} />
                   </PressableScale>
                   <View style={typing ? { flex: 1 } : { alignSelf: 'stretch' }}>
-                    <Text numberOfLines={1} style={[typography.headline, { color: colors.ink, textAlign: typing ? 'left' : 'center' }]}>{chosen.title}</Text>
-                    <Text numberOfLines={1} style={[typography.print, { color: colors.inkMuted, textAlign: typing ? 'left' : 'center' }]}>{chosen.artist}</Text>
+                    <Text numberOfLines={1} style={[typography.headline, { color: colors.cardInk, textAlign: typing ? 'left' : 'center' }]}>{chosen.title}</Text>
+                    <Text numberOfLines={1} style={[typography.print, { color: colors.cardMuted, textAlign: typing ? 'left' : 'center' }]}>{chosen.artist}</Text>
                   </View>
                 </View>
                 {typing ? null : (
@@ -386,25 +379,25 @@ export function SongSheet({ visible, name, onClose, onSend }: { visible: boolean
                       onChange={(ms) => { clip.stop(); setStartMs(ms); }} onRelease={() => setTimeout(clip.toggle, 60)} />
                   </>
                 )}
-                <TextInput
+                <TextInput cursorColor={colors.cardHand}
                   value={line}
                   onChangeText={setLine}
                   maxLength={LINE_MAX}
                   placeholder="Add a line… (this one's you 🙈)"
-                  placeholderTextColor={colors.inkMuted}
-                  style={[typography.hand, { color: colors.inkBlue, fontSize: 20, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: control.radius, backgroundColor: withAlpha(colors.ink, 0.05) }]}
+                  placeholderTextColor={colors.cardMuted}
+                  style={[typography.handNote, { color: colors.cardHand, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: control.radius, backgroundColor: withAlpha(colors.cardInk, 0.05) }]}
                 />
                 <View style={{ flexDirection: 'row', gap: spacing.sm }}>
                   <PressableScale onPress={reset} accessibilityRole="button" accessibilityLabel="Pick another song" style={{ flex: 1 }}>
                     <View style={[styles.button, { minHeight: sizes.pillHeight, borderRadius: radii.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline }]}>
-                      <Ionicons name="chevron-back" size={sizes.iconSmall + 2} color={colors.ink} />
-                      <Text style={[typography.label, { color: colors.ink }]}>{'Another '}</Text>
+                      <Ionicons name="chevron-back" size={sizes.iconSmall + 2} color={colors.cardInk} />
+                      <Text style={[typography.label, { color: colors.cardInk }]}>{'Another '}</Text>
                     </View>
                   </PressableScale>
                   <PressableScale onPress={() => { clip.stop(); onSend(chosen); close(); }} accessibilityRole="button" accessibilityLabel={`Send ${chosen.title} to ${name}`} style={{ flex: 1.4 }}>
-                    <View style={[styles.button, { minHeight: sizes.pillHeight, borderRadius: radii.pill, backgroundColor: colors.ink, boxShadow: theme.shadow(undefined, 2) }]}>
-                      <Ionicons name="send" size={sizes.iconSmall + 2} color={colors.paperWhite} />
-                      <Text style={[typography.label, { color: colors.paperWhite, fontSize: 20 }]}>{'Send '}</Text>
+                    <View style={[styles.button, { minHeight: sizes.pillHeight, borderRadius: radii.pill, backgroundColor: colors.fill, ...theme.lit(2) }]}>
+                      <Ionicons name="send" size={sizes.iconSmall + 2} color={colors.onFill} />
+                      <Text style={[typography.label, { color: colors.onFill }]}>{'Send '}</Text>
                     </View>
                   </PressableScale>
                 </View>
@@ -421,26 +414,26 @@ export function SongSheet({ visible, name, onClose, onSend }: { visible: boolean
                         onPick={() => { quick.stop(); setPeek(null); setPicked(song); setStartMs(0); }} />
                     </Animated.View>
                   ))}
-                  {problem ? <Text style={[typography.small, { color: colors.wax, textAlign: 'center', padding: spacing.md }]}>{problem}</Text> : null}
+                  {problem ? <ProblemLine>{problem}</ProblemLine> : null}
                   {!problem && term.trim().length >= 2 && !busy && shown.length === 0 ? (
-                    <Text style={[typography.small, { color: colors.inkMuted, textAlign: 'center', padding: spacing.md }]}>No songs by that name.</Text>
+                    <Text style={[typography.small, { color: colors.cardMuted, textAlign: 'center', padding: spacing.md }]}>No songs by that name.</Text>
                   ) : null}
                 </ScrollView>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, margin: spacing.md, marginTop: spacing.xs, paddingHorizontal: spacing.md, borderRadius: radii.pill, backgroundColor: withAlpha(colors.ink, 0.06), minHeight: control.height }}>
-                  <Ionicons name="musical-notes" size={sizes.icon - 2} color={colors.inkMuted} />
-                  <TextInput value={term} onChangeText={setTerm} autoFocus placeholder="Search a song or an artist" placeholderTextColor={colors.inkMuted}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, margin: spacing.md, marginTop: spacing.xs, paddingHorizontal: spacing.md, borderRadius: radii.pill, backgroundColor: withAlpha(colors.cardInk, 0.06), minHeight: control.height }}>
+                  <Ionicons name="musical-notes" size={sizes.icon - 2} color={colors.cardMuted} />
+                  <TextInput cursorColor={colors.cardHand} value={term} onChangeText={setTerm} autoFocus placeholder="Search a song or an artist" placeholderTextColor={colors.cardMuted}
                     autoCorrect={false} returnKeyType="search" accessibilityLabel="Search songs"
-                    style={[typography.hand, { flex: 1, color: colors.inkBlue, fontSize: 21 }]} />
-                  {busy ? <ActivityIndicator size="small" color={colors.inkMuted} /> : term ? (
-                    <Pressable accessibilityLabel="Clear" onPress={() => setTerm('')}><Ionicons name="close-circle" size={sizes.icon} color={colors.inkMuted} /></Pressable>
+                    style={[typography.handNote, { flex: 1, color: colors.cardHand }]} />
+                  {busy ? <ActivityIndicator size="small" color={colors.cardMuted} /> : term ? (
+                    <Pressable accessibilityLabel="Clear" onPress={() => setTerm('')}><Ionicons name="close-circle" size={sizes.icon} color={colors.cardMuted} /></Pressable>
                   ) : null}
                 </View>
-                <Text style={[typography.small, { color: colors.inkMuted, fontSize: 12, textAlign: 'center', marginBottom: spacing.sm }]}>Song previews from Apple Music</Text>
+                <Text style={[typography.fine, { color: colors.cardMuted, textAlign: 'center', marginBottom: spacing.sm }]}>Song previews from Apple Music</Text>
               </>
             )}
           </Animated.View>
           </Animated.View>
-        </KeyboardAvoidingView>
+        </KeyboardRoom>
       </View>
       </GestureHandlerRootView>
     </Modal>
@@ -448,18 +441,18 @@ export function SongSheet({ visible, name, onClose, onSend }: { visible: boolean
 }
 
 function SongRow({ song, playing, onListen, onPick }: { song: Song; playing: boolean; onListen: () => void; onPick: () => void }) {
-  const { colors, typography, spacing, radii } = useTheme();
+  const { colors, typography, spacing, radii, lit } = useTheme();
   return (
     <PressableScale onPress={onPick} accessibilityRole="button" accessibilityLabel={`${song.title} by ${song.artist}`}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.sm, borderRadius: radii.card }}>
         {song.art ? <Image source={{ uri: song.art }} style={{ width: 52, height: 52, borderRadius: radii.paper * 2 }} contentFit="cover" /> : null}
         <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={[typography.label, { color: colors.ink }]}>{song.title}</Text>
-          <Text numberOfLines={1} style={[typography.small, { color: colors.inkMuted }]}>{song.artist}</Text>
+          <Text numberOfLines={1} style={[typography.label, { color: colors.cardInk }]}>{song.title}</Text>
+          <Text numberOfLines={1} style={[typography.small, { color: colors.cardMuted }]}>{song.artist}</Text>
         </View>
         <PressableScale onPress={onListen} accessibilityRole="button" accessibilityLabel={playing ? 'Stop' : `Listen to ${song.title}`}>
-          <View style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: playing ? colors.ink : withAlpha(colors.ink, 0.07) }}>
-            <Ionicons name={playing ? 'pause' : 'play'} size={22} color={playing ? colors.paperWhite : colors.ink} />
+          <View style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: playing ? colors.fill : withAlpha(colors.cardInk, 0.07), ...(playing ? lit() : null) }}>
+            <Ionicons name={playing ? 'pause' : 'play'} size={22} color={playing ? colors.onFill : colors.cardInk} />
           </View>
         </PressableScale>
       </View>
@@ -506,28 +499,28 @@ function ClipPicker({ startMs, clipMs, progress, onChange, onRelease }: { startM
           const x = ((i + 0.5) / bars.length) * w;
           const inside = x >= left && x <= left + winW;
           const filled = progress !== null && inside && x <= left + winW * progress;
-          return <View key={i} pointerEvents="none" style={{ flex: 1, height: 44 * h, borderRadius: 2, backgroundColor: filled ? colors.wax : inside ? colors.inkBlue : withAlpha(colors.ink, 0.15) }} />;
+          return <View key={i} pointerEvents="none" style={{ flex: 1, height: 44 * h, borderRadius: 2, backgroundColor: filled ? colors.primary : inside ? colors.cardHand : withAlpha(colors.cardInk, 0.15) }} />;
         })}
         {w > 0 ? (
-          <View pointerEvents="none" style={{ position: 'absolute', left, width: winW, top: 0, bottom: 0, borderRadius: radii.paper * 2, borderWidth: 2, borderColor: colors.inkBlue, backgroundColor: withAlpha(colors.inkBlue, 0.08) }} />
+          <View pointerEvents="none" style={{ position: 'absolute', left, width: winW, top: 0, bottom: 0, borderRadius: radii.paper * 2, borderWidth: 2, borderColor: colors.cardHand, backgroundColor: withAlpha(colors.cardHand, 0.08) }} />
         ) : null}
       </View>
-      <Text style={[typography.small, { color: colors.inkMuted, textAlign: 'center' }]}>{clipLabel(startMs, clipMs)}</Text>
+      <Text style={[typography.small, { color: colors.cardMuted, textAlign: 'center' }]}>{clipLabel(startMs, clipMs)}</Text>
     </View>
   );
 }
 
 /** How long to send: a row of equal choices (5s … 30s), the chosen one filled ink. */
 function ClipLength({ value, onChange }: { value: number; onChange: (ms: number) => void }) {
-  const { colors, typography, spacing, radii } = useTheme();
+  const { colors, typography, spacing, radii, lit } = useTheme();
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel="How long" style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, padding: 3, borderRadius: radii.pill, backgroundColor: withAlpha(colors.ink, 0.06) }}>
+    <View accessibilityRole="radiogroup" accessibilityLabel="How long" style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, padding: 3, borderRadius: radii.pill, backgroundColor: withAlpha(colors.cardInk, 0.06) }}>
       {CLIP_CHOICES.map((ms) => {
         const on = ms === value;
         return (
           <Pressable key={ms} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`${ms / 1000} seconds`} onPress={() => onChange(ms)}
-            style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, borderRadius: radii.pill, backgroundColor: on ? colors.ink : 'transparent' }}>
-            <Text style={[typography.label, { width: '100%', textAlign: 'center', fontSize: 17, color: on ? colors.paperWhite : colors.ink }]}>{`${ms / 1000}s `}</Text>
+            style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, borderRadius: radii.pill, backgroundColor: on ? colors.fill : 'transparent', ...(on ? lit() : null) }}>
+            <Text style={[typography.label, { width: '100%', textAlign: 'center', color: on ? colors.onFill : colors.cardInk }]}>{`${ms / 1000}s `}</Text>
           </Pressable>
         );
       })}

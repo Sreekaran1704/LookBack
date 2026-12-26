@@ -3,14 +3,14 @@ import { getAppIconName, setAlternateAppIcon, supportsAlternateIcons } from 'exp
 import * as TaskManager from 'expo-task-manager';
 import { AppState, Platform } from 'react-native';
 import { settingsRepository } from '../data';
-import { iconToSwitchTo } from '../lib/appIcon';
+import { iconToSwitchTo, pictureOf } from '../lib/appIcon';
+import { setSplash } from '../../modules/lookback-notify';
 import { isOverOurApp } from './away';
 
 type IconName = Parameters<typeof setAlternateAppIcon>[0];
 
 /**
- * Switches the launcher icon to the logo on the person's paper (You → Look; see lib/appIcon.ts). Only called while the
- * app is in the background (leaving it): on Android the icon is an activity alias, and swapping it in the foreground
+ * Switches the launcher icon to the logo on the person's paper (You → Look; see lib/appIcon.ts). Only called while the app is in the background (leaving it): on Android the icon is an activity alias, and swapping it in the foreground
  * can close the open screen.
  */
 export async function syncAppIcon(): Promise<void> {
@@ -19,12 +19,28 @@ export async function syncAppIcon(): Promise<void> {
   try {
     const { paper } = await settingsRepository.getLook();
     const want = iconToSwitchTo(getAppIconName() ?? null, paper);
-    // Not while LookBack has a sign-in sheet, picker or share sheet over it: the switch would close the app.
+    // Not while Lettersplus has a sign-in sheet, picker or share sheet over it: the switch would close the app.
     if (!want || AppState.currentState === 'active' || isOverOurApp()) return;
+    // The launch screen first: the switch can end the app.
+    setSplash(want);
     await setAlternateAppIcon(want as IconName);
   } catch (error) {
     console.warn('[app icon] could not switch', error);
   }
+}
+
+/** The icon on the home screen now (its picture's name): the startup shot begins on it. */
+export function iconShowing(): string {
+  try {
+    return pictureOf(supportsAlternateIcons ? getAppIconName() ?? null : null);
+  } catch {
+    return pictureOf(null);
+  }
+}
+
+/** Android's launch screen shows the same icon (also after an update from a version that had one for all). */
+export function matchSplash(): void {
+  if (Platform.OS === 'android') setSplash(iconShowing());
 }
 
 /**

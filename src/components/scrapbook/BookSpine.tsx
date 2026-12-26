@@ -1,21 +1,28 @@
+import { shelfFit } from '../../theme/fit';
 import { diaryTarget } from '../keepsakeTargets';
 import type { Charm } from '../../lib/charmCollection';
+import { dye } from '../../lib/charmPlaces';
 import { Image } from 'expo-image';
-import { memo, useRef, type ComponentRef } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { memo, useRef, type ComponentProps, type ComponentRef } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
-import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { tapHaptic } from '../../lib/haptics';
 import { seededRng } from '../../lib/seeded';
 import { useTheme } from '../../theme';
 import { mixHex, withAlpha } from '../../theme/yearColors';
+import { inTheCase, spineCorner, volumeColor, yearFoil } from '../../theme/volume';
+import { PHOTO_GLOSS, SPINE_LIGHT, thrown } from '../../theme/light';
 import { diaryAgeLabel, type DiaryFrame } from './AlbumStack';
+import { OFF_SHELF } from '../Covered';
+import { litBy, type SpineLight } from '../../lib/windowLight';
+import { Hardcover } from './Hardcover';
 import { Raster } from './Raster';
-import { useSvgId } from './shared';
 import { ENAMELS, GOLD_LIGHT as BRACELET_GOLD } from '../../theme/keepsake';
 
 interface Props {
   bookmark?: string;
+  /** Moves or fades the photo peeking out (the opening book). */
+  peekStyle?: ComponentProps<typeof Animated.View>['style'];
   diaryCharms?: readonly Charm[];
   year: number;
   count: number;
@@ -25,84 +32,64 @@ interface Props {
   maxHeight: number;
   /** Tapped: gets where the spine is on screen, so the book can be pulled out from exactly there. */
   onPress?: (frame: DiaryFrame) => void;
-  /** Hidden while the book is off the shelf (a gap is left where it stood). */
-  hidden?: boolean;
-  /** How full the volume is (0–1): this year's fills up as the year goes on, past ones are full. */
-  fill?: number;
   /** The months whose charm bracelet was finished: each hangs round the spine, its charm dangling at the side. */
   bracelets?: readonly number[];
+  /** The case's own light on it (the window behind, the lamp above); without it, the app's lamp from the top left. */
+  light?: SpineLight;
 }
 
+/** The tallest spine its small parts were drawn on. */
+const SPINE_UNITS = 190;
 /** At most this many bracelets show round a spine (more are counted in its label). */
 const SPINE_BRACELETS = 4;
 
 const LIGHT = '#FFFFFF';
 const DARK = '#000000';
-/** Gold leaf on the spine: the same bright gilt by day and night, since the spine itself is always dark leather. */
-const SPINE_GILT = '#D4B26A';
-/** The room above the spine for things poking out of the top. */
-const STICK = 14;
-/** What pokes out of a full volume: a page, a photo, a tape, a letter. */
-const SLIP_PAPER = '#F1E8D4';
-const SLIP_PHOTO = '#FBFAF6';
-const SLIP_ENVELOPE = '#F6F4EE';
-/** The dark seat a month's diary keepsake sits in on the spine. */
-const CHARM_SEAT = '#523920';
 const MAX_WEAR_AGE = 6;
-const FADE_PER_YEAR = 0.07;
+const FADE_PER_YEAR = 0.02;
 
 /** Spine width and height for a year's book (seeded, so each book keeps its size). */
+export const SPINE_WIDEST = 0.326;
 export function spineSize(year: number, maxHeight: number): { width: number; height: number } {
   const rng = seededRng(`spine-${year}`);
-  return { width: Math.round(rng.range(52, 62)), height: Math.round(maxHeight * rng.range(0.84, 1)) };
+  return { width: Math.round(maxHeight * rng.range(0.274, SPINE_WIDEST)), height: Math.round(maxHeight * rng.range(0.84, 1)) };
 }
 
-/** How deep the year's color goes into the leather: a stain, not a paint. */
-const LEATHER_DEPTH = 0.62;
-
 /**
- * A year's volume standing on the shelf, spine out: leather in a deep shade of the year's color, rounded (lit down
- * the middle, shaded at the edges), raised bands tooled in gilt, the year in gilt reading up the spine,
- * and the number of pages at the foot. This year's volume has its ribbon hanging out of the top. As a volume fills it
- * gets lived in: pages, photos, tapes and letters poke out of the top, its edge tears and is mended with tape, and pale
- * pen doodles appear. Older volumes are rubbed paler and scuffed.
+ * A year's volume standing on the shelf, spine out: one of a series of hardcovers (`Hardcover`, colored by `volumeColor`: this year's is the diary open on Home, a
+ * past year's its own color), the year and its number of pages stamped into it in the theme's foil.
+ * A photo you saved peeks out of the top, or this year's ribbon does. Older ones are a little sun-faded.
  */
-export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, bookmark, onPress, hidden = false, fill = 1, bracelets = [], diaryCharms = [] }: Props) {
+export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, bookmark, peekStyle, onPress, bracelets = [], diaryCharms = [], light }: Props) {
   const theme = useTheme();
-  const { colors, typography, motion } = theme;
-  const palette = theme.year(year);
-  const roundId = useSvgId('round');
+  const { colors, motion } = theme;
   const ref = useRef<ComponentRef<typeof View>>(null);
   const { width: w, height: h } = spineSize(year, maxHeight);
+  const fit = shelfFit(maxHeight);
+  const STICK = fit.stick;
+  /** One small part of the spine (a ribbon's hem, a charm's ring), so whatever hangs on it grows with it. */
+  const u = maxHeight / SPINE_UNITS;
   const wear = Math.min(Math.max(age, 0), MAX_WEAR_AGE);
-  const rng = seededRng(`spine-wear-${year}`);
-  const scuffs = Array.from({ length: wear >= 2 ? wear + 1 : 0 }, () => ({
-    x: rng.range(6, w - 10),
-    y: rng.range(10, h - 12),
-    len: rng.range(4, 10),
-  }));
-  const leather = mixHex(palette.primary, DARK, LEATHER_DEPTH);
-  const gilt = SPINE_GILT;
-  // A volume gets lived in as it fills: things poking out of the top, a torn edge mended with tape, doodles in pen.
-  const full = Math.max(0, Math.min(1, fill));
-  const life = seededRng(`spine-life-${year}`);
-  const slips = Array.from({ length: Math.round(full * 4) }, (_, i) => ({
-    kind: (['paper', 'photo', 'paper', 'envelope'] as const)[(i + Math.floor(life.range(0, 4))) % 4] ?? 'paper',
-    x: life.range(2, w - 22),
-    lift: life.range(4, STICK - 1),
-    tilt: life.range(-14, 14),
-  }));
+  // Lit by the very light the shelves get, so cover and foil belong to the hour and the weather outside.
+  const by = light?.by;
+  const [own, metal] = [volumeColor(year, age, theme.diary.cover), yearFoil(age, theme.diary.foil)];
+  const cover = by ? litBy(own, by) : own;
+  // Foil mirrors the lamp as well as taking its light, so it never goes as dim as the cover round it.
+  const foil = by ? mixHex(litBy(metal, by), metal, 0.5) : metal;
 
   // Pressing tips the book forward a touch, as if a finger hooked its top.
   const pressed = useSharedValue(0);
+  const onShelf = !!onPress;
   const tipStyle = useAnimatedStyle(() => ({
+    // Off the shelf (a gap is left where it stood) from the very frame its twin starts to move.
+    opacity: onShelf && OFF_SHELF.get() === year ? 0 : 1,
     transform: [{ translateY: -pressed.get() * 6 }, { rotate: `${-pressed.get() * 3}deg` }],
   }));
 
-  // Raised bands across the spine (the cords of the binding), each tooled with two gilt lines.
-  const bands = [h * 0.08, h * 0.2, h * 0.8, h * 0.92];
-  const titleTop = h * 0.26;
-  const titleH = h * 0.48;
+  const bodyH = h - STICK;
+  const round = spineCorner(w);
+  /** Just under its head: the charms of its months. */
+  const under = STICK + bodyH * 0.12;
 
   return (
     <Pressable
@@ -116,106 +103,41 @@ export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, 
       accessibilityRole="button"
       accessibilityLabel={`${year} volume, ${diaryAgeLabel(age)}, ${count} ${count === 1 ? 'page' : 'pages'}${bracelets.length ? `, ${bracelets.length} finished ${bracelets.length === 1 ? 'bracelet' : 'bracelets'}` : ''}`}
       hitSlop={{ top: 8, bottom: 8 }}
-      style={{ opacity: hidden ? 0 : 1 }}
     >
       <Animated.View ref={ref} collapsable={false} style={[{ width: w, height: h, transformOrigin: 'bottom' }, tipStyle]}>
         <Raster>
           <View style={{ width: w, height: h }}>
-            {/* Pages, photos, tapes and letters poking out of the top as the volume fills. */}
-            {(bookmark ? slips.filter((sl) => sl.kind !== 'photo' && sl.x < w * 0.42).slice(0, 1) : slips).map((sl, i) => (
-              <View
-                key={i}
-                style={{
-                  position: 'absolute',
-                  left: sl.x,
-                  top: STICK - sl.lift,
-                  width: sl.kind === 'photo' ? 16 : 20,
-                  height: 18,
-                  backgroundColor: sl.kind === 'paper' ? SLIP_PAPER : sl.kind === 'photo' ? SLIP_PHOTO : SLIP_ENVELOPE,
-                  borderRadius: 1,
-                  transform: [{ rotate: `${sl.tilt}deg` }],
-                  boxShadow: '0px 1px 2px rgba(0,0,0,0.3)',
-                  overflow: 'hidden',
-                }}
-              >
-                {sl.kind === 'photo' ? <View style={{ margin: 2, height: 9, backgroundColor: palette.primary, opacity: 0.8 }} /> : null}
-                {sl.kind === 'envelope' ? <View style={{ alignSelf: 'center', marginTop: 4, width: 6, height: 6, borderRadius: 3, backgroundColor: palette.primary }} /> : null}
-                {sl.kind === 'paper' ? <View style={{ marginTop: 5, marginHorizontal: 3, height: 1, backgroundColor: 'rgba(0,0,0,0.2)' }} /> : null}
-              </View>
-            ))}
             {bookmark ? (
-              <View style={{ position: 'absolute', left: w - 34, top: 1, transform: [{ rotate: '5deg' }] }}>
-                <PhotoBookmark uri={bookmark} />
-              </View>
+              <Animated.View style={[{ position: 'absolute', left: w - fit.photo * 1.26, top: u, transform: [{ rotate: '5deg' }] }, peekStyle]}>
+                <PhotoBookmark uri={bookmark} width={fit.photo} />
+              </Animated.View>
             ) : null}
             {/* This year's ribbon, hanging out of the top. */}
-            {age <= 0 && !bookmark ? <View style={{ position: 'absolute', left: w * 0.62, top: STICK - 10, width: 7, height: 18, backgroundColor: colors.wax, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} /> : null}
-            <View style={{ position: 'absolute', top: STICK, width: w, height: h - STICK, borderRadius: 4, backgroundColor: leather, borderWidth: 1, borderColor: withAlpha(DARK, 0.6), overflow: 'hidden' }}>
-              <Svg width={w} height={h} style={{ position: 'absolute', left: -1, top: -1 }}>
-                <Defs>
-                  {/* A rounded spine: light down the middle, falling off to shade at both edges. */}
-                  <LinearGradient id={roundId} x1="0" y1="0" x2="1" y2="0">
-                    <Stop offset="0" stopColor={DARK} stopOpacity={0.45} />
-                    <Stop offset="0.32" stopColor={LIGHT} stopOpacity={0.14} />
-                    <Stop offset="0.52" stopColor={LIGHT} stopOpacity={0.04} />
-                    <Stop offset="1" stopColor={DARK} stopOpacity={0.5} />
-                  </LinearGradient>
-                </Defs>
-                {/* Rubbed paler with age, and scuffed. */}
-                <Rect x={0} y={0} width={w} height={h} fill={LIGHT} opacity={wear * FADE_PER_YEAR * 0.5} />
-                {scuffs.map((sc, i) => (
-                  <Path key={i} d={`M ${sc.x} ${sc.y} l ${sc.len} ${sc.len * 0.3}`} stroke={LIGHT} strokeWidth={1} opacity={0.25} strokeLinecap="round" />
-                ))}
-                {bands.map((y) => (
-                  <Rect key={y} x={0} y={y - 3.5} width={w} height={7} rx={2} fill={withAlpha(LIGHT, 0.08)} stroke={withAlpha(DARK, 0.35)} strokeWidth={0.8} />
-                ))}
-                {bands.map((y) => (
-                  <Rect key={`g${y}`} x={0} y={y - 4.5} width={w} height={1} fill={gilt} opacity={0.85} />
-                ))}
-                {bands.map((y) => (
-                  <Rect key={`h${y}`} x={0} y={y + 3.5} width={w} height={1} fill={gilt} opacity={0.85} />
-                ))}
-                <Rect x={0} y={0} width={w} height={h} fill={`url(#${roundId})`} />
-              </Svg>
-
-              {/* The year in gilt, reading up the spine. */}
-              <View style={{ position: 'absolute', top: titleTop, left: 0, width: w, height: titleH, alignItems: 'center', justifyContent: 'center' }}>
-                {/* A darker leather label set into the spine, edged in gilt. */}
-                <View style={{ position: 'absolute', left: 7, right: 7, top: 2, bottom: 2, borderRadius: 2, backgroundColor: withAlpha(DARK, 0.28), borderWidth: 0.8, borderColor: withAlpha(gilt, 0.85),
-                  boxShadow: `inset 0px 1px 2px ${withAlpha(DARK, 0.5)}` }}>
-                  <View style={{ position: 'absolute', left: 2, right: 2, top: 2, bottom: 2, borderRadius: 1, borderWidth: 0.5, borderColor: withAlpha(gilt, 0.5) }} />
-                </View>
-                <View style={{ width: titleH, alignItems: 'center', transform: [{ rotate: '-90deg' }] }}>
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.5}
-                    textBreakStrategy="simple"
-                    style={[typography.stampLarge, { color: gilt, textAlign: 'center', alignSelf: 'stretch', paddingRight: 0, letterSpacing: 2, textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 0 }]}
-                  >
-                    {year}
-                  </Text>
-                </View>
+            {age <= 0 && !bookmark ? <View style={{ position: 'absolute', left: w * 0.62, top: STICK * 0.3, width: 7 * u, height: 18 * u, backgroundColor: colors.wax, borderTopLeftRadius: 2 * u, borderTopRightRadius: 2 * u }} /> : null}
+            {/* The body: a hard, gently rounded back, with a soft shadow on the back of the case. */}
+            <View style={{ position: 'absolute', top: STICK, width: w, height: bodyH, borderRadius: round, backgroundColor: cover,
+              boxShadow: theme.lite ? undefined : `${thrown(8, theme.dark ? 0.45 : 0.24)}, ${thrown(1.5, 0.22)}` }}>
+              <View style={[StyleSheet.absoluteFill, { borderRadius: round, overflow: 'hidden' }]}>
+                <Hardcover face="spine" width={w} height={bodyH} color={cover} stamped={{ year, foil, count, lamp: light?.lamp }} />
+                {/* A little sun-faded with age. */}
+                <View style={[StyleSheet.absoluteFill, { backgroundColor: LIGHT, opacity: wear * FADE_PER_YEAR }]} />
+                <View style={[StyleSheet.absoluteFill, { backgroundImage: light ? inTheCase(light) : SPINE_LIGHT }]} />
               </View>
-
-              {/* How many pages it holds, between the bands at the foot. */}
-              <Text numberOfLines={1} style={[typography.stamp, { position: 'absolute', left: 0, right: 0, top: (h - STICK) * 0.83, color: gilt, textAlign: 'center', paddingRight: 0, letterSpacing: 0.5 }]}>
-                {count}
-              </Text>
             </View>
-            {diaryCharms.map((charm, index) => (
-              <View key={charm.key} collapsable={false} ref={index === 0 && onPress && year === new Date().getFullYear() ? diaryTarget : undefined} pointerEvents="none" style={{ position: 'absolute', top: h * 0.21 + index * 8, right: 5, width: 8, height: 8,
-                padding: 1, borderRadius: 4, borderWidth: 1, borderColor: SPINE_GILT, backgroundColor: CHARM_SEAT }}>
-                <View style={{ flex: 1, borderRadius: 3, backgroundColor: withAlpha(SPINE_GILT, 0.15 + 0.85 * charm.progress / charm.goal) }} />
-              </View>
-            ))}
-            {/* Finished bracelets, slipped over the spine just under its top band, a charm hanging from each. */}
+            {/* The charms on its cover, told from the spine: a small enamel stud for each across the head, clear of the year. */}
+            <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: STICK + bodyH * 0.075, flexDirection: 'row', justifyContent: 'center', gap: w * 0.05 }}>
+              {diaryCharms.map((charm, index) => (
+                <View key={charm.key} collapsable={false} ref={index === 0 && onPress && year === new Date().getFullYear() ? diaryTarget : undefined}
+                  style={{ width: w * 0.105, height: w * 0.105, borderRadius: w * 0.0525, borderWidth: w * 0.014, borderColor: foil, backgroundColor: by ? litBy(dye(charm.edition), by) : dye(charm.edition) }} />
+              ))}
+            </View>
+            {/* Finished bracelets, slipped over the spine under its head, a charm hanging from each. */}
             {bracelets.slice(0, SPINE_BRACELETS).map((month, i) => {
-              const y = STICK + h * 0.2 + 6 + i * 6;
+              const y = under + (2 + i * 6) * u;
               return (
-                <View key={month} pointerEvents="none" style={{ position: 'absolute', left: -2, top: y, width: w + 4, height: 6 }}>
-                  <View style={{ flex: 1, borderRadius: 3, borderWidth: 1.5, borderColor: BRACELET_GOLD, boxShadow: `0px 1px 0px ${withAlpha(DARK, 0.5)}` }} />
-                  <View style={{ position: 'absolute', right: i % 2 ? undefined : -3, left: i % 2 ? -3 : undefined, top: 3, width: 7, height: 7, borderRadius: 4, borderWidth: 1, borderColor: BRACELET_GOLD, backgroundColor: ENAMELS[(month + i) % ENAMELS.length] }} />
+                <View key={month} pointerEvents="none" style={{ position: 'absolute', left: -2 * u, top: y, width: w + 4 * u, height: 6 * u }}>
+                  <View style={{ flex: 1, borderRadius: 3 * u, borderWidth: 1.5 * u, borderColor: BRACELET_GOLD, boxShadow: `0px 1px 0px ${withAlpha(DARK, 0.5)}` }} />
+                  <View style={{ position: 'absolute', right: i % 2 ? undefined : -3 * u, left: i % 2 ? -3 * u : undefined, top: 3 * u, width: 7 * u, height: 7 * u, borderRadius: 4 * u, borderWidth: 1, borderColor: BRACELET_GOLD, backgroundColor: ENAMELS[(month + i) % ENAMELS.length] }} />
                 </View>
               );
             })}
@@ -227,12 +149,13 @@ export const BookSpine = memo(function BookSpine({ year, count, age, maxHeight, 
 });
 
 /** A backed contact print with a warm paper edge, tucked between the cover and the page block. */
-export function PhotoBookmark({ uri }: { uri: string }) {
+export function PhotoBookmark({ uri, width }: { uri: string; width: number }) {
+  const edge = width * 0.055;
   return (
-    <View style={{ width: 27, height: 23, padding: 1.5, borderRadius: 1.5, backgroundColor: '#DFCB9F', boxShadow: '1px 2px 3px rgba(24,15,7,0.44)' }}>
+    <View style={{ width, height: width * 0.85, padding: edge, borderRadius: edge, backgroundColor: '#DFCB9F', boxShadow: '1px 2px 3px rgba(24,15,7,0.44)' }}>
       <Image source={{ uri }} recyclingKey={uri} contentFit="cover" contentPosition="center"
-        style={{ width: '100%', height: '100%', backgroundColor: '#8C7960', borderRadius: 0.7 }} />
-      <View pointerEvents="none" style={{ position: 'absolute', top: 1.5, left: 1.5, right: 1.5, height: 5, backgroundImage: 'linear-gradient(180deg, rgba(255,237,194,0.3), transparent)' }} />
+        style={{ width: '100%', height: '100%', backgroundColor: '#8C7960', borderRadius: edge / 2 }} />
+      <View pointerEvents="none" style={{ position: 'absolute', top: edge, left: edge, right: edge, bottom: edge, borderRadius: edge / 2, backgroundColor: withAlpha(DARK, PHOTO_GLOSS.through), backgroundImage: PHOTO_GLOSS.over }} />
     </View>
   );
 }

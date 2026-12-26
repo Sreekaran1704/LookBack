@@ -1,36 +1,36 @@
+import { ProblemLine } from './ProblemLine';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { makeImageFromView, ImageFormat, Skia, type SkImage } from '@shopify/react-native-skia';
 import { Image } from 'expo-image';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Modal } from './AppColumn';
 import { useWindowDimensions } from '../hooks/useWindowDimensions';
-import Animated, { useReducedMotion } from 'react-native-reanimated';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { REACTIONS, TEXT_MAX, deliveryOptions, laterEnough, type DeliveryMode } from '../lib/chat';
 import { useBarPaper } from './PaperTabs';
-import { barCardFace } from './Screen';
+import { writingSheet } from './Screen';
 import { toLocalDate } from '../lib/dates';
-import { ScheduleSheet, SheetActions } from './ScheduleSheet';
+import { ScheduleSheet } from './ScheduleSheet';
+import { Sheet, SheetActions } from './Sheet';
 import { snippetFrame } from '../lib/snippetFrame';
 import { myPortraitArtwork, portraitArtwork } from '../device/nowPlaying';
 import { voiceNowPlaying } from '../lib/notices';
+import { useTextScale } from '../hooks/useFit';
 import { useVoicePlayback } from '../hooks/useVoicePlayback';
-import { mixHex, useTheme, withAlpha } from '../theme';
+import { STATES, mixHex, useTheme, withAlpha } from '../theme';
 import { PillButton } from './Buttons';
-import { PressableScale } from './PressableScale';
+import { PressTint, PressableScale } from './PressableScale';
 import { Cover } from './Songs';
 import { Texture } from './scrapbook/Texture';
 import { Waveform } from './scrapbook/Waveform';
 import { sheetIn } from './transitions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useVoiceTextOffer } from './VoiceTextOffer';
-import { WaveformIcon } from './WaveformIcon';
+import { useVoiceAndWords } from './useVoiceAndWords';
+import { ComposerIcon, type ComposerIconName } from './ComposerIcons';
 import { GoogleEmoji } from './ChatStickers';
 import { acceptKeyboardPictures, onKeyboardPicture, type KeyboardPicture } from '../../modules/lookback-keyboard';
-import { openTranscriber } from '../ml/transcribe';
-import { voiceWords } from '../ml/voiceWords';
-import { cleanTranscript } from '../lib/transcript';
-import { useVoiceMeter, useVoiceRecording, type VoiceDraft, type VoiceRecording } from './VoiceRecorder';
+import { RecordingPane, type VoiceDraft } from './VoiceRecorder';
 import { holdHaptic, selectHaptic, sendHaptic } from '../lib/haptics';
 
 /**
@@ -41,6 +41,9 @@ import { holdHaptic, selectHaptic, sendHaptic } from '../lib/haptics';
 
 /** The message box grows up to this share of the window's height, then scrolls inside. */
 const COMPOSER_MAX_SHARE = 0.3;
+/** A tool's place in it, and the room round them. */
+const PLACE = { w: 40, h: 44 } as const;
+const BOX_PAD = 5;
 
 const fmt = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
 
@@ -48,7 +51,11 @@ const fmt = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms %
 /** How a message goes: at a later moment (`sendAt`, ISO), or now as a time bomb they can't open until `opensAt`. */
 export interface SendOptions { sendAt: string | null; opensAt: string | null }
 
-export function Composer({ onSendText, onSendVoice, onSong, onPicture, replying = null, onCancelReply, disabled }: {
+export function Composer({ to, onSendText, onSendVoice, onSong, onPicture, replying = null, onCancelReply, disabled, box }: {
+  /** The box itself, for a page that puts the pen in your hand. */
+  box?: RefObject<ComponentRef<typeof TextInput> | null>;
+  /** Who it goes to, named in the empty box. */
+  to: string;
   onSendText: (text: string, options?: SendOptions) => Promise<boolean>; onSendVoice: (v: VoiceDraft) => void; onSong?: () => void;
   /** A sticker or GIF sent from the keyboard (Gboard's own), straight into the chat. */
   onPicture?: (picture: KeyboardPicture) => void;
@@ -58,70 +65,26 @@ export function Composer({ onSendText, onSendVoice, onSong, onPicture, replying 
   disabled?: boolean;
 }) {
   const theme = useTheme();
-  const { colors, spacing, typography, control } = theme;
-  const bar = useBarPaper();
+  const { colors, spacing, typography } = theme;
   // A long message grows the box (about 11 lines on the Nord 5) before it scrolls inside: reading back what you wrote
   // through a 5-line slot was hard.
   const { height: windowH } = useWindowDimensions();
   const boxMax = Math.round(windowH * COMPOSER_MAX_SHARE);
   const [text, setText] = useState('');
+  const hasWords = !!text.trim();
   // Starting a reply opens the keyboard on the box, like WhatsApp.
-  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const own = useRef<ComponentRef<typeof TextInput>>(null);
+  const input = box ?? own;
   const replyKey = replying ? `${replying.who}${replying.text}` : null;
   useEffect(() => {
     if (replyKey) input.current?.focus();
-  }, [replyKey]);
+  }, [replyKey, input]);
   // Gboard's stickers and GIFs: the box takes pictures once it's focused, and one the keyboard sends goes straight in.
   // Only the box being typed in sends it (a chat built ahead has its own, unfocused one).
   useEffect(() => onKeyboardPicture((p) => {
     if (input.current?.isFocused()) onPicture?.(p);
-  }), [onPicture]);
-  // One recorder for both: a voice message, or (dictating) your words written out into the box to fix and send.
-  const dictating = useRef(false);
-  const [writingOut, setWritingOut] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
-  const voiceText = useVoiceTextOffer();
-  const rec = useVoiceRecording((draft) => {
-    if (!dictating.current) return onSendVoice(draft);
-    dictating.current = false;
-    setSpeaking(false);
-    setWritingOut(true);
-    void (async () => {
-      const transcriber = await openTranscriber();
-      try {
-        const words = cleanTranscript(await transcriber.transcribeUri(draft.uri), draft.ms);
-        if (words) setText((current) => (current.trim() ? current.trimEnd() + ' ' : '') + words);
-      } finally {
-        transcriber.dispose();
-      }
-    })()
-      .catch(() => Alert.alert('Couldn’t write that out', 'Try again, or type it.'))
-      .finally(() => setWritingOut(false));
-  });
-  const dictate = () => {
-    if (rec.recording || writingOut) return;
-    void voiceText.offer(async () => {
-      if (!(await voiceWords.ready().catch(() => false))) {
-        if (voiceWords.getState().downloading !== null)
-          Alert.alert('Still downloading', 'The voice reader is on its way. Try again once it’s done (You → Turn voice into text).');
-        return;
-      }
-      dictating.current = true;
-      setSpeaking(true);
-      void rec.start();
-    }, true);
-  };
-  // A dictation too short to be anything never reaches onDone: put the mic back to sending voice messages.
-  const stopRec = async () => {
-    await rec.stop();
-    dictating.current = false;
-    setSpeaking(false);
-  };
-  const startVoiceMessage = () => {
-    dictating.current = false;
-    setSpeaking(false);
-    void rec.start();
-  };
+  }), [onPicture, input]);
+  const { rec, speaking, writingOut, voice: startVoiceMessage, speak: dictate, keep, discard, sheet: voiceTextSheet } = useVoiceAndWords({ onVoice: onSendVoice, text, setText });
   const pending = useRef(false);
   const [sending, setSending] = useState(false);
   // Send later (the clock beside the box, or a long press on Send): when it goes, then how it's delivered.
@@ -142,59 +105,51 @@ export function Composer({ onSendText, onSendVoice, onSong, onPicture, replying 
     }
   };
   return (
-    // The same card as Chat's friend rows (their name card): one bar-paper face, gilt rim and glow, no stitched inner rule.
-    // Buttons sit at the box's foot, beside the line being written, however tall it grows.
-    <View style={[{ marginHorizontal: spacing.gutter, marginBottom: spacing.sm, padding: spacing.xs, borderRadius: control.radius * 1.5 }, barCardFace(theme, bar.bg)]}>
-      <Texture kind="paper" opacity={bar.texture} radius={control.radius * 1.5} />
+    // The nearest sheet on the page, a step lighter than the bar under it and with no metal rim, so writing comes before leaving. Your words start at its left edge
+    // and never shift. Its corners are the bar's under it, so the two are a pair (a pill was the odd one out, the user 2026-12-24): the tools have three places on the right, and only what stands in a place changes once there are words.
+    <View style={{ marginHorizontal: spacing.gutter, marginBottom: spacing.sm, padding: BOX_PAD, ...writingSheet(theme) }}>
       {replying ? (
-        <View style={[styles.row, { gap: spacing.sm, marginHorizontal: spacing.xs, marginTop: spacing.xs, marginBottom: 2, paddingLeft: spacing.sm, borderLeftWidth: 3, borderLeftColor: colors.gilt }]}>
-          <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={[typography.label, { color: colors.giltBright, fontSize: 15 }]}>Replying to {replying.who}</Text>
-            <Text numberOfLines={1} style={[typography.print, { color: bar.muted, fontSize: 15, lineHeight: 20 }]}>{replying.text}</Text>
+        <View style={[styles.row, { gap: spacing.sm, marginLeft: spacing.md, marginTop: spacing.xs }]}>
+          <View style={{ flex: 1, paddingLeft: spacing.sm, borderLeftWidth: 2, borderLeftColor: withAlpha(colors.cardInk, 0.4) }}>
+            <Text numberOfLines={1} style={[typography.labelSmall, { color: colors.cardInk }]}>{`To ${replying.who} `}</Text>
+            <Text numberOfLines={1} style={[typography.fine, { color: colors.cardMuted }]}>{replying.text}</Text>
           </View>
-          <RoundButton icon="close" label="Don't reply" onPress={() => onCancelReply?.()} />
+          <Tool icon="close" label="Don't reply" onPress={() => onCancelReply?.()} />
         </View>
       ) : null}
-      <View style={[styles.row, { alignItems: 'flex-end', gap: spacing.xs }]}>
+      <View style={[styles.row, { alignItems: 'flex-end' }]}>
       {rec.recording ? (
-        <View style={[styles.row, { flex: 1, gap: spacing.sm, paddingHorizontal: spacing.sm, minHeight: 44 }]}>
-          <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.wax }} />
-          <RecordingClock rec={rec} speaking={speaking} />
-        </View>
+        <View style={{ flex: 1 }}><RecordingPane rec={rec} said={speaking ? text : undefined} icon={speaking ? 'done' : 'send'} label={speaking ? 'Done' : 'Send'} onDone={keep} onDiscard={discard} /></View>
       ) : (
         <>
-        {/* Send a song (search it, pick ten seconds, send): like sending one on Snapchat. */}
-        {onSong && !text.trim() ? <RoundButton icon="musical-notes-outline" label="Send a song" onPress={onSong} disabled={disabled} /> : null}
-        {/* With words in the box, the song's place is Send later: scheduling found without knowing to hold Send. */}
-        {text.trim() ? <RoundButton icon="alarm-outline" label="Send later" onPress={() => setLater(true)} disabled={disabled || sending} /> : null}
-        <TextInput
-          ref={input}
-          onFocus={acceptKeyboardPictures}
-          value={text}
-          onChangeText={setText}
-          placeholder="Write to them…"
-          placeholderTextColor={bar.muted}
-          multiline
-          maxLength={TEXT_MAX}
-          editable={!disabled}
-          // Upright print, like the messages (handwriting was hard to read in a chat).
-          style={[typography.print, { flex: 1, color: bar.ink, minHeight: 44, maxHeight: boxMax, paddingHorizontal: spacing.sm, paddingVertical: 10, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' }]}
-          accessibilityLabel="Message"
-        />
+          <TextInput cursorColor={colors.cardInk}
+            ref={input}
+            onFocus={acceptKeyboardPictures}
+            value={text}
+            onChangeText={setText}
+            // Their first name: a long one would wrap and make the empty box two lines tall.
+            placeholder={writingOut ? 'Checking what it heard…' : `Write to ${to.trim().split(/\s+/)[0]}…`}
+            placeholderTextColor={colors.cardMuted}
+            multiline
+            maxLength={TEXT_MAX}
+            editable={!disabled}
+            // Upright print, like the messages (handwriting was hard to read in a chat).
+            style={[typography.chat, { flex: 1, color: colors.cardInk, minHeight: PLACE.h, maxHeight: boxMax, paddingLeft: spacing.md, paddingRight: spacing.xs, paddingVertical: 10, textAlignVertical: 'top' }]}
+            accessibilityLabel="Message"
+          />
+          {/* Nothing written: a song. Words: when they should go. */}
+          {hasWords ? <Tool key="later" icon="later" label="Send later" onPress={() => setLater(true)} disabled={disabled || sending} />
+            : onSong ? <Tool key="song" icon="song" label="Send a song" onPress={onSong} disabled={disabled} /> : null}
+          <Tool icon="speak" label={writingOut ? 'Checking what it heard' : 'Speak to type'} busy={writingOut} onPress={dictate} disabled={disabled || writingOut} />
+          {hasWords ? (
+            <SendButton icon="send" label={sending ? 'Sending' : 'Send'} hint="Hold to send later" onPress={() => void send()} onLongPress={() => { holdHaptic(); setLater(true); }} disabled={disabled || sending} />
+          ) : (
+            <Tool key="voice" icon="voice" label="Record a voice message" onPress={startVoiceMessage} disabled={disabled} />
+          )}
         </>
       )}
-      {/* Speak and it's written into the box (Turn voice into text), beside the mic; turning as it writes. */}
-      {!rec.recording ? (
-        <RoundButton icon={writingOut ? 'ellipsis-horizontal' : 'waveform'} label={writingOut ? 'Writing out what you said' : 'Speak to type'} onPress={dictate} disabled={disabled || writingOut} />
-      ) : null}
-      {text.trim() && !rec.recording ? (
-        <RoundButton icon="send" label={sending ? 'Sending' : 'Send · hold to send later'} onPress={() => void send()}
-          onLongPress={() => { holdHaptic(); setLater(true); }} filled disabled={disabled || sending} />
-      ) : (
-        <RoundButton icon={rec.recording ? 'stop' : 'mic-outline'} label={rec.recording ? (speaking ? 'Stop and write it out' : 'Stop and send') : 'Record a voice message'} onPress={() => void (rec.recording ? stopRec() : startVoiceMessage())} filled={rec.recording} disabled={disabled} />
-      )}
       </View>
-      {voiceText.sheet}
+      {voiceTextSheet}
       <SendLaterSheet visible={later} onClose={() => setLater(false)} onChoose={(options) => { setLater(false); void send(options); }} />
     </View>
   );
@@ -239,16 +194,14 @@ function momentWords(at: Date): string {
 }
 
 const DELIVERY_MODES: readonly { mode: DeliveryMode; icon: React.ComponentProps<typeof Ionicons>['name']; title: string; detail: string }[] = [
-  { mode: 'later', icon: 'alarm-outline', title: 'Send later', detail: 'It goes from this phone at the chosen time. If LookBack is closed then, it goes the next time you open it.' },
-  { mode: 'locked', icon: 'gift-outline', title: 'Send locked now', detail: 'They get a wrapped gift now, counting down. It opens at the chosen time.' },
+  { mode: 'later', icon: 'time-outline', title: 'Send later', detail: 'Goes from this phone at that time, or when you next open Lettersplus.' },
+  { mode: 'locked', icon: 'gift-outline', title: 'Send locked now', detail: 'They get it now, wrapped. It won’t open before then.' },
 ];
 
 function DeliverySheet({ visible, when, onChange, onCancel, onSend }: { visible: boolean; when: Date | null; onChange: () => void; onCancel: () => void; onSend: (mode: DeliveryMode) => void }) {
   const theme = useTheme();
   const { colors, spacing, typography } = theme;
   const bar = useBarPaper();
-  const reduceMotion = useReducedMotion();
-  const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<DeliveryMode>('later');
   // Checked again while it stays open: a moment that slips too close (left open for minutes) asks for a new time.
   const [now, setNow] = useState(() => Date.now());
@@ -265,19 +218,14 @@ function DeliverySheet({ visible, when, onChange, onCancel, onSend }: { visible:
     if (visible) setMode('later');
   }
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onCancel}>
-      <Pressable accessibilityLabel="Cancel" onPress={onCancel} style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.55) }]} />
-      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end', paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.md }]}>
-        <Animated.View entering={sheetIn(reduceMotion)} style={{ gap: spacing.md, padding: spacing.lg, borderRadius: 22, backgroundColor: bar.bg,
-          borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(colors.gilt, 0.6), boxShadow: theme.shadow(undefined, 3) }}>
-          <Text accessibilityRole="header" style={[typography.label, { color: bar.muted, letterSpacing: 2, fontSize: 13 }]}>DELIVERY</Text>
+    <Sheet visible={visible} title="How should it arrive?" onClose={onCancel} closeLabel="Cancel">
           {/* The chosen moment, and the way back to change it. */}
           <View style={{ gap: 2 }}>
-            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[typography.title, { color: colors.giltBright, fontSize: 26, lineHeight: 32, alignSelf: 'stretch' }]}>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[typography.heading, { color: colors.giltBright, alignSelf: 'stretch' }]}>
               {when ? `${momentWords(when)} ` : ''}
             </Text>
             <PressableScale onPress={onChange} accessibilityRole="button" accessibilityLabel="Change date or time" hitSlop={8} style={{ alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center' }}>
-              <Text style={[typography.caption, { color: colors.giltBright, textDecorationLine: 'underline' }]}>{'Change date or time '}</Text>
+              <Text style={[typography.caption, { color: colors.primary, textDecorationLine: 'underline' }]}>{'Change date or time '}</Text>
             </PressableScale>
           </View>
           {DELIVERY_MODES.map((m) => {
@@ -286,81 +234,98 @@ function DeliverySheet({ visible, when, onChange, onCancel, onSend }: { visible:
               <PressableScale key={m.mode} onPress={() => { setMode(m.mode); selectHaptic(); }} haptic={false} accessibilityRole="radio" accessibilityState={{ checked: on }}
                 accessibilityLabel={`${m.title}. ${m.detail}`}>
                 <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, padding: spacing.md, borderRadius: 16,
-                  borderWidth: on ? 1.5 : StyleSheet.hairlineWidth * 2, borderColor: on ? colors.giltBright : withAlpha(colors.gilt, 0.35),
-                  backgroundColor: on ? withAlpha(colors.gilt, 0.12) : 'transparent' }}>
+                  borderWidth: on ? 1.5 : StyleSheet.hairlineWidth * 2, borderColor: on ? colors.primary : withAlpha(colors.gilt, 0.35),
+                  backgroundColor: on ? withAlpha(colors.cardInk, STATES.chosenWash) : 'transparent' }}>
                   {/* A radio, then the mode's own icon. */}
-                  <View style={{ width: 22, height: 22, borderRadius: 11, marginTop: 4, borderWidth: 1.5, borderColor: on ? colors.giltBright : bar.muted, alignItems: 'center', justifyContent: 'center' }}>
-                    {on ? <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: colors.giltBright }} /> : null}
+                  <View style={{ width: 22, height: 22, borderRadius: 11, marginTop: 4, borderWidth: 1.5, borderColor: on ? colors.primary : bar.muted, alignItems: 'center', justifyContent: 'center' }}>
+                    {on ? <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: colors.primary }} /> : null}
                   </View>
                   <View style={{ flex: 1, gap: 2 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-                      <Ionicons name={m.icon} size={18} color={on ? colors.giltBright : bar.muted} />
+                      <Ionicons name={m.icon} size={18} color={on ? colors.primary : bar.muted} />
                       <Text style={[typography.heading, { color: bar.ink, flex: 1 }]}>{`${m.title} `}</Text>
                     </View>
-                    <Text style={[typography.caption, { color: bar.muted }]}>{`${m.detail} `}</Text>
+                    <Text style={[typography.caption, { color: on ? bar.ink : bar.muted }]}>{`${m.detail} `}</Text>
                   </View>
                 </View>
               </PressableScale>
             );
           })}
-          {stale ? <Text style={[typography.caption, { color: colors.warn }]}>{'That time is too close now. Pick a new one. '}</Text> : null}
-          <SheetActions onCancel={onCancel} label={stale ? 'Pick a new time' : mode === 'later' ? 'Schedule' : 'Send locked now'} icon={stale ? 'time-outline' : mode === 'later' ? 'alarm-outline' : 'gift-outline'} onPress={() => {
+          {stale ? <ProblemLine>That time is too close now. Pick a new one.</ProblemLine> : null}
+          <SheetActions onCancel={onCancel} label={stale ? 'Pick a new time' : mode === 'later' ? 'Schedule' : 'Send locked now'} icon={stale || mode === 'later' ? 'time-outline' : 'gift-outline'} onPress={() => {
             // Checked again as it goes: a moment that has slipped too close (or past) goes back to choosing the time.
             if (when && laterEnough(when, new Date())) onSend(mode);
             else onChange();
           }} />
-        </Animated.View>
-      </View>
-    </Modal>
+    </Sheet>
   );
 }
 
-function RoundButton({ icon, label, onPress, onLongPress, filled, disabled }: { icon: React.ComponentProps<typeof Ionicons>['name'] | 'waveform'; label: string; onPress: () => void; onLongPress?: () => void; filled?: boolean; disabled?: boolean }) {
-  const { colors } = useTheme();
-  const bar = useBarPaper();
-  // Bare icons on the card, no discs (the user found the circles ugly); the main one (Send, Stop) in bright gilt.
-  const ink = filled ? colors.giltBright : bar.ink;
+/** One place in the message box: an icon with nothing round it (the user found the circles ugly), as wide as a thumb needs. */
+function Tool({ icon, label, onPress, disabled, busy = false }: { icon: ComposerIconName; label: string; onPress: () => void; disabled?: boolean; busy?: boolean }) {
+  const { colors, sizes, motion } = useTheme();
   return (
-    <PressableScale onPress={onPress} onLongPress={onLongPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}>
-      <View style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.5 : 1 }}>
-        {icon === 'waveform' ? <WaveformIcon color={ink} /> : <Ionicons name={icon} size={filled ? 24 : 22} color={ink} />}
-      </View>
+    <PressableScale onPress={onPress} disabled={disabled} fadeOff={!busy} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled, busy }}>
+      <Animated.View entering={FadeIn.duration(motion.imageFadeMs)} style={styles.place}>
+        {busy ? <ActivityIndicator size="small" color={colors.cardMuted} /> : <ComposerIcon name={icon} size={sizes.icon} color={colors.cardMuted} />}
+      </Animated.View>
+    </PressableScale>
+  );
+}
+
+/** The page's one filled button, there only once there's something to send. */
+function SendButton({ icon, label, hint, onPress, onLongPress, disabled }: { icon: 'send' | 'done'; label: string; hint?: string; onPress: () => void; onLongPress?: () => void; disabled?: boolean }) {
+  const theme = useTheme();
+  const { colors, sizes, states, motion, control } = theme;
+  // Set into the box: its corners follow the box's own.
+  const radius = control.radius - BOX_PAD + 1;
+  return (
+    <PressableScale love onPress={onPress} onLongPress={onLongPress} disabled={disabled} fadeOff={false} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}>
+      <Animated.View entering={FadeIn.duration(motion.imageFadeMs)} style={[styles.place, { width: PLACE.h, borderRadius: radius }, disabled ? { backgroundColor: states.accent.working } : { backgroundColor: colors.fill, ...theme.lit(0.6) }]}>
+        <PressTint color={states.accent.pressed} radius={radius} />
+        <ComposerIcon name={icon} size={sizes.icon} color={colors.onFill} />
+      </Animated.View>
     </PressableScale>
   );
 }
 
 /** A voice message: play / pause, its waveform filling as it plays, and its length. */
-export function VoiceBubble({ uri, wave, ms, from = null, to = '' }: {
+export function VoiceBubble({ uri, wave, ms, width, from = null, to = '' }: {
+  /** The room it has: the waveform takes what the button and the length leave. */
+  width: number;
   uri: string | null; wave: number[] | null; ms: number | null;
   /** Their message (their name and portrait for the lock screen), or null for yours (to `to`). */
   from?: { name: string; portrait: string | null } | null; to?: string;
 }) {
-  const { colors, typography, spacing } = useTheme();
+  const { colors, typography, spacing, sizes } = useTheme();
+  const text = useTextScale();
+  const lengthW = typography.fine.fontSize! * text * 2.4;
   const player = useVoicePlayback(uri, async () => from
     ? { ...voiceNowPlaying({ friend: from.name }), artworkUrl: await portraitArtwork(from.name, from.portrait) }
-    : { title: to ? `Your voice message to ${to}` : 'Your voice message', artist: 'LookBack', artworkUrl: await myPortraitArtwork() });
+    : { title: to ? `Your voice message to ${to}` : 'Your voice message', artist: 'Lettersplus', artworkUrl: await myPortraitArtwork() });
   return (
     <View style={[styles.row, { gap: spacing.sm }]}>
       <PressableScale onPress={() => player?.toggle()} accessibilityRole="button" accessibilityLabel={player?.playing ? 'Pause' : 'Play the voice message'}>
-        <View style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.ink }}>
-          <Ionicons name={player?.playing ? 'pause' : 'play'} size={18} color={colors.panel} />
+        <View style={{ width: PLAY_SIZE, height: PLAY_SIZE, borderRadius: PLAY_SIZE / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.cardInk }}>
+          <Ionicons name={player?.playing ? 'pause' : 'play'} size={sizes.icon - 2} color={colors.panel} />
         </View>
       </PressableScale>
-      <Waveform wave={wave} width={150} height={30} color={colors.inkBlue} progress={player?.progress} playing={player?.playing} heart={false} />
-      <Text style={[typography.caption, { color: colors.inkMuted, fontSize: 13 }]}>{fmt(ms ?? 0)}</Text>
+      <Waveform wave={wave} width={Math.max(60, width - PLAY_SIZE - lengthW - spacing.sm * 2)} height={30} color={colors.cardHand} progress={player?.progress} playing={player?.playing} heart={false} />
+      <Text numberOfLines={1} style={[typography.fine, { color: colors.cardInk, width: lengthW, textAlign: 'right' }]}>{fmt(ms ?? 0)}</Text>
     </View>
   );
 }
+const PLAY_SIZE = 40;
 
-/** The reactions on a bubble, as little chips (yours outlined in gilt; tap yours to take it away). */
+/** The reactions on a bubble, as little chips over its edge (yours ringed; tap yours to take it away). */
 export function ReactionChips({ reactions, mine, onRemoveMine }: { reactions: readonly { emoji: string; from: string }[]; mine: boolean; onRemoveMine?: () => void }) {
   const { colors } = useTheme();
   if (!reactions.length) return null;
   return (
-    <View style={[styles.row, { gap: 4, alignSelf: mine ? 'flex-end' : 'flex-start', marginTop: -8, marginHorizontal: 10 }]}>
+    <View style={[styles.row, { gap: 4, alignSelf: mine ? 'flex-end' : 'flex-start', marginTop: -8, marginHorizontal: 10, zIndex: 1 }]}>
       {reactions.map((r) => {
         const chip = (
-          <View style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: 12, backgroundColor: colors.panel, borderWidth: 1, borderColor: r.from === 'me' ? colors.gilt : withAlpha(colors.ink, 0.15) }}>
+          <View style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: 12, backgroundColor: colors.panel, borderWidth: 1, borderColor: r.from === 'me' ? colors.primary : colors.cardLine }}>
             <GoogleEmoji emoji={r.emoji} size={18} />
           </View>
         );
@@ -378,7 +343,7 @@ export function ReactionChips({ reactions, mine, onRemoveMine }: { reactions: re
 
 /**
  * The reaction bar (one tap on a message: tap a reaction, tap yours again to take it away) and the long-press options:
- * "Add to today's memory" (pick bubbles; a picture of them goes on today's page), Delete for me, and Delete for
+ * "Keep in today's letter" (pick bubbles; a picture of them goes on today's page), Delete for me, and Delete for
  * everyone (your own message, only until they've seen it). Either part can be left out.
  * A bottom sheet, where the thumb is, under a light veil: the message you held stays in sight (and outlined) above it.
  */
@@ -392,8 +357,14 @@ export function MessageMenu({
   onReport = null,
   onSendNow = null,
   onReply = null,
+  when = null,
+  onHeight,
   onClose,
 }: {
+  /** When it was said and how far it got: the thread says it only once a turn. */
+  when?: string | null;
+  /** How tall it stands from the screen's foot, so the page can lift what you held clear of it. */
+  onHeight?: (height: number) => void;
   visible: boolean;
   current: string | null;
   onReact: ((emoji: string) => void) | null;
@@ -409,19 +380,19 @@ export function MessageMenu({
   onClose: () => void;
 }) {
   const theme = useTheme();
-  const { colors, spacing } = theme;
+  const { colors, spacing, typography } = theme;
   const reduceMotion = useReducedMotion();
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.2) }]} />
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end', paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.md }]}>
-        <Animated.View entering={sheetIn(reduceMotion)} style={{ gap: spacing.sm, alignItems: 'stretch' }}>
+        <Animated.View entering={sheetIn(reduceMotion)} onLayout={(e) => onHeight?.(e.nativeEvent.layout.height + insets.bottom + spacing.md)} style={{ gap: spacing.sm, alignItems: 'stretch' }}>
           {onReact ? (
-            <View style={[styles.row, { gap: 4, padding: spacing.sm, borderRadius: 30, backgroundColor: colors.panel, boxShadow: theme.shadow(undefined, 2), justifyContent: 'center' }]}>
+            <View style={[styles.row, { gap: 4, padding: spacing.sm, borderRadius: 30, backgroundColor: colors.raised, boxShadow: theme.shadow(undefined, 2), justifyContent: 'center' }]}>
               {REACTIONS.map((e) => (
                 <PressableScale key={e} onPress={() => onReact(current === e ? '' : e)} accessibilityRole="button" accessibilityLabel={current === e ? `Take back ${e}` : `React ${e}`}>
-                  <View style={{ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: current === e ? withAlpha(colors.gilt, 0.35) : 'transparent' }}>
+                  <View style={{ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: current === e ? colors.primary : 'transparent', backgroundColor: current === e ? withAlpha(colors.cardInk, STATES.chosenWash) : 'transparent' }}>
                     {/* Google's animated emoji, the same on both phones. */}
                     <GoogleEmoji emoji={e} size={34} animated />
                   </View>
@@ -430,13 +401,14 @@ export function MessageMenu({
             </View>
           ) : null}
           {onSendNow || onReply || onSelect || onDeleteMe || onDeleteAll || onReport ? (
-            <View style={{ borderRadius: 14, backgroundColor: colors.panel, boxShadow: theme.shadow(undefined, 2), overflow: 'hidden' }}>
+            <View style={{ borderRadius: 14, backgroundColor: colors.raised, boxShadow: theme.shadow(undefined, 2), overflow: 'hidden' }}>
+              {when ? <Text style={[typography.fine, { color: colors.cardMuted, paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.xs }]}>{`${when} `}</Text> : null}
               {onSendNow ? <MenuRow icon="send-outline" label="Send it now" onPress={onSendNow} /> : null}
               {onReply ? <MenuRow icon="arrow-undo-outline" label="Reply" onPress={onReply} /> : null}
-              {onSelect ? <MenuRow icon="bookmark-outline" label="Add to today's memory" onPress={onSelect} /> : null}
+              {onSelect ? <MenuRow icon="bookmark-outline" label="Keep in today’s letter" onPress={onSelect} /> : null}
               {onDeleteMe ? <MenuRow icon="trash-outline" label="Delete for me" onPress={onDeleteMe} /> : null}
-              {onDeleteAll ? <MenuRow icon="trash" label="Delete for everyone" onPress={onDeleteAll} danger /> : null}
-              {onReport ? <MenuRow icon="flag-outline" label="Report" onPress={onReport} danger /> : null}
+              {onDeleteAll ? <MenuRow icon="trash-outline" label="Delete for everyone" onPress={onDeleteAll} danger /> : null}
+              {onReport ? <MenuRow icon="flag-outline" label="Report" onPress={onReport} /> : null}
             </View>
           ) : null}
         </Animated.View>
@@ -448,9 +420,9 @@ export function MessageMenu({
 function MenuRow({ icon, label, onPress, danger }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void; danger?: boolean }) {
   const { colors, typography, spacing } = useTheme();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [styles.row, { gap: spacing.md, paddingHorizontal: spacing.lg, minHeight: 52, backgroundColor: pressed ? withAlpha(colors.ink, 0.06) : 'transparent', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: withAlpha(colors.ink, 0.12) }]}>
-      <Ionicons name={icon} size={20} color={danger ? colors.wax : colors.ink} />
-      <Text style={[typography.print, { color: danger ? colors.wax : colors.ink, flex: 1 }]}>{label}</Text>
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [styles.row, { gap: spacing.md, paddingHorizontal: spacing.lg, minHeight: 52, backgroundColor: pressed ? withAlpha(colors.cardInk, 0.06) : 'transparent' }]}>
+      <Ionicons name={icon} size={20} color={danger ? colors.warn : colors.cardInk} />
+      <Text style={[typography.print, { color: danger ? colors.warn : colors.cardInk, flex: 1 }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -550,7 +522,7 @@ export function SnippetSheet({ visible, title, bubbles, replaces, onAdd, onClose
           }}>
             <Texture kind="paper" opacity={0.6} radius={14} />
             <View style={{ alignItems: 'center', gap: 4, marginBottom: 2 }}>
-              <Text numberOfLines={1} style={[typography.stamp, { color: colors.wine, textAlign: 'center', alignSelf: 'stretch' }]}>{title}</Text>
+              <Text numberOfLines={1} style={[typography.stamp, { color: colors.sepia, textAlign: 'center', alignSelf: 'stretch' }]}>{title}</Text>
               <View style={{ width: 56, height: 1, backgroundColor: withAlpha(colors.gilt, 0.6) }} />
             </View>
             {bubbles.map((b) => (
@@ -560,7 +532,7 @@ export function SnippetSheet({ visible, title, bubbles, replaces, onAdd, onClose
                 <View style={b.song ? { paddingVertical: spacing.xs } : {
                   paddingHorizontal: spacing.sm + 2, paddingVertical: spacing.sm, borderRadius: 16,
                   borderBottomLeftRadius: b.mine ? 16 : 4, borderBottomRightRadius: b.mine ? 4 : 16,
-                  backgroundColor: b.mine ? mixHex(colors.panel, colors.gilt, 0.28) : colors.panel,
+                  backgroundColor: b.mine ? mixHex(colors.sheet, colors.gilt, 0.28) : colors.sheet,
                   borderWidth: 1, borderColor: b.mine ? withAlpha(colors.gilt, 0.55) : withAlpha(ink, 0.1),
                   boxShadow: `0px 1px 2px ${withAlpha('#000000', 0.12)}`,
                 }}>
@@ -569,38 +541,38 @@ export function SnippetSheet({ visible, title, bubbles, replaces, onAdd, onClose
                     <View style={{ alignItems: 'center', gap: spacing.xs, width: SNIPPET_SONG_W }}>
                       <Cover song={b.song} size={SNIPPET_COVER} playing={false} pulled onLoad={() => onLoaded(b.song!.art)} />
                       <Text numberOfLines={2} style={[typography.label, { color: ink, textAlign: 'center', alignSelf: 'stretch' }]}>{`${b.song.title} `}</Text>
-                      <Text numberOfLines={1} style={[typography.caption, { color: colors.inkMuted, fontSize: 14, lineHeight: 18, textAlign: 'center', alignSelf: 'stretch' }]}>{`♪ ${b.song.artist}`}</Text>
-                      {b.song.line ? <Text numberOfLines={3} style={[typography.hand, { color: colors.inkBlue, fontSize: 19, lineHeight: 23, textAlign: 'center', alignSelf: 'stretch' }]}>{b.song.line}</Text> : null}
+                      <Text numberOfLines={1} style={[typography.fine, { color: colors.inkMuted, textAlign: 'center', alignSelf: 'stretch' }]}>{`♪ ${b.song.artist}`}</Text>
+                      {b.song.line ? <Text numberOfLines={3} style={[typography.handNote, { color: colors.inkBlue, textAlign: 'center', alignSelf: 'stretch' }]}>{b.song.line}</Text> : null}
                     </View>
                   ) : b.page ? (
                     <View style={[styles.row, { gap: spacing.sm }]}>
                       {b.page.photo ? <Image source={{ uri: b.page.photo }} onLoad={() => onLoaded(b.page!.photo!)} onError={() => onLoaded(b.page!.photo!)} style={{ width: 56, height: 56, borderRadius: 6 }} contentFit="cover" /> : <Ionicons name="document-text-outline" size={22} color={colors.inkMuted} />}
                       <View style={{ flexShrink: 1 }}>
                         <Text style={[typography.print, { color: ink }]}>{b.page.date}</Text>
-                        <Text numberOfLines={3} style={[typography.hand, { color: colors.inkBlue, fontSize: 17, lineHeight: 21 }]}>{b.page.line}</Text>
+                        <Text numberOfLines={3} style={[typography.handNote, { color: colors.inkBlue }]}>{b.page.line}</Text>
                       </View>
                     </View>
                   ) : b.text !== null ? (
-                    <Text style={[typography.hand, { color: ink, fontSize: 18, lineHeight: 23 }]}>{b.text}</Text>
+                    <Text style={[typography.handNote, { color: ink }]}>{b.text}</Text>
                   ) : (
                     <View style={[styles.row, { gap: spacing.sm }]}>
                       <Ionicons name="play" size={16} color={ink} />
                       <Waveform wave={b.voiceWave} width={120} height={24} color={colors.inkBlue} heart={false} />
-                      <Text style={[typography.caption, { color: colors.inkMuted, fontSize: 12 }]}>{fmt(b.voiceMs ?? 0)}</Text>
+                      <Text style={[typography.fine, { color: colors.inkMuted }]}>{fmt(b.voiceMs ?? 0)}</Text>
                     </View>
                   )}
                 </View>
-                <Text style={[typography.caption, { color: colors.inkMuted, fontSize: 13, lineHeight: 16, textAlign: b.mine ? 'right' : 'left', alignSelf: 'stretch', paddingHorizontal: 4 }]}>{`${b.who} · ${b.time}`}</Text>
+                <Text style={[typography.fine, { color: colors.inkMuted, textAlign: b.mine ? 'right' : 'left', alignSelf: 'stretch', paddingHorizontal: 4 }]}>{`${b.who} · ${b.time}`}</Text>
               </View>
             ))}
-            <Text style={[typography.caption, { color: withAlpha(colors.inkMuted, 0.8), fontSize: 12, lineHeight: 16, textAlign: 'right', alignSelf: 'stretch' }]}>{'kept in LookBack '}</Text>
+            <Text style={[typography.fine, { color: withAlpha(colors.inkMuted, 0.8), textAlign: 'right', alignSelf: 'stretch' }]}>{'kept in Lettersplus '}</Text>
           </View>
           <Text style={[typography.caption, { color: colors.onDesk, textAlign: 'center', alignSelf: 'stretch' }]}>
             {replaces ? "Saved as today's photo, in place of the one there now. Your words stay. " : "Saved as today's photo, beside your words. "}
           </Text>
           <View style={[styles.row, { gap: spacing.md }]}>
             <PillButton label="Back to selection" icon="chevron-back" grow onPress={onClose} />
-            <PillButton label={busy ? 'Saving…' : ready ? 'Save as photo' : 'Loading…'} icon="image-outline" tone="dark" grow disabled={busy || !ready} onPress={() => void snap()} />
+            <PillButton label={busy ? 'Saving…' : ready ? 'Save as photo' : 'Loading…'} icon="image-outline" tone="dark" grow busy={busy || !ready} onPress={() => void snap()} />
           </View>
         </Animated.View>
       </View>
@@ -609,16 +581,6 @@ export function SnippetSheet({ visible, title, bubbles, replaces, onAdd, onClose
 }
 
 const styles = StyleSheet.create({
+  place: { width: PLACE.w, height: PLACE.h, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
 });
-
-/** Only this line redraws as the recording runs, not the whole composer. */
-function RecordingClock({ rec, speaking }: { rec: VoiceRecording; speaking?: boolean }) {
-  const { typography } = useTheme();
-  const bar = useBarPaper();
-  const { elapsed } = useVoiceMeter(rec);
-  // Says plainly which it is: words typed into the box, or a voice message that is sent.
-  return <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[typography.print, { color: bar.ink, flex: 1 }]}>
-    {speaking ? `Speak to type · ${fmt(elapsed)} · words go in the box` : `Voice message · ${fmt(elapsed)} · ■ sends it`}
-  </Text>;
-}

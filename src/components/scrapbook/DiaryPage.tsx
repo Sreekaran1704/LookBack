@@ -2,12 +2,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import { toggleHaptic } from '../../lib/haptics';
+import { tapHaptic, toggleHaptic } from '../../lib/haptics';
 import { formatVoiceMs } from '../../lib/voice';
-import { useTheme, withAlpha } from '../../theme';
+import { mixHex, useTheme, withAlpha } from '../../theme';
 import { CASSETTE_HEIGHT, CASSETTE_WIDTH } from '../../theme/cassetteFaces';
 import { Cassette } from './Cassette';
 import { TapePouch } from './TapePouch';
+import { useLetterPageFit } from '../../hooks/useFit';
+import { PAGE } from '../../theme/fit';
 import { vintageFilm } from './shared';
 import type { VoicePlayer } from './Waveform';
 import { WritableText, type NoteEditor } from './WritableText';
@@ -26,6 +28,8 @@ interface Props {
   voice?: { ms: number | null; title?: string | null; player?: VoicePlayer; compact?: boolean };
   numberOfLines?: number;
   lift?: number;
+  /** A letter being read by itself: at least a whole ruled sheet, however few its words (a photo or a tape already fills one). */
+  sheet?: boolean;
   /** Write on the page itself (the writing page). */
   editor?: NoteEditor;
   /**
@@ -34,22 +38,16 @@ interface Props {
    */
   reply?: { text: string; label: string } | null;
   replyEditor?: NoteEditor;
+  /** While writing: a tap on the photo, to swap it or take it out. */
+  onPhoto?: () => void;
 }
 
-/** Sizes are set for a page this wide and scale with it, so a small page on Home reads like a big one, only smaller. */
-const BASE_WIDTH = 320;
-const MARGIN_AT = 18;
-const PAD_LEFT = 30;
-const PAD_RIGHT = 18;
-const PAD_TOP = 16;
-const PAD_BOTTOM = 18;
-const HAND_SIZE = 23;
-const HAND_LINE = 28;
-const DATE_SIZE = 16;
 /** The date face's average letter width, in ems (to tell whether the long date fits). */
 const DATE_CHAR_EM = 0.46;
 const PHOTO_RATIO = 0.75;
-const CORNER = 16;
+const CORNER = 13;
+/** With a photo on the page the cassette is the smaller of the two, or the pair of them push the words out of sight. */
+const BESIDE_PHOTO = 0.66;
 /** Two more pages show under this one, a few points out. */
 const PAGE_EDGE = 3;
 
@@ -58,17 +56,14 @@ const PAGE_EDGE = 3;
  * sepia print, a photo held by photo corners, a voice memory as a cassette in a paper pocket, and the person's own
  * words handwritten in blue-black ink on ruled lines. No tape, stickers or tilt: it's a page, not a scrap.
  */
-export const DiaryPage = memo(function DiaryPage({ width, text, uri, date, shortDate, voice, numberOfLines, lift = 1, editor, reply, replyEditor }: Props) {
+export const DiaryPage = memo(function DiaryPage({ width, text, uri, date, shortDate, voice, numberOfLines, lift = 1, sheet = false, editor, reply, replyEditor, onPhoto }: Props) {
   const theme = useTheme();
   const { colors, typography } = theme;
-  const k = width / BASE_WIDTH;
-  const handSize = Math.max(17, HAND_SIZE * k);
-  const lineH = Math.round(handSize * (HAND_LINE / HAND_SIZE));
+  const { k, hand: handSize, line: lineH, date: dateSize, dateLine, sheetLines } = useLetterPageFit(width);
   const [wordsH, setWordsH] = useState(0);
   const onWords = (e: LayoutChangeEvent) => setWordsH(e.nativeEvent.layout.height);
-  const inner = width - (PAD_LEFT + PAD_RIGHT) * k;
+  const inner = width - (PAGE.left + PAGE.right) * k;
   // The long date at this size would run past the page (a small page in a pile): write the short one instead.
-  const dateSize = DATE_SIZE * Math.max(0.8, k);
   const dateText = shortDate && date.length * dateSize * DATE_CHAR_EM > inner ? shortDate : date;
   const hasWords = text.trim().length > 0 || editor !== undefined;
   const ruled = Math.max(1, Math.floor(wordsH / lineH));
@@ -83,38 +78,44 @@ export const DiaryPage = memo(function DiaryPage({ width, text, uri, date, short
           shape,
           {
             backgroundColor: colors.paper,
-            paddingLeft: PAD_LEFT * k,
-            paddingRight: PAD_RIGHT * k,
-            paddingTop: PAD_TOP * k,
-            paddingBottom: PAD_BOTTOM * k,
-            gap: 10 * k,
+            paddingLeft: PAGE.left * k,
+            paddingRight: PAGE.right * k,
+            paddingTop: PAGE.top * k,
+            paddingBottom: PAGE.bottom * k,
+            gap: PAGE.gap * k,
             boxShadow: theme.shadow(undefined, lift),
-            // Light falls across the page from the top left; the far corner is a touch aged.
-            backgroundImage: `radial-gradient(circle at 100% 0%, rgba(150,110,50,0.16) 0%, rgba(150,110,50,0) 45%), radial-gradient(circle at 0% 100%, rgba(150,110,50,0.12) 0%, rgba(150,110,50,0) 40%)`,
+            // Light falls across the page: two corners a touch in shade. Plain shade, never an ink: the title ink there tinted the paper.
+            backgroundImage: 'radial-gradient(circle at 100% 0%, rgba(0,0,0,0.07) 0%, rgba(0,0,0,0) 45%), radial-gradient(circle at 0% 100%, rgba(0,0,0,0.055) 0%, rgba(0,0,0,0) 40%)',
           },
         ]}
       >
-        <View style={{ position: 'absolute', left: MARGIN_AT * k, top: 0, bottom: 0, width: StyleSheet.hairlineWidth * 2, backgroundColor: colors.marginLine }} />
+        <View style={{ position: 'absolute', left: PAGE.marginAt * k, top: 0, bottom: 0, width: StyleSheet.hairlineWidth * 2, backgroundColor: colors.marginLine }} />
         {/* Shrinks to fit a small page rather than losing its year to "…" (full width: Android under-measures). */}
-        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55} style={[typography.caption, { color: colors.sepia, fontSize: DATE_SIZE * Math.max(0.8, k), lineHeight: DATE_SIZE * Math.max(0.8, k) * 1.3, alignSelf: 'stretch', paddingRight: 2 * k }]}>
+        <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55} style={[typography.caption, { color: colors.sepia, fontSize: dateSize, lineHeight: dateLine, alignSelf: 'stretch', paddingRight: 2 * k }]}>
           {dateText}
         </Text>
 
-        {uri ? <TuckedPhoto uri={uri} width={inner} k={k} /> : null}
+        {uri ? (onPhoto ? (
+          <Pressable onPress={() => { tapHaptic(); onPhoto(); }} accessibilityRole="button" accessibilityLabel="Your photo" accessibilityHint="Swap it or take it out">
+            <TuckedPhoto uri={uri} width={inner} k={k} />
+          </Pressable>
+        ) : <TuckedPhoto uri={uri} width={inner} k={k} />) : null}
         {voice?.compact ? <TapeLine k={k} ms={voice.ms} player={voice.player} />
-          : voice ? <TapePocket width={inner} k={k} ms={voice.ms} title={voice.title} player={voice.player} /> : null}
+          : voice ? <TapePocket width={uri ? inner * BESIDE_PHOTO : inner} k={k} ms={voice.ms} title={voice.title} player={voice.player} /> : null}
 
         {hasWords ? (
-          <View onLayout={onWords}>
+          <View onLayout={onWords} style={sheet && !uri && !voice ? { minHeight: sheetLines * lineH } : null}>
             {/* Ruled lines under the handwriting, one per line of it. */}
             {wordsH > 0
               ? Array.from({ length: ruled }, (_, i) => (
-                  <View key={i} pointerEvents="none" style={{ position: 'absolute', left: -PAD_LEFT * k * 0.35, right: 0, top: (i + 1) * lineH - 2, height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.ruleLine }} />
+                  <View key={i} pointerEvents="none" style={{ position: 'absolute', left: -PAGE.left * k * 0.35, right: 0, top: (i + 1) * lineH - 2, height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.ruleLine }} />
                 ))
               : null}
             <WritableText
+              sized
               text={text}
               editor={editor}
+              minHeight={(editor?.minLines ?? 0) * lineH}
               numberOfLines={numberOfLines}
               style={[typography.hand, { color: colors.inkBlue, fontSize: handSize, lineHeight: lineH }]}
             />
@@ -124,10 +125,11 @@ export const DiaryPage = memo(function DiaryPage({ width, text, uri, date, short
         {reply || replyEditor ? (
           // The reply: a little further in, a sepia rule beside it, headed with how long after it was written.
           <View style={{ marginTop: 6 * k, paddingLeft: 12 * k, borderLeftWidth: 1, borderLeftColor: colors.marginLine, gap: 2 * k }}>
-            <Text style={[typography.caption, { color: colors.sepia, fontSize: DATE_SIZE * Math.max(0.8, k) * 0.9, lineHeight: DATE_SIZE * Math.max(0.8, k) * 1.2 }]}>
+            <Text allowFontScaling={false} style={[typography.caption, { color: colors.sepia, fontSize: dateSize * 0.9, lineHeight: dateSize * 1.2 }]}>
               {reply?.label ?? 'a year on'}:
             </Text>
             <WritableText
+              sized
               text={reply?.text ?? ''}
               editor={replyEditor}
               numberOfLines={numberOfLines}
@@ -146,7 +148,8 @@ function TuckedPhoto({ uri, width, k }: { uri: string; width: number; k: number 
   const { colors } = theme;
   const h = width * PHOTO_RATIO;
   const c = CORNER * k;
-  const corner = colors.ink;
+  // Paper corners in the page's own shade: black ones were the darkest thing on the page, over the words and the photo.
+  const corner = mixHex(colors.paper, colors.ink, 0.42);
   return (
     <View style={{ width, height: h, padding: 4 * k, backgroundColor: colors.paperWhite, boxShadow: '0px 1px 3px rgba(0,0,0,0.25)' }}>
       <View style={[{ flex: 1 }, vintageFilm(theme)]}>
@@ -172,7 +175,7 @@ function TapePocket({ width, k, ms, title, player }: { width: number; k: number;
   const tapeH = tapeW * CASSETTE_HEIGHT / CASSETTE_WIDTH;
 
   const tape = (
-    <View style={{ alignItems: 'center', gap: 4 * k }}>
+    <View style={{ alignItems: 'center', alignSelf: 'center', gap: 4 * k }}>
       <TapePouch width={width * 0.9} cassetteHeight={tapeH}>
         <View style={{ transform: [{ rotate: '-2deg' }] }}>
           <Cassette width={tapeW} title={title?.trim() || 'a voice note'} detail={formatVoiceMs(ms)} spinning={playing} />

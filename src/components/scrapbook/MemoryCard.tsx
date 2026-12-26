@@ -2,14 +2,15 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { usePhotoUsable } from '../../hooks/usePhotoUsable';
 import { MemoryPhoto } from './MemoryPhoto';
 import { memo, useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, Easing, useAnimatedReaction, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import type { Entry } from '../../data';
 import { resolvePhotoUri } from '../../data';
 import { formatDisplayDate } from '../../lib/dates';
-import { CARD_HAND_LINE, CARD_HAND_SIZE, CARD_PAD, CARD_WORDS_GAP, memoryCardSides } from '../../lib/polaroid';
+import { CARD_TURN_ROW, memoryCardSides } from '../../lib/polaroid';
+import { useTextScale } from '../../hooks/useFit';
 import { useTheme } from '../../theme';
 import { bookSettleHaptic, cardEdgeHaptic } from '../../lib/haptics';
 import { Texture } from './Texture';
@@ -33,7 +34,10 @@ export const MemoryCard = memo(function MemoryCard({ entry, width, back, onTurn,
   // the back, under the page's words.
   const said = entry.voiceText?.trim() ?? '';
   // Only a back with something new on it can be turned to (by P.T.O., a corner or a sideways pull).
-  const { spokenOnly, words, frontLines, hasBack: turnOver, height } = memoryCardSides(entry.text, entry.voiceText, picture, width);
+  const { spokenOnly, words, frontLines, hasBack: turnOver, height, hand, line, pad, wordsGap, headGap, print } = memoryCardSides(entry.text, entry.voiceText, picture, width, useTextScale());
+  const caption = { ...typography.caption, color: colors.sepia, fontSize: (typography.caption.fontSize ?? 0) * print, lineHeight: (typography.caption.lineHeight ?? 0) * print };
+  const foot = { ...caption, fontSize: caption.fontSize * FOOT, lineHeight: caption.lineHeight * FOOT, textAlign: 'right' as const };
+  const written = { ...typography.hand, color: colors.inkBlue, fontSize: hand, lineHeight: line };
   useEffect(() => {
     const target = nearestSide(y.get(), back);
     const turns = Math.abs(target - y.get()) > 90;
@@ -89,48 +93,48 @@ export const MemoryCard = memo(function MemoryCard({ entry, width, back, onTurn,
   });
   const frontStyle = useAnimatedStyle(() => ({ opacity: Math.cos(y.get() * Math.PI / 180) >= 0 ? 1 : 0, transform: [{ perspective: 1100 }, { rotateY: `${y.get()}deg` }] }));
   const backStyle = useAnimatedStyle(() => ({ opacity: Math.cos(y.get() * Math.PI / 180) < 0 ? 1 : 0, transform: [{ perspective: 1100 }, { rotateY: `${y.get() + 180}deg` }] }));
-  const paper = { width, height, backgroundColor: colors.paperWhite, padding: CARD_PAD, borderRadius: 2, boxShadow: '0px 12px 18px -8px rgba(35,25,15,0.45), 1px 2px 1px rgba(35,25,15,0.2)' };
+  const paper = { width, height, backgroundColor: colors.paperWhite, padding: pad, borderRadius: 2, boxShadow: '0px 12px 18px -8px rgba(35,25,15,0.45), 1px 2px 1px rgba(35,25,15,0.2)' };
   return (
     <GestureDetector gesture={pan}>
       <View collapsable={false} style={{ width, height }}>
       <Animated.View pointerEvents={facingBack ? 'none' : 'auto'} style={[paper, { position: 'absolute' }, frontStyle]}>
         <Texture kind="paper" opacity={0.7} radius={2} />
-        {photo ? <MemoryPhoto key={entry.photoPath ?? 'sample'} source={photo} cachePolicy="memory-disk" size={width - 28} onFail={samplePhoto ? undefined : stored.fail} />
+        {photo ? <MemoryPhoto key={entry.photoPath ?? 'sample'} source={photo} cachePolicy="memory-disk" size={width - pad * 2} onFail={samplePhoto ? undefined : stored.fail} />
           : spokenOnly ? (
             // A voice-only card: "what you said" (and the Edit pill while it can still be corrected); the date is at its foot.
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
-              <Text style={[typography.caption, { color: colors.sepia, flex: 1 }]}>what you said</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: headGap }}>
+              <Text allowFontScaling={false} style={[caption, { flex: 1 }]}>what you said</Text>
               {onEditSaid ? <EditPill onPress={onEditSaid} /> : null}
             </View>
-          ) : <Text style={[typography.caption, { color: colors.sepia, marginBottom: 16 }]}>{formatDisplayDate(entry.localDate)}</Text>}
+          ) : <Text allowFontScaling={false} style={[caption, { marginBottom: headGap }]}>{formatDisplayDate(entry.localDate)}</Text>}
         {(() => {
-          const text = <Text numberOfLines={frontLines} style={[typography.hand, { color: colors.inkBlue, fontSize: CARD_HAND_SIZE, lineHeight: CARD_HAND_LINE, marginTop: picture ? CARD_WORDS_GAP : 0, flex: spokenOnly && onEditSaid ? undefined : 1 }]}>{words.front ?? words.teaser ?? ''}{words.back ? '…' : ''}</Text>;
+          const rules = picture ? null : <Rules count={frontLines} line={line} />;
+          const text = <Text allowFontScaling={false} numberOfLines={frontLines} style={[written, { marginTop: picture ? wordsGap : 0, flex: spokenOnly && onEditSaid ? undefined : 1 }]}>{words.front ?? words.teaser ?? ''}{words.back ? '…' : ''}</Text>;
           // A voice-only card's front is what you said: tap it to correct the words.
           return spokenOnly && onEditSaid
-            ? <Pressable onPress={onEditSaid} accessibilityRole="button" accessibilityLabel="Edit what you said" style={{ flex: 1 }}>{text}</Pressable>
-            : text;
+            ? <Pressable onPress={onEditSaid} accessibilityRole="button" accessibilityLabel="Edit what you said" style={{ flex: 1 }}>{rules}{text}</Pressable>
+            : <View style={{ flex: 1 }}>{rules}{text}</View>;
         })()}
-        {turnOver ? <Pressable onPress={onTurn} accessibilityRole="button" accessibilityLabel="P.T.O. Turn over to read all your words" style={{ minHeight: 44, justifyContent: 'center' }}><Text style={[typography.caption, { color: colors.sepia, textAlign: 'right' }]}>P.T.O. ↪</Text></Pressable> : <Text style={[typography.caption, { color: colors.sepia, fontSize: 13, textAlign: 'right' }]}>{picture || spokenOnly ? formatDisplayDate(entry.localDate) : 'kept for your future self'}</Text>}
+        {turnOver ? <Pressable onPress={onTurn} accessibilityRole="button" accessibilityLabel="P.T.O. Turn over to read all your words" style={{ minHeight: CARD_TURN_ROW, justifyContent: 'center' }}><Text allowFontScaling={false} style={[caption, { textAlign: 'right' }]}>P.T.O. ↪</Text></Pressable> : picture || spokenOnly ? <Text allowFontScaling={false} style={foot}>{formatDisplayDate(entry.localDate)}</Text> : null}
       </Animated.View>
       <Animated.View pointerEvents={facingBack ? 'auto' : 'none'} style={[paper, { position: 'absolute', backgroundColor: colors.paper }, backStyle]}>
         <Texture kind="paper" opacity={0.75} radius={2} />
-        <Text style={[typography.caption, { color: colors.sepia, marginBottom: 12 }]}>{formatDisplayDate(entry.localDate)} · on the back</Text>
-        <ScrollView nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 20 }}>
-          {entry.text.trim() || !said ? <Text selectable style={[typography.hand, { color: colors.inkBlue, fontSize: 25, lineHeight: 32 }]}>{entry.text.trim() || 'No words that day. Just a moment, kept.'}</Text> : null}
+        <Text allowFontScaling={false} style={[caption, { marginBottom: headGap }]}>{formatDisplayDate(entry.localDate)} · on the back</Text>
+        <ScrollView nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: line }}>
+          {entry.text.trim() || !said ? <Text selectable allowFontScaling={false} style={written}>{entry.text.trim() || 'No words that day. Just a moment, kept.'}</Text> : null}
           {said ? (
-            <View style={{ marginTop: entry.text.trim() ? 18 : 0, gap: 4 }}>
+            <View style={{ marginTop: entry.text.trim() ? headGap : 0, gap: 4 }}>
               {/* Tap the words to correct them (Whisper writes what it heard, slips and all). */}
               <Pressable disabled={!onEditSaid} onPress={onEditSaid} accessibilityRole="button" accessibilityLabel="Edit what you said" style={{ gap: 4 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Text style={[typography.caption, { color: colors.sepia, flex: 1 }]}>what you said</Text>
+                  <Text allowFontScaling={false} style={[caption, { flex: 1 }]}>what you said</Text>
                   {onEditSaid ? <EditPill /> : null}
                 </View>
-                <Text style={[typography.hand, { color: colors.inkBlue, fontSize: 22, lineHeight: 28 }]}>{said}</Text>
+                <Text allowFontScaling={false} style={written}>{said}</Text>
               </Pressable>
             </View>
           ) : null}
         </ScrollView>
-        <Text style={[typography.caption, { color: colors.sepia, fontSize: 13, textAlign: 'right', marginTop: 8 }]}>from the person you were then</Text>
       </Animated.View>
       <Animated.View pointerEvents="none" style={[{ position: 'absolute', bottom: 1, right: 1, width: 16, height: 16, transformOrigin: 'bottom right', backgroundImage: `linear-gradient(135deg, transparent 42%, ${colors.kraft} 47%, ${colors.paper} 58%, ${colors.paperWhite} 95%)` }, curlStyle]} />
       {turnOver && ([-1, 1] as const).flatMap((side) => ([false, true] as const).map((bottom) => (
@@ -141,6 +145,20 @@ export const MemoryCard = memo(function MemoryCard({ entry, width, back, onTurn,
     </GestureDetector>
   );
 });
+
+/** The date at a photo's foot, beside the size of a heading. */
+const FOOT = 0.8;
+/** The sheet's ruled lines, one under each line of handwriting: a letter of a few words still lies on a whole ruled sheet. */
+function Rules({ count, line }: { count: number; line: number }) {
+  const { colors } = useTheme();
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {Array.from({ length: count }, (_, i) => (
+        <View key={i} style={{ position: 'absolute', left: 0, right: 0, top: (i + 1) * line - 2, height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.ruleLine }} />
+      ))}
+    </View>
+  );
+}
 
 /** Use the nearest equivalent face so a leftward turn never gets animated back around the other way. */
 function nearestSide(angle: number, back: boolean): number {

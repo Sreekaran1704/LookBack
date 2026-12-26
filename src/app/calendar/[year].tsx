@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
+import { router } from '../../lib/router';
 import { useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useWindowDimensions } from '../../hooks/useWindowDimensions';
@@ -12,26 +12,23 @@ import { PaperBackground } from '../../components/scrapbook/PaperBackground';
 import { resolvePhotoUri } from '../../data/photoStore';
 import type { Entry } from '../../data/types';
 import { useAfterTransition } from '../../hooks/useAfterTransition';
-import { useToday, useYearEntries } from '../../hooks/useData';
+import { useToday } from '../../hooks/useData';
+import { useShownYear } from '../../hooks/useLetters';
+import { pageRoute } from '../../lib/loveLetters';
 import { monthGrid, yearStats } from '../../lib/calendar';
 import { formatDisplayDate, parseLocalDate } from '../../lib/dates';
 import { monthName } from '../../lib/yearSpread';
-import { mixHex, useTheme, withAlpha } from '../../theme';
-import { GOLD, GOLD_DARK, GOLD_LIGHT } from '../../theme/keepsake';
+import { useTheme, withAlpha } from '../../theme';
+import { coinFit } from '../../theme/fit';
+import { barFace, StampCoin, WaitingCoin } from '../../components/StampCoin';
 import { EASE_OUT } from '../../components/transitions';
 
 const months = Array.from({ length: 12 }, (_, index) => index + 1);
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-/** A written day's tile, at most this big; the gold bar that joins a run of days, and its thickness. */
-const TILE_MAX = 40;
-const RUN_H = 6;
-/** How deep a written day's leather is taken from the year colour towards its own deepest shade. */
-const LEATHER_DEPTH = 0.55;
-
 /**
  * A year's calendar, made like the rest of the diary: the year's numbers on a bar-paper card, then a card per month.
- * A written day is a little leather tile in the year's colour with a gold numeral (a photo day shows its photo as an
- * old print), days in a row are chained by a gold bar like Home's streak strip, today has a dashed gilt ring, and
+ * A written day is the same coin as on Home's Stamps (a photo day carries its photo), days in a row are joined by a bar of
+ * the same metal, today is a ring waiting for its coin, and
  * unwritten days are quiet numerals (days to come only faintly printed). Tap a written day to open it.
  */
 export default function CalendarScreen() {
@@ -39,7 +36,7 @@ export default function CalendarScreen() {
   const year = Number(param);
   const validYear = Number.isInteger(year) && year >= 1000 && year < 9999;
   const today = useToday();
-  const { data } = useYearEntries(year);
+  const { data } = useShownYear(year);
   const { colors, motion, spacing } = useTheme();
   const ready = useAfterTransition(motion.screenFallbackMs);
   const style = usePageContentStyle({ thumbBar: true, gap: false });
@@ -98,9 +95,9 @@ function YearNumbers({ pages, run, best }: { pages: number; run: number; best: s
   const { typography, spacing, colors } = useTheme();
   const bar = useInkCard();
   const cell = (value: string, label: string) => (
-    <View style={{ flex: 1, alignItems: 'center', gap: 2 }}>
-      <Text style={[typography.title, { color: bar.ink, fontSize: 34, lineHeight: 40, fontVariant: ['lining-nums'], alignSelf: 'stretch', textAlign: 'center', paddingRight: 0 }]}>{value}</Text>
-      <Text numberOfLines={1} style={[typography.stamp, { color: bar.muted, fontSize: 10, letterSpacing: 1.6, alignSelf: 'stretch', textAlign: 'center', paddingRight: 0 }]}>{label}</Text>
+    <View style={{ flex: 1, alignItems: 'center', gap: spacing.xxs }}>
+      <Text style={[typography.title, { color: bar.ink, fontVariant: ['lining-nums'], alignSelf: 'stretch', textAlign: 'center', paddingRight: 0 }]}>{value}</Text>
+      <Text numberOfLines={1} style={[typography.stampSmall, { color: bar.muted, letterSpacing: 1.6, alignSelf: 'stretch', textAlign: 'center', paddingRight: 0 }]}>{label}</Text>
     </View>
   );
   const rule = <View style={{ width: StyleSheet.hairlineWidth * 2, alignSelf: 'stretch', marginVertical: spacing.xs, backgroundColor: withAlpha(colors.gilt, 0.45) }} />;
@@ -122,17 +119,16 @@ function Month({ year, month, today, byDate, count, closed, onToggle }: {
   year: number; month: number; today: string; byDate: ReadonlyMap<string, Entry>; count: number; closed: boolean; onToggle: () => void;
 }) {
   const theme = useTheme();
-  const { colors, typography, spacing } = theme;
+  const { colors, typography, spacing, control, sizes } = theme;
   const bar = useInkCard();
   const { width } = useWindowDimensions();
-  const palette = theme.year(year);
-  const leather = mixHex(palette.primary, palette.ink, LEATHER_DEPTH);
   const grid = monthGrid(year, month, 0);
   const pad = spacing.md;
   // Days share the card's real inner width (measured; its border and the card's own padding made a width worked out
   // from the screen too wide, pushing Saturday into the edge). Until it's measured, a careful guess.
   const [inner, setInner] = useState(width - spacing.gutter * 2 - pad * 2 - 8);
-  const tile = Math.min(TILE_MAX, inner / 7 - 6);
+  const fit = coinFit(inner / 7);
+  const tile = fit.size;
   const written = (date: string, inMonth: boolean) => inMonth && date <= today && byDate.has(date);
   // Folding: the days' height eases to nothing (measured once drawn), the chevron turns from down to right.
   const reduced = useReducedMotion();
@@ -148,10 +144,10 @@ function Month({ year, month, today, byDate, count, closed, onToggle }: {
     <BarCard style={{ paddingVertical: spacing.md, paddingHorizontal: pad }}>
       <PressableScale onPress={onToggle} accessibilityRole="button" accessibilityState={{ expanded: !closed }}
         accessibilityLabel={`${monthName(month)}, ${count} ${count === 1 ? 'page' : 'pages'}`}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 36, paddingHorizontal: 2 }}>
-        <Animated.View style={chevron}><Ionicons name="chevron-forward" size={15} color={bar.muted} /></Animated.View>
+        style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: control.height * 0.7, paddingHorizontal: spacing.xxs }}>
+        <Animated.View style={chevron}><Ionicons name="chevron-forward" size={sizes.iconSmall} color={bar.muted} /></Animated.View>
         <Text style={[typography.stamp, { color: bar.ink, letterSpacing: 2.4, flex: 1 }]}>{monthName(month).toUpperCase()}</Text>
-        <Text style={[typography.caption, { color: bar.muted, fontVariant: ['lining-nums'] }]}>{count ? `${count} ${count === 1 ? 'page' : 'pages'} ` : 'no pages '}</Text>
+        <Text style={[typography.caption, { color: bar.muted, fontVariant: ['lining-nums'] }]}>{count ? `${count} ${count === 1 ? 'page' : 'pages'} ` : ''}</Text>
       </PressableScale>
       <Animated.View style={[{ overflow: 'hidden' }, daysStyle]}>
       <View style={{ gap: spacing.sm, paddingTop: spacing.sm }} onLayout={(e) => {
@@ -161,11 +157,11 @@ function Month({ year, month, today, byDate, count, closed, onToggle }: {
       <View style={{ height: StyleSheet.hairlineWidth * 2, backgroundColor: withAlpha(colors.gilt, 0.45) }} />
       <View style={{ flexDirection: 'row' }}>
         {WEEKDAYS.map((day, i) => (
-          <Text key={i} style={[typography.stamp, { flex: 1, color: bar.muted, fontSize: 10, textAlign: 'center', paddingRight: 0 }]}>{day}</Text>
+          <Text key={i} style={[typography.stampSmall, { flex: 1, color: bar.muted, textAlign: 'center', paddingRight: 0 }]}>{day}</Text>
         ))}
       </View>
       {grid.map((week) => (
-        <View key={week[0]!.date} style={{ flexDirection: 'row', height: tile + 6, alignItems: 'center' }}>
+        <View key={week[0]!.date} style={{ flexDirection: 'row', height: inner / 7, alignItems: 'center' }}>
           {week.map((day, i) => {
             const entry = written(day.date, day.inMonth) ? byDate.get(day.date) : undefined;
             const before = i > 0 && !!entry && written(week[i - 1]!.date, week[i - 1]!.inMonth);
@@ -174,22 +170,24 @@ function Month({ year, month, today, byDate, count, closed, onToggle }: {
             const future = day.date > today;
             const isToday = day.inMonth && day.date === today;
             return (
-              <View key={day.date} style={{ flex: 1, height: tile + 6, alignItems: 'center', justifyContent: 'center' }}>
+              <View key={day.date} style={{ flex: 1, height: inner / 7, alignItems: 'center', justifyContent: 'center' }}>
                 {/* Days in a row are chained by a gold bar, like the streak strip on Home. */}
                 {before || after ? (
-                  <View style={{ position: 'absolute', left: before ? 0 : '50%', right: after ? 0 : '50%', height: RUN_H, borderRadius: RUN_H / 2,
-                    backgroundImage: `linear-gradient(180deg, ${GOLD_LIGHT}, ${GOLD} 55%, ${GOLD_DARK})` }} />
+                  <View style={{ position: 'absolute', left: before ? 0 : '50%', right: after ? 0 : '50%', height: fit.bar, backgroundImage: barFace(theme.coin) }} />
                 ) : null}
                 {entry ? (
-                  <Pressable accessibilityRole="button" accessibilityLabel={`Open the page from ${formatDisplayDate(day.date)}`} onPress={() => router.push(`/memory/${entry.id}`)}
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Open the page from ${formatDisplayDate(day.date)}`} onPress={() => router.push({ pathname: pageRoute(entry), params: { id: entry.id } })}
                     style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.94 : 1 }] })}>
-                    <DayTile entry={entry} day={day.day} size={tile} leather={leather} />
+                    <StampCoin fit={fit} day={day.day} photo={entry.photoPath ? resolvePhotoUri(entry.photoPath) : null} voice={!!entry.voicePath} />
                   </Pressable>
+                ) : isToday ? (
+                  <WaitingCoin size={tile} ink={theme.coin.face}>
+                    <Text allowFontScaling={false} style={[typography.stamp, { letterSpacing: 0, fontSize: fit.missed, lineHeight: fit.missed * 1.3, color: bar.ink, fontVariant: ['lining-nums'], paddingRight: 0 }]}>{day.day}</Text>
+                  </WaitingCoin>
                 ) : visible ? (
-                  <View style={{ width: tile, height: tile, borderRadius: 8, alignItems: 'center', justifyContent: 'center',
-                    borderWidth: isToday ? 1.2 : 0, borderStyle: 'dashed', borderColor: colors.gilt }}>
+                  <View style={{ width: tile, height: tile, borderRadius: tile, alignItems: 'center', justifyContent: 'center' }}>
                     {/* Days still to come are only faintly printed, so the month reads whole. */}
-                    <Text style={[typography.label, { fontSize: 16, color: isToday ? bar.ink : withAlpha(bar.muted, future ? 0.3 : 0.75), fontVariant: ['lining-nums'], paddingRight: 0 }]}>{day.day}</Text>
+                    <Text allowFontScaling={false} style={[typography.stamp, { letterSpacing: 0, fontSize: fit.missed, lineHeight: fit.missed * 1.3, color: withAlpha(bar.muted, future ? 0.3 : 0.75), fontVariant: ['lining-nums'], paddingRight: 0 }]}>{day.day}</Text>
                   </View>
                 ) : null}
               </View>
@@ -200,25 +198,5 @@ function Month({ year, month, today, byDate, count, closed, onToggle }: {
       </View>
       </Animated.View>
     </BarCard>
-  );
-}
-
-/** A written day: leather in the year's colour with a fine gold ring and gold numeral; a photo day shows its photo. */
-function DayTile({ entry, day, size, leather }: { entry: Entry; day: number; size: number; leather: string }) {
-  const { typography } = useTheme();
-  const uri = entry.photoPath ? resolvePhotoUri(entry.photoPath) : null;
-  return (
-    <View style={{ width: size, height: size, borderRadius: 8, overflow: 'hidden', backgroundColor: leather, alignItems: 'center', justifyContent: 'center',
-      borderWidth: 1, borderColor: GOLD, boxShadow: `0px 1px 2px ${withAlpha(GOLD_DARK, 0.5)}` }}>
-      {uri ? (
-        <>
-          <Image source={{ uri }} recyclingKey={uri} cachePolicy="memory" contentFit="cover" style={StyleSheet.absoluteFill} />
-          {/* An old print: a wash of the leather over it, darker at the foot where the numeral sits. */}
-          <View style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(180deg, ${withAlpha(leather, 0.15)}, ${withAlpha(leather, 0.75)})` }]} />
-        </>
-      ) : null}
-      <Text style={[typography.label, { fontSize: 17, color: GOLD_LIGHT, fontVariant: ['lining-nums'], paddingRight: 0, marginTop: uri ? size * 0.25 : 0 }]}>{day}</Text>
-      {!uri && entry.voicePath ? <Ionicons name="mic" size={9} color={GOLD} style={{ position: 'absolute', bottom: 2 }} /> : null}
-    </View>
   );
 }

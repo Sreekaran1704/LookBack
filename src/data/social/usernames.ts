@@ -5,6 +5,7 @@
  * A friend request waits there until it's answered, so it reaches a phone that was off when it was sent.
  * Only short calls: nothing here is a Realtime message.
  */
+import { chatsLive } from '../../lib/phoneKeys';
 import { shownPortraitCode } from '../../lib/portrait';
 import { normalizeUsername, usernameProblem } from '../../lib/username';
 import { settingsRepository } from '../settingsRepository';
@@ -102,6 +103,28 @@ export async function refreshMyUsername(): Promise<void> {
 export async function updateMyProfile(): Promise<void> {
   if (!socialClient || !(await settingsRepository.getUsername())) return;
   await rpc('update_my_profile', await myCard());
+}
+
+/**
+ * The copy behind your username has the key of the phone your chats live on. It used to follow only a changed name or portrait, so after a reinstall whoever added you
+ * by username got the old phone's key, and neither of you could open what the other sent (2026-12-25). Says where they live now; a phone they moved away from
+ * leaves it alone. Null without a username: there is nothing to tell phones apart by.
+ */
+export async function settleMyPhone(): Promise<ReturnType<typeof chatsLive> | null> {
+  const username = await settingsRepository.getUsername();
+  if (!socialClient || !username) return null;
+  people.clear();
+  const mine = await myPublicKey();
+  const card = await findUsername(username);
+  if (!card) return null;
+  const live = chatsLive(card.key, mine, await settingsRepository.getToldKey());
+  if (live === 'moved') return live;
+  if (live !== 'here') {
+    await updateMyProfile();
+    people.clear();
+  }
+  await settingsRepository.setToldKey(mine);
+  return live;
 }
 
 /** Exactly that username, or null. */

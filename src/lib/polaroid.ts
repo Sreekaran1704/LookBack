@@ -1,3 +1,5 @@
+import { textScale } from '../theme/fit';
+
 /**
  * Where a photo memory's words go: on the polaroid's bottom strip when they fit, or on its back with a
  * "P.T.O" on the front. Pure (no React Native), so it is the same at every size and is unit-tested.
@@ -78,13 +80,14 @@ export function planPolaroidWords(text: string, perLine = POLAROID_CHARS_PER_LIN
  * hand's average letter is about this share of its size (Caveat, measured on the phone: "Today, building the" took
  * 0.33 em a letter; a little more here, so a line never runs out of room).
  */
-export const CARD_HAND_SIZE = 24;
-export const CARD_HAND_LINE = 28;
-export const CARD_PAD = 14;
+const CARD_HAND_SIZE = 24;
+const CARD_HAND_LINE = 28;
+const CARD_PAD = 14;
 const CARD_HAND_EM = 0.37;
 /** Above a photo's words; under a note's date heading (its 16 margin and caption line). */
-export const CARD_WORDS_GAP = 10;
-const NOTE_HEAD = 38;
+const CARD_WORDS_GAP = 10;
+const CARD_HEAD_LINE = 22;
+const CARD_HEAD_GAP = 16;
 /** The foot of the card: "P.T.O. ↪" (a 44 dp touch) or just the date. */
 export const CARD_TURN_ROW = 44;
 const CARD_DATE_ROW = 20;
@@ -103,6 +106,13 @@ export interface MemoryCardSides {
   hasBack: boolean;
   /** The card's height for this width. */
   height: number;
+  /** The hand on it and its line, its padding, the gap over a photo's words and under a heading, and how much its print grows with the phone's text. */
+  hand: number;
+  line: number;
+  pad: number;
+  wordsGap: number;
+  headGap: number;
+  print: number;
 }
 
 /**
@@ -110,21 +120,25 @@ export interface MemoryCardSides {
  * the page only offers Turn when the back has something new, and words that don't fit the front always get a P.T.O.).
  * A photo's words get two lines under it (the card is made tall enough for them); a note gets as many as its page holds.
  */
-export function memoryCardSides(text: string, voiceText: string | null | undefined, picture: boolean, width: number): MemoryCardSides {
+export function memoryCardSides(text: string, voiceText: string | null | undefined, picture: boolean, width: number, fontScale = 1): MemoryCardSides {
+  const print = textScale(fontScale);
+  const hand = CARD_HAND_SIZE * print;
+  const line = Math.round(CARD_HAND_LINE * print);
+  const dateRow = CARD_DATE_ROW * print;
   const said = voiceText?.trim() ?? '';
   const spokenOnly = !picture && !text.trim() && !!said;
   const inner = width - CARD_PAD * 2;
-  const perLine = Math.max(8, Math.floor(inner / (CARD_HAND_SIZE * CARD_HAND_EM)));
+  const perLine = Math.max(8, Math.floor(inner / (hand * CARD_HAND_EM)));
   const frontLines = picture
     ? 2
-    : Math.max(2, Math.floor((width * NOTE_RATIO - CARD_PAD * 2 - NOTE_HEAD - CARD_TURN_ROW) / CARD_HAND_LINE));
+    : Math.max(2, Math.floor((width * NOTE_RATIO - CARD_PAD * 2 - CARD_HEAD_LINE * print - CARD_HEAD_GAP - CARD_TURN_ROW) / line));
   const words = planPolaroidWords(spokenOnly ? said : text, perLine, frontLines);
   const saidOnBack = !!said && !spokenOnly;
   const hasBack = !!words.back || saidOnBack;
   const height = !picture
     ? width * NOTE_RATIO
     : text.trim()
-      ? CARD_PAD * 2 + inner + CARD_WORDS_GAP + CARD_HAND_LINE * 2 + (hasBack ? CARD_TURN_ROW : CARD_DATE_ROW)
+      ? CARD_PAD * 2 + inner + CARD_WORDS_GAP + line * 2 + (hasBack ? CARD_TURN_ROW : dateRow)
       : width * 1.18;
-  return { spokenOnly, words, frontLines, saidOnBack, hasBack, height };
+  return { spokenOnly, words, frontLines, saidOnBack, hasBack, height, hand, line, print, pad: CARD_PAD, wordsGap: CARD_WORDS_GAP, headGap: CARD_HEAD_GAP };
 }

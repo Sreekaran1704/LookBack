@@ -7,19 +7,23 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useWindowDimensions } from '../../hooks/useWindowDimensions';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import { DECK_VISIBLE, DeckCard, FANNED, useDeck } from '../Deck';
 import { holdPager } from '../pagerPosition';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import Svg, { Path, Rect } from 'react-native-svg';
+import Svg, { Rect } from 'react-native-svg';
 import type { Entry } from '../../data';
 import type { ReceivedLetter } from '../../data/sharingRepository';
 import { sameDayNames } from '../../lib/sameDay';
 import { formatDisplayDate, parseLocalDate, yearsAgoLabel, yearsBetween } from '../../lib/dates';
-import { flapHaptic, gestureStartHaptic, pageFlickHaptic, selectHaptic } from '../../lib/haptics';
+import { flapHaptic } from '../../lib/haptics';
 import { seededRng } from '../../lib/seeded';
 import { mixHex, useTheme, withAlpha } from '../../theme';
+import { useEnvelopeFit, useLinesHeight } from '../../hooks/useFit';
 import { useProfile } from '../../hooks/useData';
 import { DropIn } from './DropIn';
+import { ENVELOPE_RATIO, EnvelopeAddress, EnvelopeFlap, EnvelopeFoil, EnvelopePost, FLAP_RATIO, INSIDE_SHADE, LETTER_RATIO } from './Envelope';
+import { WaxSeal } from './WaxSeal';
 import { ScrapObject } from './ScrapObject';
 import { deg } from './shared';
 import { Raster } from './Raster';
@@ -35,40 +39,22 @@ interface Props {
 /** Envelope width as a share of the content width (one letter, or the top of a deck of several). */
 const WIDTH_SINGLE = 0.82;
 const WIDTH_MANY = 0.8;
-/** The deck: how far each letter underneath peeks out, and how it's turned. */
-const DECK_STEP_X = 9;
-const DECK_STEP_Y = 12;
-const DECK_TURN_DEG = 3.5;
-const DECK_SHRINK = 0.045;
-const DECK_VISIBLE = 3;
-/** A swipe further than this share of the width (or this fast) sends the letter to the back. */
-const FLING_SHARE = 0.26;
-const FLING_VELOCITY = 850;
-const FLY_OUT = 1.15;
-const DRAG_TURN = 16;
-const ENVELOPE_RATIO = 0.64;
 /** How far the letter rises out of the envelope, as a share of the envelope height. */
 const RISE_RATIO = 0.62;
+/** …or as far as the section's heading and the gap over it reach, whichever is less: it covers the heading, never the greeting. */
+function useRise(height: number): number {
+  const { spacing, typography } = useTheme();
+  const over = useLinesHeight(typography.small) + spacing.md + spacing.xxl - spacing.sm;
+  return Math.min(height * RISE_RATIO, over / (1 - PERCH_SHOWN));
+}
 /**
  * The room the letter rises into overlaps the page above it (the section heading), so Home doesn't keep a big empty gap
  * over a sealed envelope; only this much shows between the heading and the envelope.
  */
 const PERCH_SHOWN = 0.12;
-const FLAP_RATIO = 0.56;
-const LETTER_RATIO = 0.84;
-const LETTER_INSET = 14;
-const CORNER = 4;
-const STAMP = 46;
-/** The postmark struck across the stamp. */
-const POSTMARK = 44;
-/** The inside of an envelope is a shade deeper than its paper. */
-const INSIDE_SHADE = 0.16;
 const SHADE = '#000000';
-/** Fine stationery, like the diaries: a gold foil rule round the front and along the flap, a wax seal in the year's colour. */
-const FOIL = '#B8914A';
-const FOIL_LIGHT = '#E2C27C';
-const FOIL_INSET = 7;
-const SEAL = 34;
+/** How far the year's color is deepened into wax and stamp ink. */
+const WAX_DEPTH = 0.35;
 /** How long after a tap the envelope stays live (the flap and letter spring), before it is cached again. */
 const SETTLE_MS = 900;
 
@@ -107,67 +93,24 @@ function SharedDayNote({ letters }: { letters?: readonly ReceivedLetter[] }) {
 
 function LetterDeck({ entries, today, paired, onOpen, width }: Props & { width: number }) {
   const theme = useTheme();
-  const { colors, spacing, typography, motion, sizes } = theme;
-  const reduceMotion = useReducedMotion();
-  const [order, setOrder] = useState(() => entries.map((_, i) => i));
-  const [exit, setExit] = useState<{ index: number; x: number; n: number } | null>(null);
-  const dragX = useSharedValue(0);
-  const front = order[0] ?? 0;
-  const frontEntry = entries[front] ?? entries[0];
+  const { colors, spacing, typography, sizes } = theme;
+  const { order, exit, dragX, pan, next, bring } = useDeck(entries.map((e) => e.id), width);
+  // The arrows are as tall as a button's words need, so they grow with the text.
+  const arrow = useLinesHeight(typography.caption) * 1.5;
+  const frontEntry = entries.find((e) => e.id === order[0]) ?? entries[0];
   const height = width * ENVELOPE_RATIO;
-  const rise = height * RISE_RATIO;
-
-  // Send the top letter to the back of the deck; it slides back in from the side it was thrown to.
-  const cycle = (x: number) => {
-    pageFlickHaptic();
-    setExit((e) => ({ index: front, x, n: (e?.n ?? 0) + 1 }));
-    setOrder((o) => [...o.slice(1), ...o.slice(0, 1)]);
-    dragX.set(0);
-  };
-  const bringToFront = (index: number) => {
-    if (index === front) return;
-    selectHaptic();
-    setOrder((o) => {
-      const at = o.indexOf(index);
-      return [...o.slice(at), ...o.slice(0, at)];
-    });
-  };
-
-  const pan = usePanGesture({
-    activeOffsetX: [-12, 12],
-    failOffsetY: [-14, 14],
-    onActivate: () => {
-      scheduleOnRN(gestureStartHaptic);
-    },
-    onUpdate: (e) => {
-      dragX.set(e.translationX);
-    },
-    onDeactivate: (e) => {
-      const fling = Math.abs(e.translationX) > width * FLING_SHARE || Math.abs(e.velocityX) > FLING_VELOCITY;
-      if (!fling) {
-        dragX.set(withSpring(0, motion.lift));
-        return;
-      }
-      const to = (e.translationX + e.velocityX * 0.1 >= 0 ? 1 : -1) * width * FLY_OUT;
-      dragX.set(
-        withTiming(to, { duration: motion.imageFadeMs }, (done) => {
-          if (done) scheduleOnRN(cycle, to);
-        }),
-      );
-    },
-  });
+  const rise = useRise(height);
 
   return (
     <View style={{ alignItems: 'center', gap: spacing.md }}>
-      <View style={{ width, height: rise + height + DECK_STEP_Y * (DECK_VISIBLE - 1), marginTop: -rise * (1 - PERCH_SHOWN) }}>
+      <View style={{ width, height: rise + height + FANNED.stepY * width * (DECK_VISIBLE - 1), marginTop: -rise * (1 - PERCH_SHOWN) }}>
         {/* The space above is where the open letter rises; the count is in the section's corner ("4 letters"). */}
         <GestureDetector gesture={pan}>
           {/* While a finger is on the deck the pages hold still: the swipe moves the letter, not the whole page. */}
           <View style={StyleSheet.absoluteFill} onTouchStart={() => holdPager(true)} onTouchEnd={() => holdPager(false)} onTouchCancel={() => holdPager(false)}>
-            {entries.map((entry, index) => {
-              const pos = order.indexOf(index);
+            {entries.map((entry) => {
               return (
-                <DeckCard key={entry.id} pos={pos} count={entries.length} dragX={dragX} exitX={exit?.index === index ? exit : null} reduceMotion={reduceMotion}>
+                <DeckCard key={entry.id} width={width} pos={order.indexOf(entry.id)} count={entries.length} dragX={dragX} exit={exit?.key === entry.id ? exit : null} lie={FANNED}>
                   <Letter entry={entry} today={today} width={width} onOpen={onOpen} first={false} perch={false} label={false} closeKey={order.join()} />
                 </DeckCard>
               );
@@ -186,73 +129,20 @@ function LetterDeck({ entries, today, paired, onOpen, width }: Props & { width: 
       {/* The top letter's year between two arrows: back brings the last letter up, forward sends this one to the back. */}
       {frontEntry ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.lg }}>
-          <Pressable onPress={() => bringToFront(order[order.length - 1] ?? front)} hitSlop={sizes.hitSlop} accessibilityRole="button" accessibilityLabel="The letter before"
-            style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(colors.gilt, 0.45) }}>
-            <Ionicons name="chevron-back" size={18} color={colors.giltBright} />
+          <Pressable onPress={() => bring(order[order.length - 1] ?? '')} hitSlop={sizes.hitSlop} accessibilityRole="button" accessibilityLabel="The letter before"
+            style={{ width: arrow, height: arrow, borderRadius: arrow, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(colors.gilt, 0.45) }}>
+            <Ionicons name="chevron-back" size={sizes.iconSmall} color={colors.giltBright} />
           </Pressable>
-          <View accessibilityLabel={`Letter from ${parseLocalDate(frontEntry.localDate).year}, ${order.indexOf(front) + 1} of ${entries.length}`} style={{ minWidth: 84, alignItems: 'center' }}>
-            <Text style={[typography.label, { color: colors.giltBright, paddingRight: 0, fontSize: 20, lineHeight: 26, fontVariant: ['lining-nums', 'tabular-nums'] }]}>{parseLocalDate(frontEntry.localDate).year}</Text>
+          <View accessibilityLabel={`Letter from ${parseLocalDate(frontEntry.localDate).year}, 1 of ${entries.length}`} style={{ minWidth: arrow * 2, alignItems: 'center' }}>
+            <Text style={[typography.cardTitle, { color: colors.giltBright, paddingRight: 0, fontVariant: ['lining-nums', 'tabular-nums'] }]}>{parseLocalDate(frontEntry.localDate).year}</Text>
           </View>
-          <Pressable onPress={() => cycle(-width * FLY_OUT)} hitSlop={sizes.hitSlop} accessibilityRole="button" accessibilityLabel="The next letter"
-            style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(colors.gilt, 0.45) }}>
-            <Ionicons name="chevron-forward" size={18} color={colors.giltBright} />
+          <Pressable onPress={() => next()} hitSlop={sizes.hitSlop} accessibilityRole="button" accessibilityLabel="The next letter"
+            style={{ width: arrow, height: arrow, borderRadius: arrow, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(colors.gilt, 0.45) }}>
+            <Ionicons name="chevron-forward" size={sizes.iconSmall} color={colors.giltBright} />
           </Pressable>
         </View>
       ) : null}
     </View>
-  );
-}
-
-/** One letter in the deck, springing to its place in the pile; the top one follows the finger. */
-function DeckCard({
-  pos,
-  count,
-  dragX,
-  exitX,
-  reduceMotion,
-  children,
-}: {
-  pos: number;
-  count: number;
-  dragX: SharedValue<number>;
-  exitX: { x: number; n: number } | null;
-  reduceMotion: boolean;
-  children: React.ReactNode;
-}) {
-  const { motion } = useTheme();
-  const slot = useSharedValue(pos);
-  const ownX = useSharedValue(0);
-  const front = pos === 0;
-  useEffect(() => {
-    slot.set(reduceMotion ? withTiming(pos, { duration: motion.imageFadeMs }) : withSpring(pos, motion.fan));
-  }, [pos, slot, reduceMotion, motion.fan, motion.imageFadeMs]);
-  // Thrown off the top: come back in from where it flew to, tucking in behind the others.
-  const exitN = exitX?.n;
-  const exitAt = exitX?.x;
-  useEffect(() => {
-    if (exitN === undefined || exitAt === undefined) return;
-    ownX.set(exitAt);
-    ownX.set(reduceMotion ? withTiming(0, { duration: motion.imageFadeMs }) : withSpring(0, motion.fan));
-  }, [exitN, exitAt, ownX, reduceMotion, motion.fan, motion.imageFadeMs]);
-
-  const style = useAnimatedStyle(() => {
-    const s = slot.get();
-    const side = Math.round(s) % 2 === 0 ? 1 : -1;
-    const drag = front ? dragX.get() : 0;
-    return {
-      opacity: s > DECK_VISIBLE - 0.5 ? Math.max(0, DECK_VISIBLE + 0.5 - s) : 1,
-      transform: [
-        { translateX: drag + ownX.get() + s * DECK_STEP_X * side },
-        { translateY: s * DECK_STEP_Y },
-        { rotate: `${drag / DRAG_TURN + s * DECK_TURN_DEG * side}deg` },
-        { scale: 1 - s * DECK_SHRINK },
-      ],
-    };
-  });
-  return (
-    <Animated.View pointerEvents={front ? 'box-none' : 'none'} style={[StyleSheet.absoluteFill, { zIndex: count - pos }, style]}>
-      {children}
-    </Animated.View>
   );
 }
 
@@ -293,10 +183,12 @@ export function Letter({ samplePhoto, entry, today, width, onOpen, first, perch 
   // Airmail envelopes were white paper.
   const paper = colors.paperWhite;
   const inside = mixHex(colors.paper, SHADE, INSIDE_SHADE);
-  const line = withAlpha(colors.ink, 0.28);
+  const fit = useEnvelopeFit(width);
+  const { k, seal } = fit;
+  const wax = mixHex(theme.year(year).primary, SHADE, WAX_DEPTH);
 
   const height = width * ENVELOPE_RATIO;
-  const rise = height * RISE_RATIO;
+  const rise = useRise(height);
   const flapH = height * FLAP_RATIO;
   const letterW = width * LETTER_RATIO;
 
@@ -322,7 +214,6 @@ export function Letter({ samplePhoto, entry, today, width, onOpen, first, perch 
   const shadowStyle = useAnimatedStyle(() => ({ opacity: Math.max(0, 0.7 - Math.abs(progress.get() - 0.24) * 2) }));
   const closedOnly = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - progress.get() * 3) }));
 
-  const flapPath = `M 0 0 L ${width} 0 L ${width / 2 + 6} ${flapH - 6} Q ${width / 2} ${flapH} ${width / 2 - 6} ${flapH - 6} Z`;
   const finishPeel = (next: boolean) => {
     if (next !== open) flapHaptic(next);
     setOpen(next);
@@ -356,16 +247,14 @@ export function Letter({ samplePhoto, entry, today, width, onOpen, first, perch 
 
         <View style={{ position: 'absolute', top: rise, width, height }}>
           {/* Inside of the envelope. */}
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: inside, borderRadius: CORNER }]} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: inside, borderRadius: fit.corner }]} />
           <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: -flapH, width, height: flapH, transformOrigin: 'bottom' }, openFlap]}>
-            <Svg width={width} height={flapH} style={{ transform: [{ scaleY: -1 }] }}>
-              <Path d={flapPath} fill={paper} stroke={line} strokeWidth={1} strokeLinejoin="round" />
-            </Svg>
+            <View style={{ transform: [{ scaleY: -1 }] }}><EnvelopeFlap width={width} /></View>
           </Animated.View>
 
           {/* The memory, sliding up out of the pocket. Clipped at the bottom so it stays tucked in. */}
-          <View pointerEvents="box-none" style={{ position: 'absolute', top: -rise, left: 0, right: 0, height: rise + height - CORNER, overflow: 'hidden' }}>
-            <Animated.View pointerEvents={open ? 'auto' : 'none'} style={[{ position: 'absolute', top: LETTER_INSET, left: (width - letterW) / 2 }, letterStyle]}>
+          <View pointerEvents="box-none" style={{ position: 'absolute', top: -rise, left: 0, right: 0, height: rise + height - fit.corner, overflow: 'hidden' }}>
+            <Animated.View pointerEvents={open ? 'auto' : 'none'} style={[{ position: 'absolute', top: fit.tuck, left: (width - letterW) / 2 }, letterStyle]}>
               {samplePhoto ? (
                 <Pressable accessibilityRole="button" accessibilityLabel="Read the sample memory" onPress={() => onOpen(entry.id)}
                   style={{ width: letterW, backgroundColor: paper, padding: spacing.sm, gap: spacing.xs }}>
@@ -385,109 +274,37 @@ export function Letter({ samplePhoto, entry, today, width, onOpen, first, perch 
           />
           <View
             pointerEvents="none"
-            style={[StyleSheet.absoluteFill, { top: height * 0.42, borderBottomLeftRadius: CORNER, borderBottomRightRadius: CORNER, overflow: 'hidden' }]}
+            style={[StyleSheet.absoluteFill, { top: height * 0.42, borderBottomLeftRadius: fit.corner, borderBottomRightRadius: fit.corner, overflow: 'hidden' }]}
           >
             <Svg width={width} height={height * 0.58}>
               <Rect x={0} y={0} width={width} height={height * 0.58} fill={paper} />
             </Svg>
-            {/* The address, handwritten on ruled lines: to you, by name, to open today; and under it, who sent it. */}
-            <View style={{ position: 'absolute', left: spacing.lg + spacing.md, right: STAMP + spacing.xl, bottom: spacing.sm + 2, gap: 1 }}>
-              <Text numberOfLines={1} style={[typography.hand, { color: colors.inkBlue, fontSize: 22, lineHeight: 24 }]}>{name || 'Me'}, </Text>
-              <View style={{ height: StyleSheet.hairlineWidth * 2, backgroundColor: withAlpha(colors.ink, 0.3) }} />
-              <Text numberOfLines={1} style={[typography.hand, { color: colors.inkBlue, fontSize: 15, lineHeight: 18 }]}>to open on {formatDisplayDate(today).replace(/,? \d{4}$/, '')} </Text>
-              <View style={{ height: StyleSheet.hairlineWidth * 2, backgroundColor: withAlpha(colors.ink, 0.3) }} />
-              <Text numberOfLines={1} style={[typography.stamp, { color: colors.sepia, fontSize: 7, lineHeight: 11, letterSpacing: 1.4, paddingRight: 0, marginTop: 2 }]}>FROM ME · {year}</Text>
-            </View>
-            {/* Postage stamp with the year (perforated edge), and today's postmark struck across it. */}
-            <View
-              style={{
-                position: 'absolute',
-                right: spacing.md,
-                bottom: spacing.md,
-                width: STAMP,
-                height: STAMP * 1.15,
-                // An engraved stamp in the year's colour, its perforations showing the paper.
-                backgroundColor: mixHex(theme.year(year).primary, SHADE, 0.35),
-                borderWidth: 2,
-                borderStyle: 'dashed',
-                borderColor: paper,
-                alignItems: 'center',
-                justifyContent: 'center',
-                transform: [{ rotate: deg(stampTilt) }],
-              }}
-            >
-              <View style={{ position: 'absolute', left: 3, right: 3, top: 3, bottom: 3, borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(FOIL_LIGHT, 0.8) }} />
-              <Text style={[typography.stampLarge, { color: FOIL_LIGHT, paddingRight: 0, letterSpacing: 0, fontSize: 15 }]}>{year}</Text>
-            </View>
-            {/* Wavy cancellation lines struck across the stamp. */}
-            <Svg pointerEvents="none" width={STAMP * 1.9} height={STAMP * 0.7} style={{ position: 'absolute', right: spacing.md - STAMP * 0.2, bottom: spacing.md + STAMP * 0.3 }}>
-              {[0.2, 0.45, 0.7].map((y) => (
-                <Path
-                  key={y}
-                  d={`M 0 ${STAMP * 0.7 * y} q ${STAMP * 0.24} -5 ${STAMP * 0.48} 0 t ${STAMP * 0.48} 0 t ${STAMP * 0.48} 0 t ${STAMP * 0.48} 0`}
-                  stroke={withAlpha(colors.sepia, 0.5)}
-                  strokeWidth={1.2}
-                  fill="none"
-                />
-              ))}
-            </Svg>
-            <View
-              style={{
-                position: 'absolute',
-                // Struck just left of the stamp, its ring catching the stamp's edge (above it, so the date reads whole).
-                right: spacing.md + STAMP * 0.82,
-                bottom: spacing.md + STAMP * 0.32,
-                zIndex: 2,
-                width: POSTMARK,
-                height: POSTMARK,
-                borderRadius: POSTMARK / 2,
-                borderWidth: 1.2,
-                borderColor: withAlpha(colors.sepia, 0.6),
-                alignItems: 'center',
-                justifyContent: 'center',
-                transform: [{ rotate: deg(postmarkTilt) }],
-              }}
-            >
-              <Text numberOfLines={1} style={[typography.stamp, { color: withAlpha(colors.sepia, 0.7), fontSize: 8, lineHeight: 10, letterSpacing: 0.6, paddingRight: 0 }]}>
-                {formatDisplayDate(today).replace(/,? \d{4}$/, '').toUpperCase()}
-              </Text>
-            </View>
+            <EnvelopeAddress width={width} name={name} line={`to open on ${formatDisplayDate(today).replace(/,? \d{4}$/, '')}`} stamped />
+            <EnvelopePost width={width} year={year} color={wax} day={formatDisplayDate(today).replace(/,? \d{4}$/, '')} stampTilt={stampTilt} postmarkTilt={postmarkTilt} />
           </View>
           {/* Upper part of the front, shown only while sealed. */}
           <Animated.View
             pointerEvents="none"
-            style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: height * 0.42 + 1, backgroundColor: paper, borderTopLeftRadius: CORNER, borderTopRightRadius: CORNER, overflow: 'hidden' }, closedOnly]}
+            style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: height * 0.42 + 1, backgroundColor: paper, borderTopLeftRadius: fit.corner, borderTopRightRadius: fit.corner, overflow: 'hidden' }, closedOnly]}
           >
           </Animated.View>
           {/* The gold foil rule round the sealed front (put away with the flap while it's open). */}
-          <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: FOIL_INSET, right: FOIL_INSET, top: FOIL_INSET, bottom: FOIL_INSET, borderRadius: 2, borderWidth: 1, borderColor: withAlpha(FOIL, 0.8) }, closedOnly]} />
-          <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: FOIL_INSET + 3, right: FOIL_INSET + 3, top: FOIL_INSET + 3, bottom: FOIL_INSET + 3, borderRadius: 1, borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(FOIL, 0.55) }, closedOnly]} />
+          <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, closedOnly]}><EnvelopeFoil width={width} /></Animated.View>
 
-          <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: '25%', right: '25%', top: flapH - 8, height: 11, borderRadius: 10, backgroundImage: 'radial-gradient(closest-side, rgba(50,35,20,0.35), transparent)' }, shadowStyle]} />
+          <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: '25%', right: '25%', top: flapH - 8 * k, height: 11 * k, borderRadius: 10 * k, backgroundImage: 'radial-gradient(closest-side, rgba(50,35,20,0.35), transparent)' }, shadowStyle]} />
           {/* The flap, tucked shut: a gold foil edge, and a wax seal in the year's colour pressed over its point. */}
           <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, width, height: flapH, transformOrigin: 'top' }, closedFlap]}>
-            <Svg width={width} height={flapH}>
-              <Path d={flapPath} fill={paper} stroke={line} strokeWidth={1} strokeLinejoin="round" />
-              <Path d={`M ${FOIL_INSET} 0 L ${width / 2} ${flapH - FOIL_INSET - 4} L ${width - FOIL_INSET} 0`} fill="none" stroke={FOIL} strokeWidth={1.4} strokeLinejoin="round" opacity={0.85} />
-            </Svg>
-            <View style={{
-              position: 'absolute', left: width / 2 - SEAL / 2, top: flapH - SEAL * 0.72, width: SEAL, height: SEAL, borderRadius: SEAL / 2,
-              alignItems: 'center', justifyContent: 'center',
-              backgroundImage: `radial-gradient(circle at 35% 30%, ${mixHex(theme.year(year).primary, '#FFFFFF', 0.25)} 0%, ${theme.year(year).primary} 45%, ${mixHex(theme.year(year).primary, SHADE, 0.45)} 100%)`,
-              boxShadow: `0px 2px 3px ${withAlpha(SHADE, 0.35)}`,
-            }}>
-              <View style={{ position: 'absolute', left: 4, right: 4, top: 4, bottom: 4, borderRadius: SEAL, borderWidth: 1, borderColor: withAlpha(mixHex(theme.year(year).primary, SHADE, 0.4), 0.7) }} />
-              <Ionicons name="heart" size={SEAL * 0.38} color={mixHex(theme.year(year).primary, SHADE, 0.35)} />
-            </View>
+            <EnvelopeFlap width={width} foil />
+            <View style={{ position: 'absolute', left: (width - seal) / 2, top: flapH - seal * 0.72 }}><WaxSeal size={seal} color={wax} /></View>
           </Animated.View>
 
           {!open ? (
             <GestureDetector gesture={peel}>
-              <Pressable onPress={toggle} accessible={false} style={{ position: 'absolute', left: width / 2 - 28, top: flapH - 34, width: 56, height: 52 }} />
+              <Pressable onPress={toggle} accessible={false} style={{ position: 'absolute', left: width / 2 - seal, top: flapH - seal, width: seal * 2, height: seal * 1.6 }} />
             </GestureDetector>
           ) : null}
           {/* Paper shadow under the whole envelope. */}
-          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: -1, borderRadius: CORNER, boxShadow: theme.shadow(undefined, 1.2) }]} />
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: -1, borderRadius: fit.corner, boxShadow: theme.shadow(undefined, 1.2) }]} />
         </View>
       </View>
       </Raster>

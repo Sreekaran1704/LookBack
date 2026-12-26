@@ -1,12 +1,7 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Modal } from './AppColumn';
-import Animated, { useReducedMotion } from 'react-native-reanimated';
-import { sheetIn } from './transitions';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme, withAlpha } from '../theme';
-import { PillButton, type IconName } from './Buttons';
-import { HAND_TAIL, Panel } from './Screen';
-import { Buddy, type BuddyMood } from './scrapbook/Buddy';
+import { ScrollView, Text, View } from 'react-native';
+import { useTheme } from '../theme';
+import type { IconName } from './Buttons';
+import { Sheet, SheetActions } from './Sheet';
 
 interface Props {
   visible: boolean;
@@ -15,7 +10,8 @@ interface Props {
   confirmLabel: string;
   confirmIcon?: IconName;
   cancelLabel?: string;
-  mood?: BuddyMood;
+  /** The action deletes, removes or cuts off something: its button is red, not the accent. */
+  danger?: boolean;
   /** Only the quiet button (something is under way, or there's nothing to decide). */
   single?: boolean;
   onConfirm: () => void;
@@ -26,54 +22,21 @@ interface Props {
 }
 
 /**
- * A question asked on paper instead of a system dialog: a diary page on the dimmed leather, the diary's stamp
- * resting on its top edge, and two buttons (the quiet one keeps things as they are). Tapping outside or the back
- * button is the same as the quiet one.
+ * A question (or, with `single`, a notice) instead of a system dialog: only the words and the answers, nothing decorating a
+ * decision. Tapping outside or the back button is the same as the quiet answer.
  */
-export function ConfirmSheet({ visible, title, message, confirmLabel, confirmIcon, cancelLabel = 'Cancel', mood = 'peek', single = false, onConfirm, onCancel, onDismiss = onCancel, children }: Props) {
-  const theme = useTheme();
-  const { colors, spacing, sizes, typography } = theme;
-  const reduceMotion = useReducedMotion();
-  const stamp = sizes.buddy * 0.9;
-  const insets = useSafeAreaInsets();
-
+export function ConfirmSheet({ visible, title, message, confirmLabel, confirmIcon, cancelLabel = 'Cancel', danger = false, single = false, onConfirm, onCancel, onDismiss = onCancel, children }: Props) {
+  const { colors, spacing, typography } = useTheme();
   return (
-    <Modal visible={visible} transparent animationType={reduceMotion ? 'none' : 'fade'} statusBarTranslucent navigationBarTranslucent onRequestClose={onDismiss}>
-      {/* The dimmed page fades in and out with the dialog (the Modal's fade); the card eases up into place. */}
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.55) }]}>
-        <Pressable accessibilityLabel={onDismiss === onCancel ? cancelLabel : 'Close'} onPress={onDismiss} style={StyleSheet.absoluteFill} />
-        {/* At the foot like every other sheet, in reach of the thumb. */}
-        <View pointerEvents="box-none" style={[styles.foot, { paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.lg }]}>
-          {/* Eases up a little and settles, no bounce: a springy zoom on a question felt jarring. */}
-          <Animated.View
-            entering={sheetIn(reduceMotion)}
-            style={{ alignSelf: 'stretch' }}
-          >
-            {/* The diary's cassette, set down on the page's top edge, half over it. */}
-            <View style={{ alignItems: 'center', marginBottom: -stamp * 0.3, zIndex: 2 }}>
-              <Buddy mood={mood === 'peek' ? 'happy' : mood} size={stamp} entrance={false} />
-            </View>
-            <Panel seed="confirm" style={{ paddingTop: stamp * 0.4 }}>
-              <Text style={[typography.heading, { color: colors.ink, textAlign: 'center', alignSelf: 'stretch' }]}>
-                {title}
-                {HAND_TAIL}
-              </Text>
-              <Text style={[typography.caption, { color: colors.inkMuted, marginTop: spacing.sm, textAlign: 'center', alignSelf: 'stretch' }]}>{message}</Text>
-              {children}
-              <View style={[styles.row, { gap: spacing.md, marginTop: spacing.lg, marginBottom: spacing.sm }]}>
-                {/* The buttons say plainly what happens (the user's review): the warmth stays in the title and the words above. */}
-                <PillButton label={cancelLabel} grow onPress={onCancel} />
-                {single ? null : <PillButton label={confirmLabel} icon={confirmIcon} tone="dark" grow onPress={onConfirm} />}
-              </View>
-            </Panel>
-          </Animated.View>
+    <Sheet visible={visible} title={title} onClose={onDismiss} closeLabel={onDismiss === onCancel ? cancelLabel : 'Close'}>
+      <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: spacing.sm }} keyboardShouldPersistTaps="handled">
+        {/* One thought a paragraph: what happens now, then what happens later (the part to remember, so it comes last). */}
+        <View style={{ gap: spacing.sm }}>
+          {message.split('\n').map((part) => <Text key={part} style={[typography.caption, { color: colors.cardMuted }]}>{part}</Text>)}
         </View>
-      </Animated.View>
-    </Modal>
+        {children}
+      </ScrollView>
+      <SheetActions onCancel={onCancel} cancelLabel={cancelLabel} label={single ? undefined : confirmLabel} icon={confirmIcon} danger={danger} onPress={onConfirm} />
+    </Sheet>
   );
 }
-
-const styles = StyleSheet.create({
-  foot: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
-  row: { flexDirection: 'row' },
-});

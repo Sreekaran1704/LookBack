@@ -21,13 +21,13 @@ export function setChatOnScreen(personId: string | null): void {
   chatOnScreen = personId;
   if (personId) clearChatNotice(personId);
   backInFront ??= AppState.addEventListener('change', (next) => {
-    // Back in LookBack on their chat: what came in meanwhile is being read now.
+    // Back in Lettersplus on their chat: what came in meanwhile is being read now.
     if (next === 'active' && chatOnScreen) clearChatNotice(chatOnScreen);
   });
 }
 let backInFront: ReturnType<typeof AppState.addEventListener> | null = null;
 
-/** True while that friend's chat is open and LookBack is in front. */
+/** True while that friend's chat is open and Lettersplus is in front. */
 export function isChatOnScreen(personId: string): boolean {
   return chatOnScreen === personId && AppState.currentState === 'active';
 }
@@ -39,7 +39,7 @@ const memoryTag = (personId: string) => `memory-${personId}`;
 async function portraitPicture(name: string, code: string | null): Promise<string | null> {
   try {
     const { portraitPartUri } = await import('../components/scrapbook/portraitImage');
-    return portraitPartUri(parsePortrait(code) ?? defaultPortrait(name), 'face', 192);
+    return portraitPartUri(parsePortrait(code) ?? defaultPortrait(name), 'round', 192);
   } catch {
     return null;
   }
@@ -67,9 +67,15 @@ async function post(kind: 'Message' | 'Memory', tag: string, n: FriendNotice, ur
   }).catch(() => undefined);
 }
 
+/** Muted in Chatter: their messages arrive and are counted, quietly. */
+export async function isMuted(personId: string): Promise<boolean> {
+  const { sharingRepository } = await import('../data/sharingRepository');
+  return !!(await sharingRepository.person(personId).catch(() => null))?.muted;
+}
+
 /** A friend's new message (unless you're in their chat right now). */
 export async function notifyMessage(n: FriendNotice): Promise<void> {
-  if (isChatOnScreen(n.personId)) return;
+  if (isChatOnScreen(n.personId) || (await isMuted(n.personId))) return;
   await post('Message', chatTag(n.personId), n, chatLink(n.personId), { kind: 'chat', person: n.personId });
 }
 
@@ -91,6 +97,11 @@ export async function notifyCouple(n: { personId: string; name: string; portrait
     content: { title: n.title, body: n.text, data: { kind: 'couple', url: n.url, person: n.personId } },
     trigger: { channelId: MESSAGES_CHANNEL_ID },
   }).catch(() => undefined);
+}
+
+export function clearCoupleNotice(personId: string): void {
+  cancelNotice(`couple-${personId}`);
+  void Notifications.dismissNotificationAsync(`couple-${personId}`).catch(() => undefined);
 }
 
 /** Opening their chat: their message notifications go. */

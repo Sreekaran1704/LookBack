@@ -1,18 +1,18 @@
+import { tellProblem } from './Notice';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Alert } from 'react-native';
 import { settingsRepository } from '../data';
 import type { ModelFeature } from '../ml/feature';
 import type { IconName } from './Buttons';
 import { ConfirmSheet } from './ConfirmSheet';
-import { ListRow, Toggle } from './ListParts';
+import { ListRow } from './ListParts';
 
 /**
- * A row in You for an on-phone model feature (Voice in words, Search by meaning): a switch that asks before the
+ * A row in Settings for an on-phone model feature (Voice in words, Search by meaning): a switch that asks before the
  * download, shows its progress, then how many pages are left to do. Turning it off asks too (the model is deleted).
  */
 export function ModelFeatureRow({ feature, icon, label, onTitle, onMessage, offTitle, offMessage }: {
   feature: ModelFeature;
-  icon: IconName;
+  icon?: IconName;
   label: string;
   onTitle: string;
   onMessage: string;
@@ -36,12 +36,12 @@ export function ModelFeatureRow({ feature, icon, label, onTitle, onMessage, offT
   return (
     <>
       <ListRow icon={icon} label={label} value={value}
-        right={<Toggle value={on || busy} onChange={(next) => {
+        toggle={{ checked: on || busy, busy, disabled: false, onChange: (next) => {
           // While it downloads the switch can still turn it off (that stops the download and deletes what came).
           if (busy) {
             if (!next) setAsking('off');
           } else setAsking(next ? 'on' : 'off');
-        }} label={label} />} />
+        } }} />
       <ConfirmSheet
         visible={asking === 'on'}
         title={onTitle}
@@ -52,7 +52,7 @@ export function ModelFeatureRow({ feature, icon, label, onTitle, onMessage, offT
         onConfirm={() => {
           setAsking(null);
           feature.turnOn().catch(() => {
-            Alert.alert('Couldn’t download it', 'Check your connection and try again.');
+            tellProblem('readerFailed');
             void feature.turnOff();
           });
         }}

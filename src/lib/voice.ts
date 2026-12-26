@@ -23,6 +23,14 @@ export function levelFromDb(db: number | null | undefined): number {
 }
 
 /**
+ * A reading of the meter added at its own place in time: one level for every `step` ms, so a late reading fills what it missed and the waveform keeps to the clock.
+ */
+export function addLevel(levels: readonly number[], elapsed: number, level: number, step: number): number[] {
+  const due = Math.floor(elapsed / step);
+  return due > levels.length ? [...levels, ...Array<number>(due - levels.length).fill(level)] : levels as number[];
+}
+
+/**
  * The levels sampled while recording, squeezed (or stretched) into `bars` bars: each bar is the
  * loudest moment of its slice, scaled so the loudest bar is full height, never below MIN_BAR.
  */

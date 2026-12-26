@@ -10,7 +10,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PageHeader, usePageContentStyle } from '../../components/Screen';
 import { YearsCupboard } from '../../components/YearsCupboard';
 import { PaperBackground } from '../../components/scrapbook/PaperBackground';
-import { useAllEntries, useToday } from '../../hooks/useData';
+import { useToday } from '../../hooks/useData';
+import { useShownLetters } from '../../hooks/useLetters';
 import { groupByYear, parseLocalDate } from '../../lib/dates';
 import { useTheme } from '../../theme';
 
@@ -22,7 +23,8 @@ function YearsScreen() {
   const onScroll = useNavScroll();
   const { width } = useWindowDimensions();
   const today = useToday();
-  const { data: entries = [] } = useAllEntries();
+  // In Love view the shelf holds only what you two wrote to each other.
+  const { data: entries = [], love } = useShownLetters();
   const palette = theme.year(parseLocalDate(today).year);
   const years = groupByYear(entries);
   const oldest = years[years.length - 1]?.year;
@@ -36,9 +38,10 @@ function YearsScreen() {
       <PaperBackground variant="dots" desk />
       <Animated.ScrollView ref={yearsScroll} contentContainerStyle={pageContent} onScroll={onScroll} scrollEventThrottle={16}>
         <PageHeader
-          title="Years"
+          title="Flashback"
+          hint="your past years"
           count={years.length > 0 ? years.length : undefined}
-          subtitle={oldest !== undefined ? undefined : 'Your diaries will stand here.'}
+          subtitle={oldest !== undefined ? undefined : love ? 'The years you wrote to each other will stand here.' : 'Your diaries will stand here.'}
           accent={palette.secondary}
           buddyAccent={palette.primary}
           wall
@@ -46,7 +49,7 @@ function YearsScreen() {
         {/* The shelf stands at the foot of the page, under the thumb (one-handed, like the bar), not up under the title; no
             footer under it (the user's call), so it sits right above the search button. */}
         <View style={{ flex: 1, justifyContent: 'flex-end' }} onLayout={(e) => { const h = Math.round(e.nativeEvent.layout.height); if (h !== room) setRoom(h); }}>
-          <YearsCupboard entries={entries} today={today} width={width - spacing.gutter * 2} fillHeight={room} />
+          <YearsCupboard entries={entries} today={today} width={width - spacing.gutter * 2} fillHeight={room} love={love} />
         </View>
         {/* Room for the search pill above the bar. */}
         <View style={{ height: pillSpace }} />

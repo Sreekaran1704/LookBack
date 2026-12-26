@@ -1,5 +1,5 @@
+import { tellProblem } from './Notice';
 import { useRef, useState } from 'react';
-import { Alert } from 'react-native';
 import { settingsRepository } from '../data';
 import { voiceWords } from '../ml/voiceWords';
 import { ConfirmSheet } from './ConfirmSheet';
@@ -15,7 +15,7 @@ export const VOICE_TEXT_MESSAGE =
 /** Turns it on and downloads the reader in the background (progress shows in You). */
 export function turnOnVoiceText() {
   voiceWords.turnOn().catch(() => {
-    Alert.alert('Couldn’t download it', 'Check your connection and try again.');
+    tellProblem('readerFailed');
     void voiceWords.turnOff();
   });
 }
@@ -51,7 +51,6 @@ export function useVoiceTextOffer() {
   const sheet = (
     <ConfirmSheet
       visible={visible}
-      mood="happy"
       title={VOICE_TEXT_TITLE}
       message={VOICE_TEXT_MESSAGE}
       confirmLabel="Download"

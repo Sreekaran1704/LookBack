@@ -1,5 +1,5 @@
 /**
- * Each phone's own key, so a page's connection can't be taken over, even by LookBack's server.
+ * Each phone's own key, so a page's connection can't be taken over, even by Lettersplus's server.
  *
  * The two phones agree on a direct, encrypted WebRTC connection by swapping its description (SDP) through the server.
  * That description carries the fingerprint of the encryption key the connection will use, so a server that rewrote it

@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import type { ComponentProps } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { control, useTheme } from '../theme';
+import type { ComponentProps , ReactNode } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { grain, control, useTheme } from '../theme';
 import { Stitches, WashIn } from './PaperTabs';
 import { Texture } from './scrapbook/Texture';
 import { PressableScale } from './PressableScale';
@@ -38,14 +38,16 @@ export function CircleButton({ icon, onPress, accessibilityLabel, tint }: Circle
         },
       ]}
     >
-      <Ionicons name={icon} size={sizes.icon} color={colors.ink} />
+      <Ionicons name={icon} size={sizes.icon} color={colors.cardInk} />
     </PressableScale>
   );
 }
 
-export type PillTone = 'paper' | 'dark' | 'amber' | 'green';
+export type PillTone = 'paper' | 'dark' | 'red';
 
 interface PillButtonProps {
+  /** A drawing of its own in the icon's place (Miss you's heart). */
+  mark?: ReactNode;
   label: string;
   icon?: IconName;
   tone?: PillTone;
@@ -60,27 +62,33 @@ interface PillButtonProps {
   grow?: boolean;
   /** With `color`: a quiet sticker, white with a colored edge and colored text (for cautious actions). */
   outline?: boolean;
+  /** Working on it: softer, with a turning wheel, not switched off. */
+  busy?: boolean;
+  /** Said to your partner: it beats like a heart when pressed. */
+  love?: boolean;
 }
 
 /**
- * Pill: paper by default, `dark` (solid wine) for the main action, amber for reminder status, green for saved.
+ * Pill: paper by default, `dark` (solid wine) for the main action, `red` (solid) for one that deletes or removes.
  * Without onPress it's a static badge.
  */
-export function PillButton({ label, icon, tone = 'paper', large = false, onPress, disabled, accessibilityLabel, color, grow = false, outline = false }: PillButtonProps) {
+export function PillButton({ label, icon, tone = 'paper', large = false, onPress, disabled, accessibilityLabel, color, grow = false, outline = false, busy = false, love = false, mark }: PillButtonProps) {
   const theme = useTheme();
   const { colors, sizes, spacing, typography } = theme;
   // The same stitched cream paper as the bar and every other control; the main action is solid wine set into it (the
   // capsule stays pale by lamplight, so wine reads in both tones), a status is marked with a highlighter wash.
-  const wash = color ? (outline ? null : color) : { paper: null, dark: colors.wine, amber: colors.amber, green: colors.green }[tone];
-  const solid = !color && tone === 'dark';
-  const ink = solid ? colors.onWine : color && outline ? color : colors.ink;
+  const s = tone === 'red' ? theme.states.danger : theme.states.accent;
+  const solid = !color && (tone === 'dark' || tone === 'red');
+  const off = !!disabled && !busy;
+  const wash = color ? (outline ? null : color) : solid ? (off ? s.off : busy ? s.working : s.rest) : null;
+  const ink = solid ? (off ? s.onOff : s.onRest) : color && outline ? color : colors.cardInk;
   const content = (
     <>
-      <Texture kind="paper" opacity={0.5} radius={control.radius} />
+      <Texture kind="paper" opacity={grain(0.5, theme.dark)} radius={control.radius} />
       <Stitches />
-      {wash ? <WashIn color={wash} solid={solid} /> : null}
-      {icon ? <Ionicons name={icon} size={large ? sizes.icon - 2 : sizes.iconSmall + 1} color={ink} /> : null}
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[typography.small, { color: ink, fontSize: large ? 16 : 15, lineHeight: large ? 20 : 19, fontWeight: '700', flexShrink: 1, paddingRight: 0 }, (large || grow) && !icon ? styles.fill : null]}>
+      {wash ? <WashIn color={wash} solid={solid} pressed={solid ? s.pressed : undefined} /> : null}
+      {busy ? <ActivityIndicator size="small" color={ink} /> : mark ? mark : icon ? <Ionicons name={icon} size={large ? sizes.icon - 2 : sizes.iconSmall + 1} color={ink} /> : null}
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[typography.small, { color: ink, fontWeight: '700', flexShrink: 1, paddingRight: 0 }, (large || grow) && !icon && !mark ? styles.fill : null]}>
         {/* The tail: Android under-measures the hand and would drop the last word ("Reply to your past"). */}
         {label}{HAND_TAIL}
       </Text>
@@ -107,7 +115,7 @@ export function PillButton({ label, icon, tone = 'paper', large = false, onPress
     );
   }
   return (
-    <PressableScale onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} style={style}>
+    <PressableScale love={love} onPress={onPress} disabled={disabled || busy} fadeOff={off && !solid} accessibilityRole="button" accessibilityState={{ disabled: off, busy }} accessibilityLabel={accessibilityLabel ?? label} style={style}>
       {content}
     </PressableScale>
   );

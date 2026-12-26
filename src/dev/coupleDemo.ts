@@ -3,11 +3,12 @@
  * receive paths (postman.receiveSampleChat → couple.heardCouple), and skips the waits (3 days of an ending, 7 days of a
  * request or a block) so the whole flow can be tried alone on one phone.
  */
+import { replayLoveOpening } from '../components/loveOpen';
 import * as Crypto from 'expo-crypto';
 import { getDb } from '../data/db';
 import { settingsRepository } from '../data/settingsRepository';
 import { sharingRepository } from '../data/sharingRepository';
-import { settleCouple } from '../data/social/couple';
+import { setCoupleView, settleCouple } from '../data/social/couple';
 import { receiveSampleChat, receiveSampleCut, sweepBlocked } from '../data/social/postman';
 import type { CoupleAct } from '../lib/couple';
 import { toLocalDate } from '../lib/dates';
@@ -73,4 +74,12 @@ export async function samPageToday(): Promise<'words' | 'voice' | 'photo'> {
     voiceTitle: voice ? 'Rainy walk' : null, voiceMs: voice?.ms ?? null, photoPath: photo, voicePath: voice?.path ?? null,
   });
   return kind;
+}
+
+/** The opening as it is when Love view is really turned on: out of the plain view, into Love view. For whoever is together; nobody is told. */
+export async function playLoveOpening(): Promise<void> {
+  const c = await settingsRepository.getCouple();
+  if (c.status !== 'together') { replayLoveOpening(async () => undefined); return; }
+  await setCoupleView('normal');
+  setTimeout(() => replayLoveOpening(() => setCoupleView('couple')), 2500);
 }

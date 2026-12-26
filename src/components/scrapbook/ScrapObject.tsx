@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo } from 'react';
 import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { resolvePhotoUri, type Entry } from '../../data';
-import { formatDiaryDate, formatDiaryDateShort, formatDisplayDate, replyLabel, toLocalDate } from '../../lib/dates';
+import { formatDiaryDate, formatDiaryDateShort, formatDisplayDate, formatMonthDay, replyLabel, toLocalDate } from '../../lib/dates';
 import { tapHaptic } from '../../lib/haptics';
 import { lookForEntry, type EntryLook } from '../../lib/seeded';
 import { useTheme } from '../../theme';
@@ -34,6 +34,10 @@ interface Props {
   stamp?: boolean;
   /** Text lines to show for notes (collages truncate, detail shows all). */
   numberOfLines?: number;
+  /** Being read by itself: at least a whole ruled sheet (see `DiaryPage`). */
+  sheet?: boolean;
+  /** Inside its year's diary, whose title already says the year: the date goes without it. */
+  inYear?: boolean;
   lift?: number;
   /** Polaroid develops from white (used on the add screen). */
   develop?: boolean;
@@ -53,6 +57,8 @@ interface Props {
   editor?: NoteEditor;
   /** Write back to your past self on the page itself (a memory that came back). */
   replyEditor?: NoteEditor;
+  /** While writing: a tap on the photo. */
+  onPhoto?: () => void;
   /** Listen to the voice note on it (the memory page). Its reels turn as it plays, so it isn't a texture then. */
   voicePlayer?: VoicePlayer;
   /** The voice note as one slim line instead of the cassette (the writing page, while typing). */
@@ -67,6 +73,8 @@ export const ScrapObject = memo(function ScrapObject({
   look: lookOverride,
   stamp = false,
   numberOfLines,
+  sheet,
+  inYear = false,
   lift = 1,
   develop = false,
   photoUri,
@@ -79,6 +87,7 @@ export const ScrapObject = memo(function ScrapObject({
   flipped = false,
   editor,
   replyEditor,
+  onPhoto,
   voicePlayer,
   voiceCompact = false,
   style,
@@ -125,15 +134,17 @@ export const ScrapObject = memo(function ScrapObject({
         width={width}
         text={text}
         uri={uri}
-        date={formatDiaryDate(entry.localDate)}
-        shortDate={formatDiaryDateShort(entry.localDate)}
+        date={inYear ? `${entry.from ? `${entry.from} · ` : ''}${formatMonthDay(entry.localDate)}` : formatDiaryDate(entry.localDate)}
+        shortDate={inYear ? undefined : formatDiaryDateShort(entry.localDate)}
         voice={hasVoice ? { ms: entry.voiceMs, title: entry.voiceTitle, player: voicePlayer, compact: voiceCompact } : undefined}
         numberOfLines={numberOfLines}
+        sheet={sheet}
         lift={lift}
         editor={editor}
         // A sealed reply is headed by when it was written; one being written now, by today.
         reply={entry.reply && !replyEditor ? { text: entry.reply, label: replyLabel(entry.localDate, entry.repliedAt ? toLocalDate(new Date(entry.repliedAt)) : entry.localDate) } : replyEditor ? { text: '', label: replyLabel(entry.localDate, toLocalDate(new Date())) } : null}
         replyEditor={replyEditor}
+        onPhoto={onPhoto}
       />
     </Animated.View>
   );

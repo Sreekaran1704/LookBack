@@ -1,12 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
+import { router } from '../lib/router';
 import { useMemo, useRef, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useWindowDimensions } from '../hooks/useWindowDimensions';
 import type { Entry } from '../data';
 import { recentDays, streaks } from '../lib/calendar';
 import { atLocalTime, formatDisplayDate, parseLocalDate } from '../lib/dates';
-import { useTheme } from '../theme';
+import { grain, useTheme } from '../theme';
 import { withAlpha } from '../theme/yearColors';
 import { PressableScale } from './PressableScale';
 import { holdPager } from './pagerPosition';
@@ -47,24 +47,24 @@ export function StreakStrip({ entries, today }: { entries: readonly Entry[]; tod
   return (
     <Raster>
       <View style={{ borderRadius: radii.card, backgroundColor: colors.panel, padding: spacing.lg, gap: spacing.md, boxShadow: theme.shadow(undefined, 1), overflow: 'hidden' }}>
-        <Texture kind="paper" opacity={0.4} radius={radii.card} />
+        <Texture kind="paper" opacity={grain(0.4, theme.dark)} radius={radii.card} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-          <View style={{ width: sizes.circleButton, height: sizes.circleButton, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: current > 0 ? palette.primary : withAlpha(colors.ink, 0.08) }}>
-            <Ionicons name={current > 0 ? 'flame' : 'flame-outline'} size={sizes.icon + 4} color={current > 0 ? palette.ink : colors.inkMuted} />
+          <View style={{ width: sizes.circleButton, height: sizes.circleButton, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: current > 0 ? palette.primary : withAlpha(colors.cardInk, 0.08) }}>
+            <Ionicons name={current > 0 ? 'flame' : 'flame-outline'} size={sizes.icon + 4} color={current > 0 ? palette.ink : colors.cardMuted} />
           </View>
           <View style={{ flex: 1 }}>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>
-              {current > 0 ? <Text style={[typography.headline, { color: colors.ink }]}>{current}</Text> : null}
-              <Text numberOfLines={1} style={[typography.print, { color: colors.ink, flex: 1 }]}>{line}</Text>
+              {current > 0 ? <Text style={[typography.headline, { color: colors.cardInk }]}>{current}</Text> : null}
+              <Text numberOfLines={1} style={[typography.print, { color: colors.cardInk, flex: 1 }]}>{line}</Text>
             </View>
-            <Text numberOfLines={1} style={[typography.small, { color: colors.inkMuted }]}>
+            <Text numberOfLines={1} style={[typography.small, { color: colors.cardMuted }]}>
               {longest > 0 ? `Best ${longest} · ${entries.length} ${entries.length === 1 ? 'page' : 'pages'} kept` : 'One small page a day is enough.'}
             </Text>
           </View>
           <PressableScale accessibilityRole="button" accessibilityLabel={`See all of ${year}`} onPress={() => router.push({ pathname: '/calendar/[year]', params: { year } })}>
             <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.xs }}>
-              <Text style={[typography.small, { color: colors.sepia, fontWeight: '700' }]}>See all</Text>
-              <Ionicons name="chevron-forward" size={sizes.iconSmall} color={colors.sepia} />
+              <Text style={[typography.small, { color: colors.primary, fontWeight: '700' }]}>See all</Text>
+              <Ionicons name="chevron-forward" size={sizes.iconSmall} color={colors.primary} />
             </View>
           </PressableScale>
         </View>
@@ -94,7 +94,7 @@ export function StreakStrip({ entries, today }: { entries: readonly Entry[]; tod
             return (
               <Pressable key={day.date} onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : 'text'} accessibilityLabel={label}
                 style={{ width: dayW, alignItems: 'center', gap: spacing.xs }}>
-                <Text style={[typography.small, { color: day.today ? colors.ink : colors.inkMuted, fontWeight: day.today ? '700' : '500' }]}>{weekday}</Text>
+                <Text style={[typography.small, { color: day.today ? colors.cardInk : colors.cardMuted, fontWeight: day.today ? '700' : '500' }]}>{weekday}</Text>
                 <View style={{ alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', height: stamp }}>
                   {/* The chain: a band behind two stamps in a row. */}
                   {day.written && prev?.written ? <View style={[styles.chain, { left: 0, right: '50%', height: stamp * 0.42, backgroundColor: withAlpha(palette.primary, 0.45) }]} /> : null}
@@ -104,16 +104,16 @@ export function StreakStrip({ entries, today }: { entries: readonly Entry[]; tod
                     backgroundColor: day.written ? palette.primary : 'transparent',
                     borderWidth: day.written ? 0 : day.today ? 2 : StyleSheet.hairlineWidth,
                     borderStyle: day.today && !day.written ? 'dashed' : 'solid',
-                    borderColor: day.today ? colors.sepia : withAlpha(colors.ink, 0.25),
+                    borderColor: day.today ? colors.primary : withAlpha(colors.cardInk, 0.25),
                   }}>
                     {day.written ? (
                       <Ionicons name={entry?.photoPath ? 'image' : entry?.voicePath ? 'mic' : 'checkmark'} size={sizes.iconSmall + 2} color={palette.ink} />
                     ) : day.today ? (
-                      <Ionicons name="add" size={sizes.icon} color={colors.sepia} />
+                      <Ionicons name="add" size={sizes.icon} color={colors.primary} />
                     ) : null}
                   </View>
                 </View>
-                <Text style={[typography.small, { color: colors.inkMuted, fontSize: 13 }]}>{dayLabel(day.date)}</Text>
+                <Text style={[typography.fine, { color: colors.cardMuted }]}>{dayLabel(day.date)}</Text>
               </Pressable>
             );
           })}

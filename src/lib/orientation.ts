@@ -5,7 +5,7 @@ import { Dimensions } from 'react-native';
 const LARGE_SCREEN_DP = 600;
 
 /**
- * LookBack is laid out for an upright phone, so phones stay portrait, set from code rather than in the manifest:
+ * Lettersplus is laid out for an upright phone, so phones stay portrait, set from code rather than in the manifest:
  * Play flags a manifest lock, and from Android 16 large screens ignore it anyway. Tablets and open foldables turn
  * freely.
  */

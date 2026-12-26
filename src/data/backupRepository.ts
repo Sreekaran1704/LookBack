@@ -94,7 +94,26 @@ function createBackupRepository(): BackupRepository {
       if (!account) throw new Error('Pick your Google account to back up.');
       await settingsRepository.setBackup({ account });
     }
-    const folderId = await drive.ensureFolder();
+    const folder = await drive.ensureFolder();
+    // A folder another phone's older app still uses: kept in step both ways, so its pages come here and a deletion
+    // leaves it too. Trouble there never stops the real backup (tombstones stay, so the next backup tries again).
+    let restored = 0;
+    let photosDownloaded = 0;
+    for (const id of folder.older) {
+      try {
+        const old = await syncFolder(id);
+        restored += old.restored;
+        photosDownloaded += old.photosDownloaded;
+      } catch (error) {
+        console.warn('[backup] older folder skipped', error);
+      }
+    }
+    const result = await syncFolder(folder.id);
+    await settingsRepository.setBackup({ lastBackupAt: new Date().toISOString() });
+    return { ...result, restored: result.restored + restored, photosDownloaded: result.photosDownloaded + photosDownloaded };
+  }
+
+  async function syncFolder(folderId: string): Promise<BackupResult> {
     const remoteFiles = await drive.list(folderId);
     const remoteByName = new Map(remoteFiles.map((f) => [f.name, f]));
     const manifestFile = remoteByName.get(MANIFEST_NAME);
@@ -153,7 +172,6 @@ function createBackupRepository(): BackupRepository {
 
     await syncShared(folderId, remoteByName);
 
-    await settingsRepository.setBackup({ lastBackupAt: new Date().toISOString() });
     return {
       restored: plan.writeLocal.length,
       photosUploaded: photos.upload.length,
@@ -164,7 +182,7 @@ function createBackupRepository(): BackupRepository {
 
   /**
    * Shared pages (given to you and by you) and your people, in `shared.json` plus their files, in the same private
-   * folder: they live only on the phones and in each person's own Drive, never on LookBack's server.
+   * folder: they live only on the phones and in each person's own Drive, never on Lettersplus's server.
    */
   async function syncShared(folderId: string, remoteByName: Map<string, { id: string; name: string }>) {
     const file = remoteByName.get(SHARED_MANIFEST_NAME);

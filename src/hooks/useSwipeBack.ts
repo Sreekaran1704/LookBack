@@ -1,4 +1,5 @@
-import { router } from 'expo-router';
+import { whenRouterReady } from '../lib/whenRouterReady';
+import { router } from '../lib/router';
 import { useRef } from 'react';
 import { useWindowDimensions } from './useWindowDimensions';
 import { usePanGesture } from 'react-native-gesture-handler';
@@ -25,7 +26,8 @@ export function useSwipeBack(enabled = true, startWidth = 1) {
   const swiped = useRef(false);
   const leave = () => {
     swiped.current = true;
-    router.back();
+    // A link or notification can be opening another page at this very moment.
+    whenRouterReady(() => router.back());
   };
   const gesture = usePanGesture({
     enabled: enabled && !reduced,

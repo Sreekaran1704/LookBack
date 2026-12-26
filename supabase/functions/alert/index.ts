@@ -1,8 +1,8 @@
-// Sends one alert, "Sree has a page for you", to a person whose LookBack is closed: Firebase Cloud Messaging v1 for
+// Sends one alert, "Sree has a page for you", to a person whose Lettersplus is closed: Firebase Cloud Messaging v1 for
 // Android, Apple's APNs directly for an iPhone (its push address is an APNs device token).
 // Called by the giver's app with its own session; the alert carries no part of the memory.
 // `kind: 'chat'`: a message of theirs waits sealed in the mailbox. Android gets a data-only push (no notification): it
-// wakes LookBack's headless task, which collects the message and shows it with the sender's portrait; nothing of the
+// wakes Lettersplus's headless task, which collects the message and shows it with the sender's portrait; nothing of the
 // message passes through here. An iPhone gets a plain "<name> sent you a message".
 // `kind: 'friend'`: they asked to be friends (by your username): "👋 <name> wants to be friends", which opens Chat.
 // Secrets: FCM_SERVICE_ACCOUNT (the Firebase service account JSON); for iPhones APNS_KEY_ID, APNS_TEAM_ID,
@@ -132,7 +132,7 @@ Deno.serve(async (req) => {
   if (!row?.token) return reply(200, { sent: false, reason: lookup ? 'lookup-failed' : 'no-device' });
 
   const title = chat ? `💬 ${from} sent you a message` : friend ? `👋 ${from} wants to be friends` : `💌 ${from} has a page for you`;
-  const text = chat ? 'Open LookBack to read it.' : friend ? 'Open LookBack to add them back.' : 'Open LookBack to receive it, straight from their phone.';
+  const text = chat ? 'Open Lettersplus to read it.' : friend ? 'Open Lettersplus to add them back.' : 'Open Lettersplus to receive it, straight from their phone.';
   if (row.platform === 'ios') {
     const sent = await sendApns(row.token, title, text, sender, chat ? 'chat' : friend ? 'friend-request' : 'page-offer');
     // Old address (the app was deleted or reinstalled): forget it.

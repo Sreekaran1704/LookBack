@@ -1,5 +1,6 @@
 import { addDays, atLocalTime, type LocalDate } from '../lib/dates';
 import { nudgeCopy, nudgeDays } from '../lib/streakRisk';
+import { dear, REMINDER_LINES } from '../lib/letterWords';
 import type { PortraitExpression } from '../lib/portrait';
 
 export const WRITING_KIND = 'writing-reminder';
@@ -9,24 +10,13 @@ export type WritingExpression = typeof WRITING_EXPRESSIONS[number];
 // Keep room under iOS's 64 pending notifications alongside the existing 30-day memory window.
 const WRITING_WINDOW_DAYS = 30;
 
-const INVITATIONS = [
-  { title: 'One little thing from today?', body: 'A sentence, a photo, or a voice note is enough.', expression: 'blink' },
-  { title: 'Your diary saved you a spot', body: 'What would you like to remember about today?', expression: 'wink' },
-  { title: 'Give today a page', body: 'Even an ordinary moment is worth keeping.', expression: 'joy' },
-] as const;
-
-function personalize(body: string, name: string) {
-  const firstName = Array.from(name.trim().split(/\s+/)[0] ?? '').slice(0, 24).join('');
-  return firstName ? `Hey ${firstName}. ${body}` : body;
-}
-
 function invitationFor(date: Date) {
-  return INVITATIONS[date.getDate() % INVITATIONS.length] ?? INVITATIONS[0];
+  const i = date.getDate() % REMINDER_LINES.length;
+  return { body: REMINDER_LINES[i] ?? REMINDER_LINES[0], expression: WRITING_EXPRESSIONS[i] ?? 'blink' };
 }
 
 export function writingReminderPreview(name: string, now = new Date()) {
-  const copy = invitationFor(now);
-  return { ...copy, body: personalize(copy.body, name) };
+  return { title: dear(name), ...invitationFor(now) };
 }
 
 /** A nudge comes this long before the write reminder, but not before noon. */
@@ -48,16 +38,16 @@ export function planWritingReminders(
     const fireAt = atLocalTime(day, hour, minute);
     if (written.has(day) || fireAt <= now) return [];
     const invitation = invitationFor(fireAt);
-    // Future requests also cover a missed day while LookBack stays closed. A save
+    // Future requests also cover a missed day while Lettersplus stays closed. A save
     // changes this snapshot and replaces the affected reminder.
     const returning = day === today ? latest && run === 0
       : !written.has(addDays(day, -1)) && written.has(addDays(day, -2));
     const copy = day === today && run >= 2
-      ? { title: `You've written ${run} days in a row`, body: 'Want to keep it going? A few words will do.', expression: 'wink' as const }
+      ? { body: `${run} days in a row, and today is still blank.`, expression: 'wink' as const }
       : returning
-        ? { title: 'A fresh page is waiting', body: 'You missed a day. You can pick up the story right here.', expression: 'joy' as const }
+        ? { body: 'where were we? One line picks it up again.', expression: 'joy' as const }
         : invitation;
-    return [{ identifier: `writing-${day}`, day, fireAt, ...copy, body: personalize(copy.body, name) }];
+    return [{ identifier: `writing-${day}`, day, fireAt, title: dear(name), ...copy }];
   });
 
   if (!saveStreak) return reminders;

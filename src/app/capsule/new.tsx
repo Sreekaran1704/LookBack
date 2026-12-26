@@ -1,365 +1,250 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import DateTimePicker from '@react-native-community/datetimepicker';
-import { Image } from 'expo-image';
-import * as ImagePicker from 'expo-image-picker';
-import { router, useNavigation } from 'expo-router';
+import { CommonActions } from 'expo-router/react-navigation';
+import { useNavigation } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Modal } from '../../components/AppColumn';
-import { useWindowDimensions } from '../../hooks/useWindowDimensions';
-import Animated, { FadeIn, FadeInDown, FadeOut, LinearTransition, SlideOutDown, ZoomIn, useReducedMotion } from 'react-native-reanimated';
-import { PillButton } from '../../components/Buttons';
-import { CapsuleEnvelope } from '../../components/CapsuleLetters';
-import { ConfirmSheet } from '../../components/ConfirmSheet';
-import { PressableScale } from '../../components/PressableScale';
-import { ActionBar, PageHeader, usePageContentStyle } from '../../components/Screen';
-import { useStatusPill } from '../../components/StatusPill';
-import { EASE_IN, EASE_OUT, sheetIn } from '../../components/transitions';
+import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeOut, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { VoiceStrip, useVoiceRecording, type VoiceDraft } from '../../components/VoiceRecorder';
-import { Confetti } from '../../components/scrapbook/Confetti';
-import { PaperBackground } from '../../components/scrapbook/PaperBackground';
-import { Texture } from '../../components/scrapbook/Texture';
-import { capsulesRepository, settingsRepository } from '../../data';
-import { useProfile, useToday } from '../../hooks/useData';
-import { readBirthday } from '../../lib/birthday';
-import { useScanPage } from '../../hooks/useScanPage';
+import { KeyboardRoom, keyboardRoom } from '../../components/KeyboardRoom';
+import { LaterDaySheet } from '../../components/LaterDaySheet';
+import { LaterStage, measureIn, useLaterRest, type Rect, type ViewRef } from '../../components/LaterStage';
+import { LetterNotSaved, TakeOutSheet } from '../../components/LetterSheets';
+import { SectionLabel } from '../../components/ListParts';
+import { useWritingEnd } from '../../hooks/useWritingEnd';
+import { PhotoChoices } from '../../components/PhotoChoices';
 import { ScanReview } from '../../components/ScanReview';
-import { addScannedWords } from '../../lib/scanText';
+import { ActionBar, ActionRow, useActionRowHeight, usePageContentStyle, type BarAction } from '../../components/Screen';
+import { sheetIn, sheetOut } from '../../components/transitions';
+import { useVoiceAndWords } from '../../components/useVoiceAndWords';
+import { RecordingSheet, type VoiceDraft } from '../../components/VoiceRecorder';
+import { PaperBackground } from '../../components/scrapbook/PaperBackground';
+import { ScrapObject } from '../../components/scrapbook/ScrapObject';
+import { clearEntryDraft, readEntryDraft, storeEntryDraft } from '../../data/entryDraft';
+import { pickPhoto } from '../../device/pickPhoto';
+import { useAfterTransition } from '../../hooks/useAfterTransition';
+import { laterActions } from '../../hooks/useCapsules';
+import { useToday } from '../../hooks/useData';
+import { useLetterPageFit, useLinesHeight } from '../../hooks/useFit';
+import { useScanPage } from '../../hooks/useScanPage';
 import { useVoicePlayback } from '../../hooks/useVoicePlayback';
-import { capsuleDate, daysUntil, opensOnPresets } from '../../lib/capsule';
-import { addDays, atLocalTime, parseLocalDate, toLocalDate, type LocalDate } from '../../lib/dates';
-import { selectHaptic, successHaptic } from '../../lib/haptics';
+import { useWindowDimensions } from '../../hooks/useWindowDimensions';
+import { capsulePage, LATER, waitWords } from '../../lib/capsule';
+import type { LocalDate } from '../../lib/dates';
+import { sealWord } from '../../lib/letterWords';
+import { router } from '../../lib/router';
+import { addScannedWords } from '../../lib/scanText';
 import { useTheme } from '../../theme';
-import { withAlpha } from '../../theme/yearColors';
-import { overOurApp } from '../../device/away';
+import { linesThatFit } from '../../theme/fit';
 
-type Choice = 'year' | 'five' | 'birthday' | 'date';
-const CHOICES: readonly { key: Choice; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { key: 'year', label: 'In a year', icon: 'repeat-outline' },
-  { key: 'five', label: 'In 5 years', icon: 'hourglass-outline' },
-  { key: 'birthday', label: 'My birthday', icon: 'gift-outline' },
-  { key: 'date', label: 'Pick a day', icon: 'calendar-outline' },
-];
-/** Ruled lines on the letter, and how many the empty letter shows. */
-const RULE_GAP = 34;
-const MIN_LINES = 6;
+const MIN_LINES = 3;
+/** The unsealed letter is kept under this name beside the days' own drafts. */
+const DRAFT = 'later';
 
 /**
- * Writing to your future self, on a real letter: "Dear me in 2027," at the top, your words in handwriting on ruled
- * paper (a photo tucked into the corner, a voice note clipped on), and your name and today's date at the foot. Seal
- * brings up a sheet from the foot: four big cards for when it opens, the countdown, and the wax. Sealing plays out: the letter slips down into the envelope,
- * the wax seal is pressed on and hearts fly; then it's back to where you were.
+ * Writing to your future self, on the same ruled sheet as today's letter. Seal asks one thing, the day; then the letter goes into its envelope in front of
+ * you, the clock is pressed on, and the envelope is laid with the others on Later. Nothing written is lost by leaving: it waits here unsealed.
  */
 export default function NewCapsuleScreen() {
   const theme = useTheme();
-  const { colors, spacing, typography, motion, radii, sizes } = theme;
-  const insets = useSafeAreaInsets();
+  const { colors, spacing, typography, motion } = theme;
   const today = useToday();
-  const tomorrow = addDays(today, 1);
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const content = usePageContentStyle({ thumbBar: true });
-  const reduce = useReducedMotion();
+  const reduced = useReducedMotion();
   const navigation = useNavigation();
-  const status = useStatusPill();
+  const arrived = useAfterTransition(motion.screenFallbackMs);
+  const rest = useLaterRest();
+  const root = useRef<ViewRef>(null);
+  const place = useRef<ViewRef>(null);
+  const [loaded, setLoaded] = useState(false);
   const [text, setText] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [voice, setVoice] = useState<VoiceDraft | null>(null);
-  // "In a year" is picked to begin with (the app's own rhythm), so Seal is ready as soon as there's something written.
-  const [choice, setChoice] = useState<Choice | null>('year');
-  // Until a day is chosen in the Seal sheet the letter is to "future me", with no date shown (the user's ask).
-  const [picked, setPicked] = useState(false);
-  // "My birthday" uses the birthday you already gave the app (month and day, from first run or your portrait); only
-  // without one does it ask, and what you pick is saved to your profile.
-  const { data: profile } = useProfile();
-  const savedBirthday = readBirthday(profile?.birthday);
-  const birthdayDate = savedBirthday ? (`2000-${savedBirthday}` as LocalDate) : null;
-  const [opensOn, setOpensOn] = useState<LocalDate | null>(() => opensOnPresets(today)[0]!.date);
-  const [picker, setPicker] = useState<'birthday' | 'date' | null>(null);
-  const [pickerDate, setPickerDate] = useState<LocalDate | null>(null);
-  const [photoActions, showPhotoActions] = useState(false);
+  const [slip, setSlip] = useState<'add' | 'photo' | 'more' | null>(null);
+  const [asking, setAsking] = useState<'day' | 'voice' | 'photo' | null>(null);
+  const pageW = width - (spacing.gutter + spacing.xs) * 2;
+  const sheet = useLetterPageFit(pageW);
+  const [scroller, field, typedAt, wordsHeight, onScroll, followEnd] = useWritingEnd(sheet.line);
+  const [keyboardUp, setKeyboardUp] = useState(() => Keyboard.isVisible());
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState<LocalDate | null>(null);
+  /** Sealed: its id, its day, and where the page was when it folded up. */
+  const [sealed, setSealed] = useState<{ id: string; opensOn: LocalDate; letter: Rect } | null>(null);
+  const savingNow = useRef(false);
   const { scan, scanning, review: scanReview } = useScanPage({
     onKeep: ({ photo: uri, words }) => {
       if (uri) setPhoto(uri);
       if (words) setText((now) => addScannedWords(now, words));
     },
   });
-  const [asking, setAsking] = useState<'seal' | 'voice' | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [sealed, setSealed] = useState(false);
-  const savingNow = useRef(false);
-  const voicePlayer = useVoicePlayback(voice?.uri ?? null);
-  const rec = useVoiceRecording(setVoice);
-  // Seal opens the "when" sheet as soon as there's something to keep; the sheet's own button needs a day too.
-  const hasWords = !!(text.trim() || photo || voice) && !rec.recording && !saving;
-  const canSeal = !!opensOn && opensOn >= tomorrow && !!(text.trim() || photo || voice) && !rec.recording && !saving;
-  const palette = theme.year(parseLocalDate(opensOn ?? addDays(today, 365)).year);
-  const openYear = opensOn ? parseLocalDate(opensOn).year : parseLocalDate(today).year + 1;
-  const days = opensOn ? daysUntil({ opensOn }, today) : null;
-  const letterW = width - spacing.gutter * 2;
+  const player = useVoicePlayback(voice?.uri ?? null);
+  const { rec, speaking, writingOut, voice: record, speak, keep, discard, sheet: voiceTextSheet } = useVoiceAndWords({
+    onVoice: setVoice,
+    text,
+    setText: (next) => { typedAt(next, text, true); setText(next); },
+    offerFirst: true,
+    onStart: () => { setSlip(null); if (player?.playing) player.toggle(); },
+  });
+  const something = !!(text.trim() || photo || voice);
 
   useEffect(() => {
-    if (!sealed || !opensOn) return;
-    const back = () => {
-      if (!navigation.isFocused()) return;
-      status.show(`Sealed until ${capsuleDate(opensOn)}`);
-      router.back();
-    };
-    const timer = setTimeout(back, reduce ? 900 : motion.celebrationMs + 1400);
-    return () => clearTimeout(timer);
-  }, [sealed, opensOn, reduce, motion.celebrationMs, navigation, status]);
+    const shown = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardUp(false));
+    return () => { shown.remove(); hidden.remove(); };
+  }, []);
 
-  function choose(next: Choice) {
-    selectHaptic();
-    Keyboard.dismiss();
-    if (next === 'year' || next === 'five') {
-      setPicker(null);
-      setChoice(next);
-      setPicked(true);
-      setOpensOn(opensOnPresets(today)[next === 'year' ? 0 : 1]!.date);
-      return;
-    }
-    if (next === 'birthday' && birthdayDate) {
-      chooseDate('birthday', birthdayDate);
-      return;
-    }
-    setPickerDate(next === 'date' && choice === 'date' ? opensOn : null);
-    setPicker(next);
-  }
+  // What was left here unsealed comes back.
+  useEffect(() => {
+    let active = true;
+    void readEntryDraft(DRAFT).catch(() => null).then((draft) => {
+      if (!active) return;
+      if (draft) {
+        setText(draft.text);
+        if (draft.photo.kind === 'set') setPhoto(draft.photo.sourceUri);
+        if (draft.voice.kind === 'set') setVoice({ uri: draft.voice.sourceUri, wave: draft.voice.wave, ms: draft.voice.ms });
+      }
+      setLoaded(true);
+    });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (!loaded || savingNow.current) return;
+    void (something ? storeEntryDraft(DRAFT, {
+      base: null, text, mentions: [],
+      photo: photo ? { kind: 'set', sourceUri: photo } : { kind: 'keep' },
+      voice: voice ? { kind: 'set', sourceUri: voice.uri, wave: voice.wave, ms: voice.ms } : { kind: 'keep' },
+    }) : clearEntryDraft(DRAFT)).catch(() => undefined);
+  }, [loaded, something, text, photo, voice]);
 
-  function chooseDate(kind: 'birthday' | 'date', date: LocalDate) {
-    setPicker(null);
-    setChoice(kind);
-    setPicked(true);
-    if (kind === 'birthday' && !savedBirthday)
-      settingsRepository.setProfile({ birthday: date.slice(5) }).catch(() => status.show('Couldn’t save your birthday. Try again.'));
-    // A birthday is the next one to come (this year's if it hasn't passed yet).
-    setOpensOn(kind === 'birthday' ? (opensOnPresets(today, date).at(2)?.date ?? date) : date);
-  }
-
-  async function save() {
-    if (!canSeal || !opensOn || savingNow.current) return;
+  async function seal(opensOn: LocalDate) {
+    if (savingNow.current) return;
     savingNow.current = true;
     setAsking(null);
+    setSlip(null);
     setSaving(true);
-    showPhotoActions(false);
-    Keyboard.dismiss();
+    if (player?.playing) player.toggle();
     try {
-      await capsulesRepository.create({ opensOn, text, photoUri: photo, voice });
-      successHaptic();
-      if (navigation.isFocused()) setSealed(true);
-    } catch (error) {
+      const letter = await laterActions.create({ opensOn, text, photoUri: photo, voice });
+      void clearEntryDraft(DRAFT).catch(() => undefined);
+      measureIn(root.current, place.current, (rect) => {
+        if (rect) setSealed({ id: letter.id, opensOn, letter: rect });
+        else if (navigation.isFocused()) router.dismissTo('/future');
+      });
+    } catch {
       savingNow.current = false;
       setSaving(false);
-      Alert.alert('Your letter could not be sealed', error instanceof Error ? error.message : String(error));
+      setFailed(opensOn);
     }
   }
 
-  async function pickPhoto(camera: boolean) {
-    try {
-      if (camera && !(await overOurApp(() => ImagePicker.requestCameraPermissionsAsync())).granted) {
-        Alert.alert('Camera is off', 'Allow camera access in Settings to take a photo.');
-        return;
-      }
-      const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8 };
-      const result = await overOurApp(() => (camera ? ImagePicker.launchCameraAsync(options) : ImagePicker.launchImageLibraryAsync(options)));
-      if (!result.canceled && result.assets[0]) {
-        setPhoto(result.assets[0].uri);
-        showPhotoActions(false);
-      }
-    } catch (error) {
-      Alert.alert('Your photo could not be added', error instanceof Error ? error.message : String(error));
-    }
+  // Written from an old letter's page: that page is taken away while the envelope hides it, or it flashes up as this one leaves for Later.
+  useEffect(() => {
+    if (!sealed) return;
+    const { routes, index } = navigation.getState() as { routes: { name: string }[]; index: number };
+    const kept = routes.filter((r, i) => i === index || r.name !== 'capsule/[id]');
+    if (kept.length < routes.length) navigation.dispatch(CommonActions.reset({ index: kept.length - 1, routes: kept }));
+  }, [sealed, navigation]);
+
+  /** The envelope goes to its place on Later; this page only clears away round it. */
+  function layDown() {
+    if (!sealed || !navigation.isFocused()) return;
+    navigation.setOptions({ animation: 'fade' } as never);
+    root.current?.measureInWindow((x, y) => router.dismissTo({
+      pathname: '/future',
+      params: { sealed: sealed.id, x: String(rest.x + x), y: String(rest.y + y), w: String(rest.width), h: String(rest.height) },
+    }));
   }
 
-  const lines = Math.max(MIN_LINES, Math.ceil((text.split('\n').length + text.length / 26) + 1));
+  async function pick(from: 'library' | 'camera') {
+    const uri = await pickPhoto(from);
+    if (!uri) return;
+    setPhoto(uri);
+    setSlip(null);
+  }
+
+  const around = useLinesHeight(typography.stamp, typography.caption);
+  const room = height - keyboardRoom(height) - insets.top - useActionRowHeight() - around - sheet.frame - spacing.lg * 4 - spacing.xl;
+  const page = capsulePage({
+    id: DRAFT, writtenOn: today, text, photoPath: photo ? 'preview' : null, voicePath: voice ? 'preview' : null,
+    voiceWave: voice?.wave ?? null, voiceMs: voice?.ms ?? null, createdAt: today, updatedAt: today,
+  });
+  const add: BarAction[] = [
+    { key: 'photo', icon: 'image-outline', label: 'Photo', accessibilityLabel: 'Add a photo', onPress: () => setSlip('photo') },
+    { key: 'scan', icon: 'scan-outline', label: 'Scan', disabled: scanning, accessibilityLabel: 'Scan a handwritten page', onPress: () => { setSlip(null); void scan(); } },
+    { key: 'speak', icon: 'speak', label: 'Speak', disabled: writingOut, accessibilityLabel: 'Speak to type: your words are written onto the page', onPress: speak },
+    ...(voice ? [] : [{ key: 'voice', icon: 'mic-outline' as const, label: 'Voice', accessibilityLabel: 'Record a voice note', onPress: record }]),
+  ];
+  const more: BarAction[] = [
+    ...(voice ? [
+      { key: 'again', icon: 'mic-outline' as const, label: 'Re-record', accessibilityLabel: 'Record the voice note again', onPress: record },
+      { key: 'voice-out', icon: 'mic-off-outline' as const, label: 'No voice', accessibilityLabel: 'Take the voice note out', onPress: () => { setSlip(null); setAsking('voice'); } },
+    ] : []),
+  ];
+  const still = saving || rec.recording || writingOut;
+  const actions: BarAction[] = [
+    { key: 'close', label: 'Close', icon: 'close', disabled: saving, onPress: () => router.back() },
+    { key: 'add', label: 'Add', icon: 'add-circle-outline', active: slip === 'add' || slip === 'photo', disabled: still || scanning, accessibilityLabel: 'Add a photo, a scan or your voice',
+      onPress: () => setSlip(slip === 'add' || slip === 'photo' ? null : 'add') },
+    { key: 'seal', label: sealWord(false), icon: 'checkmark', primary: colors.primary, disabled: !something || still, accessibilityLabel: 'Seal it and pick the day it opens',
+      onPress: () => { Keyboard.dismiss(); setSlip(null); setAsking('day'); } },
+    ...(more.length ? [{ key: 'more', label: 'More', icon: 'ellipsis-horizontal' as const, active: slip === 'more', disabled: still, accessibilityLabel: 'More: re-record, take things out',
+      onPress: () => setSlip(slip === 'more' ? null : 'more') }] : []),
+  ];
+  const row = slip === 'add' ? add : slip === 'more' ? more : null;
 
   return (
-    <View style={{ flex: 1 }}>
+    <View ref={root} collapsable={false} style={{ flex: 1 }}>
       <PaperBackground variant="dots" desk />
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={content}>
-          <PageHeader
-            title={sealed ? 'Sealed' : 'Dear future me'}
-            subtitle={sealed && opensOn ? `It opens on ${capsuleDate(opensOn)}.` : picked && opensOn ? `Opens ${capsuleDate(opensOn)}` : undefined}
-            accent={colors.gilt}
-            buddy={false}
-          />
-
-          {sealed && opensOn ? (
-            <Animated.View entering={reduce ? FadeIn : ZoomIn.springify().damping(13)} style={{ alignItems: 'center', gap: spacing.lg, paddingTop: spacing.xl }}>
-              <View style={{ position: 'absolute', top: '40%', left: '50%' }}>
-                {reduce ? null : <Confetti colors={[colors.wax, palette.primary, palette.secondary, colors.gilt]} burstKey={1} />}
-              </View>
-              <CapsuleEnvelope stamping width={letterW * 0.72} />
-              <Animated.Text entering={FadeInDown.delay(500).duration(400)} style={[typography.headline, { color: colors.onDesk, textAlign: 'center', alignSelf: 'stretch' }]}>
-                {days === 1 ? 'See you tomorrow ' : `See you in ${days} days `}
-              </Animated.Text>
-              <Animated.Text entering={FadeInDown.delay(700).duration(400)} style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center', alignSelf: 'stretch' }]}>
-                {'Not even you can open it early.'}
-              </Animated.Text>
-            </Animated.View>
-          ) : (
-            <>
-              {/* The letter itself. */}
-              <Animated.View entering={reduce ? undefined : FadeInDown.duration(motion.sheetInMs).easing(EASE_OUT)} exiting={reduce ? FadeOut : SlideOutDown.duration(420).easing(EASE_IN)}
-                style={{ borderRadius: radii.paper, backgroundColor: colors.paperWhite, paddingLeft: spacing.xl + spacing.sm, paddingRight: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.lg, boxShadow: theme.shadow(undefined, 2), transform: [{ rotate: '-0.6deg' }] }}>
-                <Texture kind="paper" opacity={0.5} radius={radii.paper} />
-                <View pointerEvents="none" style={{ position: 'absolute', left: spacing.lg, top: 0, bottom: 0, width: 1, backgroundColor: colors.marginLine }} />
-                {photo ? (
-                  <Animated.View entering={ZoomIn.springify().damping(14)} style={[styles.tuck, { right: -spacing.sm, top: -spacing.lg, padding: spacing.xs, paddingBottom: spacing.md, backgroundColor: colors.paperWhite, boxShadow: theme.shadow(undefined, 2) }]}>
-                    <Image source={{ uri: photo }} contentFit="cover" style={{ width: sizes.buddy, height: sizes.buddy }} />
-                  </Animated.View>
-                ) : null}
-                <Text style={[typography.hand, { color: colors.sepia, marginBottom: spacing.xs, paddingRight: photo ? sizes.buddy : 0 }]}>{picked ? `Dear me in ${openYear},` : 'Dear future me,'}</Text>
-                <View>
-                  {/* Ruled lines under the words. */}
-                  <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-                    {Array.from({ length: lines }, (_, i) => (
-                      <View key={i} style={{ position: 'absolute', left: 0, right: 0, top: (i + 1) * RULE_GAP - 4, height: StyleSheet.hairlineWidth, backgroundColor: colors.ruleLine }} />
-                    ))}
-                  </View>
-                  <TextInput
-                    value={text}
-                    onChangeText={setText}
-                    multiline
-                    autoFocus
-                    placeholder="What do you hope has changed? What should you never forget?"
-                    placeholderTextColor={withAlpha(colors.inkBlue, 0.62)}
-                    accessibilityLabel="Your letter to your future self"
-                    textAlignVertical="top"
-                    style={[typography.body, { color: colors.inkBlue, lineHeight: RULE_GAP, minHeight: lines * RULE_GAP, padding: 0 }]}
-                  />
-                </View>
-                {voice ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.sm }}>
-                    <Ionicons name="mic" size={sizes.iconSmall} color={colors.sepia} />
-                    <Text style={[typography.handSmall, { color: colors.sepia }]}>{'and a voice note, clipped on'}</Text>
-                  </View>
-                ) : null}
-                <Text style={[typography.hand, { color: colors.inkBlue, textAlign: 'right', alignSelf: 'stretch', marginTop: spacing.md }]}>{`— me, ${capsuleDate(today)} `}</Text>
-              </Animated.View>
-
-            </>
-          )}
-        </ScrollView>
-
-        {photoActions && !sealed ? (
-          <Animated.View entering={FadeInDown.duration(220)} exiting={FadeOut.duration(140)} style={{ flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.gutter, paddingVertical: spacing.sm }}>
-            <PillButton label="Library" icon="images-outline" grow onPress={() => void pickPhoto(false)} />
-            <PillButton label="Camera" icon="camera-outline" grow onPress={() => void pickPhoto(true)} />
-            {photo ? <PillButton label="Remove" icon="close" grow onPress={() => { setPhoto(null); showPhotoActions(false); }} /> : null}
-          </Animated.View>
-        ) : null}
-        {sealed ? null : <VoiceStrip rec={rec} value={rec.recording ? null : voice} player={voicePlayer}
-          onRemove={() => setAsking('voice')} accent={colors.wine} />}
-        {sealed ? null : (
-          <ActionBar withNavBar={false} actions={[
-            { key: 'close', label: 'Close', icon: 'close', disabled: saving, onPress: () => router.back() },
-            { key: 'photo', label: 'Photo', icon: 'image-outline', active: photoActions, disabled: saving, onPress: () => showPhotoActions(!photoActions) },
-            // Scan a page you wrote by hand: the scan is tucked in as the photo, its words are typed onto the letter.
-            { key: 'scan', label: 'Scan', icon: 'scan-outline', active: scanning, disabled: saving || scanning || rec.recording,
-              accessibilityLabel: 'Scan a handwritten page', onPress: () => { showPhotoActions(false); void scan(); } },
-            { key: 'voice', label: rec.recording ? 'Stop' : 'Voice', icon: rec.recording ? 'stop' : 'mic-outline', disabled: saving || !!voice,
-              accessibilityLabel: rec.recording ? 'Stop recording' : 'Record a voice note', onPress: () => void (rec.recording ? rec.stop() : rec.start()) },
-            { key: 'seal', label: 'Seal', icon: 'lock-closed-outline', primary: colors.primary, disabled: !hasWords, onPress: () => { Keyboard.dismiss(); setAsking('seal'); } },
-          ]} />
-        )}
-      </KeyboardAvoidingView>
-      {/* Seal: first, when should it open? A sheet rises from the foot with the four choices, the countdown and the wax. */}
-      <Modal visible={asking === 'seal'} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setAsking(null)}>
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.paper.darkDeep, 0.55) }]}>
-          <Pressable accessibilityLabel="Keep writing" onPress={() => setAsking(null)} style={StyleSheet.absoluteFill} />
-          <View pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end', padding: spacing.gutter, paddingBottom: insets.bottom + spacing.md }}>
-            <Animated.View entering={sheetIn(reduce)} style={{ borderRadius: radii.card * 1.5, backgroundColor: colors.panel, padding: spacing.lg, gap: spacing.md, overflow: 'hidden', boxShadow: theme.shadow(undefined, 3) }}>
-              <Texture kind="paper" opacity={0.45} radius={radii.card * 1.5} />
-              <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: withAlpha(colors.ink, 0.18) }} />
-              <View>
-                <Text style={[typography.heading, { color: colors.ink }]}>{`When should it open? `}</Text>
-                <Text style={[typography.small, { color: colors.inkMuted }]}>{'Once sealed, it stays shut until then.'}</Text>
-              </View>
-              <View style={{ gap: spacing.md }}>
-                
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-                  {CHOICES.map((c) => {
-                    const on = choice === c.key;
-                    const sub = on && opensOn ? capsuleDate(opensOn)
-                      : c.key === 'year' ? capsuleDate(opensOnPresets(today)[0]!.date)
-                      : c.key === 'five' ? capsuleDate(opensOnPresets(today)[1]!.date)
-                      : c.key === 'birthday' ? (birthdayDate ? capsuleDate(opensOnPresets(today, birthdayDate).at(2)?.date ?? birthdayDate) : 'tell me when') : 'any day ahead';
-                    return (
-                      <PressableScale key={c.key} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${c.label}, ${sub}`}
-                        disabled={saving} onPress={() => choose(c.key)} style={{ flexGrow: 1, flexBasis: '40%' }}>
-                        <Animated.View layout={reduce ? undefined : LinearTransition.duration(220)} style={{
-                          minHeight: sizes.rowHeight * 1.6, borderRadius: radii.card, padding: spacing.md, gap: spacing.xs, overflow: 'hidden',
-                          backgroundColor: on ? colors.wax : colors.paper, boxShadow: theme.shadow(on ? colors.wax : undefined, on ? 2 : 1),
-                        }}>
-                          {on ? null : <Texture kind="paper" opacity={0.4} radius={radii.card} />}
-                          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                            <Ionicons name={on ? (c.icon.replace('-outline', '') as keyof typeof Ionicons.glyphMap) : c.icon} size={sizes.icon} color={on ? colors.paperWhite : colors.sepia} />
-                            <View style={{ flex: 1 }} />
-                            {on ? <Animated.View entering={ZoomIn.springify().damping(12)}><Ionicons name="checkmark-circle" size={sizes.icon} color={colors.paperWhite} /></Animated.View> : null}
-                          </View>
-                          <Text numberOfLines={1} style={[typography.label, { color: on ? colors.paperWhite : colors.ink }]}>{c.label}</Text>
-                          <Text numberOfLines={1} style={[typography.small, { color: on ? withAlpha(colors.paperWhite, 0.85) : colors.inkMuted }]}>{sub}</Text>
-                        </Animated.View>
-                      </PressableScale>
-                    );
-                  })}
-                </View>
-                {picker ? (
-                  <Animated.View entering={FadeInDown.duration(220)} style={{ gap: spacing.sm }}>
-                    {Platform.OS === 'ios' ? (
-                      <Text style={[typography.caption, { color: colors.ink }]}>{picker === 'birthday' ? 'When is your birthday?' : 'Which day should it open?'}</Text>
-                    ) : null}
-                    <DateTimePicker
-                      mode="date"
-                      display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                      minimumDate={picker === 'date' ? atLocalTime(tomorrow) : undefined}
-                      value={atLocalTime(pickerDate && (picker === 'birthday' || pickerDate >= tomorrow) ? pickerDate : tomorrow)}
-                      onValueChange={(_, value) => {
-                        const date = toLocalDate(value);
-                        if (Platform.OS === 'ios') setPickerDate(date);
-                        else chooseDate(picker, date);
-                      }}
-                      onDismiss={() => setPicker(null)}
-                    />
-                    {Platform.OS === 'ios' ? <PillButton label="Done" tone="dark" onPress={() => chooseDate(picker, pickerDate ?? tomorrow)} /> : null}
-                  </Animated.View>
-                ) : null}
-                {/* The countdown, once a day is picked. */}
-                {days !== null ? (
-                  <Animated.View key={opensOn} entering={reduce ? FadeIn : FadeInDown.duration(320).easing(EASE_OUT)}
-                    style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, paddingHorizontal: spacing.xs }}>
-                    <Text style={[typography.headline, { color: colors.wax }]}>{days.toLocaleString()}</Text>
-                    <Text style={[typography.caption, { color: colors.inkMuted, flex: 1 }]}>{days === 1 ? 'day until it opens' : 'days until it opens'}</Text>
-                  </Animated.View>
-                ) : (
-                  <Text style={[typography.caption, { color: colors.inkMuted }]}>Pick a day, then seal it.</Text>
-                )}
-              </View>
-              <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-                <PillButton label="Keep writing" grow onPress={() => setAsking(null)} />
-                {/* The one strong button: deep ink with light lettering, the strongest contrast on the paper sheet (the blue
-                    highlight sank into a blue paper). */}
-                <PressableScale accessibilityRole="button" accessibilityLabel="Seal it" disabled={!canSeal} onPress={() => void save()} style={{ flex: 1 }}>
-                  <View style={{ flex: 1, minHeight: sizes.pillHeight, borderRadius: radii.pill, backgroundColor: colors.ink, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, boxShadow: theme.shadow(undefined, 2) }}>
-                    <Ionicons name="lock-closed" size={sizes.iconSmall + 2} color={colors.paperWhite} />
-                    <Text style={[typography.label, { color: colors.paperWhite, fontSize: 20 }]}>{'Seal it '}</Text>
-                  </View>
-                </PressableScale>
-              </View>
-            </Animated.View>
+      <KeyboardRoom pointerEvents={saving ? 'none' : 'auto'} style={{ flex: 1 }}>
+        <ScrollView ref={scroller} onScroll={onScroll} scrollEventThrottle={16} onLayout={followEnd} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[content, { gap: spacing.xs }]}>
+          <View style={sealed ? styles.away : null}><SectionLabel title="A letter for later" /></View>
+          <View style={{ alignItems: 'center', gap: spacing.lg }}>
+            {/* While it's being sealed the letter is the one in the air (`LaterStage`). */}
+            <View ref={place} collapsable={false} style={sealed ? styles.away : null}>
+              <ScrapObject entry={page} photoUri={photo} width={pageW} raster={false} voicePlayer={player} voiceCompact={keyboardUp && !!voice} onPhoto={still ? undefined : () => { Keyboard.dismiss(); setSlip(slip === 'photo' ? null : 'photo'); }} editor={{
+                value: text,
+                onChangeText: (next) => { typedAt(next, text); setSlip(null); setText(next); },
+                placeholder: LATER.greeting,
+                minLines: photo || voice ? MIN_LINES : linesThatFit(room, sheet.line, MIN_LINES),
+                focusWhen: arrived && loaded && !something,
+                onFocus: () => setSlip(null),
+                field,
+                onWordsHeight: wordsHeight,
+                accessibilityLabel: 'Your letter to your future self',
+              }} />
+            </View>
+            {sealed ? null : <Text style={[typography.caption, { color: colors.onDeskMuted, alignSelf: 'stretch' }]}>{speaking && !text.trim() ? 'Start talking…' : writingOut ? 'Checking what it heard…' : 'You pick the day it opens when you seal it'}</Text>}
           </View>
-        </View>
-      </Modal>
-      <ConfirmSheet visible={asking === 'voice'} title="Take the tape out?" confirmLabel="Remove audio" confirmIcon="mic-off-outline"
-        message="The rest of your letter stays here." onConfirm={() => { setVoice(null); setAsking(null); }} onCancel={() => setAsking(null)} />
-      <ScanReview {...scanReview} />
+        </ScrollView>
+        {slip === 'photo' ? <PhotoChoices has={!!photo} onPick={(from) => void pick(from)} onRemove={() => { setSlip(null); setAsking('photo'); }} /> : null}
+        {row && !rec.recording ? (
+          <Animated.View key={slip} entering={sheetIn(reduced)} exiting={sheetOut(reduced)} style={{ marginHorizontal: spacing.gutter, marginBottom: spacing.sm }}><ActionRow actions={row} /></Animated.View>
+        ) : null}
+        {sealed ? null : (
+          <Animated.View exiting={FadeOut.duration(motion.imageFadeMs)}>
+            {rec.recording ? <RecordingSheet rec={rec} writes={speaking} onDone={keep} onDiscard={discard} /> : <ActionBar withNavBar={false} actions={actions} />}
+          </Animated.View>
+        )}
+      </KeyboardRoom>
+      {sealed ? (
+        <LaterStage way="seal" letter={sealed.letter} opensOn={sealed.opensOn} onDone={layDown} foot={(
+          <View accessibilityLiveRegion="polite" style={{ alignSelf: 'stretch', paddingTop: spacing.xl, gap: spacing.xs }}>
+            <Text style={[typography.heading, { color: colors.onDesk, textAlign: 'center' }]}>{LATER.sealedUntil(sealed.opensOn)} </Text>
+            <Text style={[typography.caption, { color: colors.onDeskMuted, textAlign: 'center' }]}>{waitWords(sealed, today)}</Text>
+          </View>
+        )}>
+          <ScrapObject entry={page} photoUri={photo} width={pageW} raster={false} editor={{ value: text, onChangeText: () => undefined, placeholder: '', minLines: 1, focusWhen: false, accessibilityLabel: '' }} />
+        </LaterStage>
+      ) : null}
+      {asking === 'day' ? <LaterDaySheet onClose={() => setAsking(null)} onSeal={(day) => void seal(day)} /> : null}
+      <TakeOutSheet what={asking === 'voice' || asking === 'photo' ? asking : null} sealed={false} onCancel={() => setAsking(null)}
+        stays={{ words: text.trim().length > 0, other: asking === 'voice' ? !!photo : !!voice }}
+        onConfirm={() => { if (asking === 'photo') setPhoto(null); else { if (player?.playing) player.toggle(); setVoice(null); } setAsking(null); }} />
+      {voiceTextSheet}
+      {failed ? <LetterNotSaved onClose={() => setFailed(null)} onRetry={() => { const day = failed; setFailed(null); void seal(day); }} /> : null}
+      <ScanReview {...scanReview} hasPhoto={!!photo} />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  tuck: { position: 'absolute', zIndex: 2, transform: [{ rotate: '6deg' }] },
-});
+const styles = StyleSheet.create({ away: { opacity: 0 } });

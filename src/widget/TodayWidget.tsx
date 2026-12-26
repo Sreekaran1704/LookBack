@@ -1,8 +1,9 @@
+import { OPENING } from '../lib/letterWords';
 import type { CassetteStyle } from '../theme/cassettes';
 import type { Paper } from '../theme/papers';
 import { cassetteSvg } from './cassetteSvg';
 import { WidgetCard, WidgetPage, WidgetPhoto, WidgetTape } from './WidgetParts';
-import { HAND, PRINT, widgetColors, widgetLayout, type WidgetSize } from './widgetDesign';
+import { widgetColors, widgetLayout, type WidgetSize } from './widgetDesign';
 
 export interface TodayWidgetProps {
   kind: 'empty' | 'words' | 'photo' | 'voice';
@@ -21,18 +22,18 @@ export interface TodayWidgetProps {
 }
 
 const ENTRY = 'yearbook:///entry';
-const ON_THIS_DAY = { uri: 'yearbook:///', label: 'Open LookBack to see pages from past years' };
+const ON_THIS_DAY = { uri: 'yearbook:///', label: 'Open the letters that came back today' };
 
 export function TodayWidget({ size, ...p }: TodayWidgetProps & { size: WidgetSize }) {
   const colors = widgetColors(p.paper, p.dark);
   const layout = widgetLayout(size);
-  const writing = { uri: ENTRY, label: p.entryId ? "Edit today's page" : "Write today's page", text: p.entryId ? 'Edit today' : 'Write today' };
+  const writing = { uri: ENTRY, label: p.entryId ? "Edit today's letter" : "Write today's letter", text: p.entryId ? 'Edit today' : 'Write today' };
   const open = p.entryId
-    ? { uri: `yearbook:///memory/${p.entryId}`, label: "Open today's page" }
+    ? { uri: `yearbook:///memory/${p.entryId}`, label: "Open today's letter" }
     : writing;
   const status = p.letters > 0
-    ? (p.letters === 1 ? '1 page from the past' : `${p.letters} pages from the past`)
-    : p.streak > 1 ? `${p.streak}-day streak` : undefined;
+    ? (p.letters === 1 ? 'A letter came back' : `${p.letters} letters came back`)
+    : p.streak > 1 ? `${p.streak} days in a row` : undefined;
 
   let body;
   if (p.kind === 'photo' && p.photo) {
@@ -41,19 +42,14 @@ export function TodayWidget({ size, ...p }: TodayWidgetProps & { size: WidgetSiz
     body = <WidgetPage colors={colors} layout={layout} words={p.words} caption={p.words ? undefined : 'Page saved'} />;
   } else {
     const tape = cassetteSvg({
-      title: p.dateLabel,
-      line: p.entryId ? 'Today’s recording' : '',
-      detail: 'C·365',
-      letters: p.letters,
       played: p.yearProgress,
-      hand: HAND,
-      print: PRINT,
       style: p.cassette,
+      night: p.dark,
     });
     body = (
       <WidgetTape colors={colors} layout={layout} svg={tape}
-        title={p.voiceLabel ?? 'Blank tape'}
-        caption={p.words || (p.entryId ? undefined : 'Today’s page is unwritten')} />
+        title={p.voiceLabel ?? OPENING.hello}
+        caption={p.words || (p.entryId ? undefined : OPENING.line)} />
     );
   }
 

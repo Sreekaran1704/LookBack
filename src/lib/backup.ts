@@ -96,7 +96,7 @@ export function buildManifest(
 const str = (v: unknown): v is string => typeof v === 'string';
 const strOrNull = (v: unknown): string | null => (str(v) ? v : null);
 
-/** Reads a manifest written by this or an older version of the app. Throws if it is not a LookBack backup. */
+/** Reads a manifest written by this or an older version of the app. Throws if it is not a Lettersplus backup. */
 export function parseManifest(json: string): BackupManifest {
   let raw: unknown;
   try {
@@ -105,8 +105,8 @@ export function parseManifest(json: string): BackupManifest {
     throw new Error('The backup file is not readable.');
   }
   const data = raw as Partial<BackupManifest> | null;
-  if (!data || typeof data.version !== 'number' || !Array.isArray(data.entries)) throw new Error('This is not a LookBack backup.');
-  if (data.version > BACKUP_VERSION) throw new Error('This backup was made by a newer version of LookBack. Update the app to restore it.');
+  if (!data || typeof data.version !== 'number' || !Array.isArray(data.entries)) throw new Error('This is not a Lettersplus backup.');
+  if (data.version > BACKUP_VERSION) throw new Error('This backup was made by a newer version of Lettersplus. Update the app to restore it.');
   const entries: BackupEntry[] = [];
   for (const item of data.entries as unknown[]) {
     const e = item as Partial<BackupEntry> | null;

@@ -89,7 +89,7 @@ const TILT_SPREAD_MS = 4000;
 /** A tap squishes it (and it springs back up with a hop). */
 const SQUISH = 0.12;
 
-/** The stamp: gilt rings, LOOKBACK over the top and a mixtape at its heart (scripts/make-icons.mjs → assets/stamp.png). */
+/** The stamp: gilt rings, LETTERSPLUS on the label and a mixtape at its heart (scripts/make-icons.mjs → assets/stamp.png). */
 export const STAMP: number = require('../../../assets/stamp.png');
 const STAMP_PRESS = 0.95;
 /** A cassette is 100 × 63; tapped, its reels turn this long. */
@@ -97,7 +97,7 @@ const CASSETTE_RATIO = 0.63;
 const SPIN_FOR_MS = 2400;
 
 /**
- * The diary's mark: a round postmark tooled in gilt into the leather, "LOOKBACK" around the top and a mixtape
+ * The diary's mark: a round postmark tooled in gilt into the leather, "LETTERSPLUS" around the top and a mixtape
  * at its heart: what you say or write here is kept, and played back to you a year on. It sits still, fades in when it appears and gives a small press when `bump` changes or it is tapped.
  * It takes the old bunny's place and size, so every page that had one keeps its layout.
  */
@@ -140,7 +140,7 @@ const Emblem = memo(function Emblem({ mood = 'happy', size, bump, entrance = tru
   ) : (
     // A real cassette, lying a little crooked like it was put down on the page.
     <Animated.View style={[{ transform: [{ rotate: '-4deg' }] }, animStyle]}>
-      <Cassette width={s} title="LookBack" detail="C·365" spinning={spinning} />
+      <Cassette width={s} title="Lettersplus" detail="C·365" spinning={spinning} />
     </Animated.View>
   );
   const box = [{ width: s, height: icon ? height : s * CASSETTE_RATIO, alignItems: 'center' as const, justifyContent: 'center' as const }, style];
@@ -154,7 +154,7 @@ const Emblem = memo(function Emblem({ mood = 'happy', size, bump, entrance = tru
         }}
         style={box}
         accessibilityRole="button"
-        accessibilityLabel="LookBack cassette"
+        accessibilityLabel="Lettersplus cassette"
         accessibilityHint="Plays the tape for a moment"
         hitSlop={sizes.hitSlop}
       >
@@ -192,7 +192,7 @@ const ClassicBuddy = memo(function ClassicBuddy({ mood = 'happy', size, accent, 
   const blink = useSharedValue(0);
   const tilt = useSharedValue(0);
   const squish = useSharedValue(0);
-  const bow = accent ?? colors.amber;
+  const bow = accent ?? colors.gilt;
   const peek = mood === 'peek';
   const height = peek ? s * PEEK_SHARE : s;
   const blinkPose = BLINKS[mood];

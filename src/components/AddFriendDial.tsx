@@ -4,6 +4,7 @@ import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { mixHex, useTheme, withAlpha } from '../theme';
+import { CountMark } from './ChatterParts';
 import { usePageActive } from './PageActive';
 import { PressableScale } from './PressableScale';
 import { BarButton, BarCapsule, BarCard, HAND_TAIL, useInkCard, type BarSlot } from './Screen';
@@ -42,22 +43,19 @@ const ROUND = 48;
 
 /** The count on a choice's icon and on the Add friend button (friend requests waiting). */
 function CountBadge({ count }: { count: number }) {
-  const { colors, typography } = useTheme();
   if (count <= 0) return null;
   return (
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={{ position: 'absolute', top: -6, right: -8, minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10,
-        backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.paperWhite }}>
-      <Text style={[typography.small, { color: colors.onPrimary, fontSize: 12, lineHeight: 15, fontVariant: ['lining-nums'] }]}>{count > 99 ? '99+' : String(count)}</Text>
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', top: -6, right: -8 }}>
+      <CountMark count={count} />
     </View>
   );
 }
 
 /**
  * `slot`: a labelled "Add friend" capsule there instead of the round button (Chat, beside Search). `badge`: friend
- * requests waiting, shown on the button so they're seen without opening it.
+ * requests waiting, shown on the button so they're seen without opening it. `away`: it steps aside where it stands (Search is stretching over its place).
  */
-export function AddFriendDial({ bottom, choices, slot, badge = 0 }: { bottom: number; choices: readonly Choice[]; slot?: BarSlot; badge?: number }) {
+export function AddFriendDial({ bottom, choices, slot, badge = 0, away = false }: { away?: boolean; bottom: number; choices: readonly Choice[]; slot?: BarSlot; badge?: number }) {
   const theme = useTheme();
   const bar = useInkCard();
   const { colors, typography, spacing } = theme;
@@ -79,6 +77,10 @@ export function AddFriendDial({ bottom, choices, slot, badge = 0 }: { bottom: nu
     return () => back.remove();
   }, [open, reduced, reveal]);
 
+  const aside = useSharedValue(0);
+  useEffect(() => { aside.set(withTiming(Number(away), { duration: reduced ? 0 : away ? 90 : 220, easing: EASE_OUT })); }, [away, reduced, aside]);
+  const asideStyle = useAnimatedStyle(() => ({ opacity: 1 - aside.get() }));
+
   const veil = useAnimatedStyle(() => ({ opacity: reveal.get() }));
   const sheet = useAnimatedStyle(() => {
     const p = reveal.get();
@@ -95,7 +97,7 @@ export function AddFriendDial({ bottom, choices, slot, badge = 0 }: { bottom: nu
 
   return (
     // Above a search button stacked over it (zIndex 20): opened, its veil and choices cover that button.
-    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 30 }]}>
+    <Animated.View pointerEvents={away ? 'none' : 'box-none'} accessibilityElementsHidden={away} importantForAccessibility={away ? 'no-hide-descendants' : 'auto'} style={[StyleSheet.absoluteFill, { zIndex: 30 }, asideStyle]}>
       <Animated.View pointerEvents={open ? 'auto' : 'none'} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.deskDeep, 0.73) }, veil]}>
         <Pressable onPress={() => setOpen(false)} style={StyleSheet.absoluteFill} />
@@ -128,7 +130,7 @@ export function AddFriendDial({ bottom, choices, slot, badge = 0 }: { bottom: nu
         )}
         {open ? null : <CountBadge count={badge} />}
       </PressableScale>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -159,8 +161,8 @@ function Tile({ choice, rank, onPick, style }: { choice: Choice; rank: 0 | 1 | 2
       {`${rank === 0 ? choice.label : choice.short}${HAND_TAIL}`}
     </Text>
   );
-  const detail = rank === 2 ? null : (
-    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={[typography.small, { color: bar.muted, fontSize: 13, lineHeight: 17, fontStyle: 'italic', alignSelf: 'stretch' }]}>
+  const detail = rank === 2 || !choice.detail ? null : (
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={[typography.fine, { color: bar.muted, fontStyle: 'italic', alignSelf: 'stretch' }]}>
       {`${choice.detail}${HAND_TAIL}`}
     </Text>
   );

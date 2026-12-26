@@ -251,7 +251,7 @@ export class GiftAssembler {
   }
 }
 
-/** A knock nobody's phone answered within this long: their LookBack is closed, so the page is sealed for them. */
+/** A knock nobody's phone answered within this long: their Lettersplus is closed, so the page is sealed for them. */
 export const KNOCK_UNHEARD_MS = 4000;
 /** Their phone heard it and is asking them: wait this long for their Accept before sealing it instead. */
 export const KNOCK_ASKING_MS = 60_000;

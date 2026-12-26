@@ -36,6 +36,8 @@ export interface Entry {
   voiceText?: string | null;
   /** Friends mentioned on this page ("with Anitha"). */
   mentions?: Mention[];
+  /** Never stored: the name on a partner's letter shown among yours in Love view (lib/loveLetters.ts). */
+  from?: string;
   reply: string | null;
   repliedAt: string | null;
 }

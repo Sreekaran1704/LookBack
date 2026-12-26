@@ -4,13 +4,13 @@
  * through notifyMemory, and the download bar runs 0 → 100% in a few seconds and then reads "ready".
  */
 import * as Crypto from 'expo-crypto';
-import { receiveSampleChat } from '../data/social/postman';
+import { noticesUp, receiveSampleChat } from '../data/social/postman';
 import { memoryPreview } from '../lib/notices';
 import { notifyMemory, showDownload } from '../notifications/live';
 import { sharingRepository } from '../data/sharingRepository';
 import { SAMPLE_FRIEND_ID, seedSampleFriend } from './seedFriend';
 
-/** Soon, while LookBack is still in front: React Native pauses JS timers once the app leaves the screen. */
+/** Soon, while Lettersplus is still in front: React Native pauses JS timers once the app leaves the screen. */
 const DELAY_MS = 1500;
 
 /** Sam must exist for the notification to have a name and a face. */
@@ -30,7 +30,7 @@ export function samSendsMessages(): void {
   const steps = [
     () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'text', id: first, at: at(), text: firstText }),
     () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'voice', id: `seed-msg-${Crypto.randomUUID()}`, at: at(), ms: 12_000, wave: [], ext: 'm4a' }),
-    () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'song', id: `seed-msg-${Crypto.randomUUID()}`, at: at(), song: { id: 'seed-song', title: 'A little sample song', artist: 'LookBack demo', art: '', preview: 'https://audio-ssl.itunes.apple.com/lookback-sample.m4a', startMs: 0, clipMs: 15000, line: 'this one is ours' } }),
+    () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'song', id: `seed-msg-${Crypto.randomUUID()}`, at: at(), song: { id: 'seed-song', title: 'A little sample song', artist: 'Lettersplus demo', art: '', preview: 'https://audio-ssl.itunes.apple.com/lookback-sample.m4a', startMs: 0, clipMs: 15000, line: 'this one is ours' } }),
     () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'text', id: `seed-msg-${Crypto.randomUUID()}`, at: at(), text: 'never shown', opens: new Date(Date.now() + 2 * 86_400_000).toISOString() }),
     () => receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'sticker', id: `seed-msg-${Crypto.randomUUID()}`, at: at(), sticker: '1f973' }),
     // Sam's own first message, answered: 'me' from Sam's side.
@@ -53,4 +53,14 @@ export function downloadDemo(): void {
     if (p < 1) setTimeout(tick, 250);
   };
   tick();
+}
+
+/** What a push from Sam brings while Lettersplus is closed (index.ts), through the real receive path. */
+export async function samWakesYou(what: string): Promise<void> {
+  await ensureSam();
+  const id = Crypto.randomUUID();
+  const at = new Date().toISOString();
+  if (what === 'ask' || what === 'miss') await receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'couple', id, at, act: what });
+  else await receiveSampleChat(SAMPLE_FRIEND_ID, { kind: 'text', id, at, text: 'Are you still up?' });
+  await noticesUp();
 }

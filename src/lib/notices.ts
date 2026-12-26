@@ -1,5 +1,5 @@
 /**
- * What LookBack's live notifications say (pure, tested): a friend's message or memory, a model downloading, and what
+ * What Lettersplus's live notifications say (pure, tested): a friend's message or memory, a model downloading, and what
  * a playing song or voice shows on the lock screen. Warm and short, never the words of a gift that's still wrapped.
  */
 import { countdown } from './chat';
@@ -50,9 +50,9 @@ export function friendTitle(name: string, kind: 'Message' | 'Memory'): string {
   return kind === 'Message' ? `${name} sent you a message` : `${name} gave you a memory`;
 }
 
-/** A memory (a page) a friend gave you: "💌 A page from December 4". */
+/** A memory (a page) a friend gave you: "💌 A letter from December 4". */
 export function memoryPreview(displayDate: string): string {
-  return `💌 A page from ${displayDate}`;
+  return `💌 A letter from ${displayDate}`;
 }
 
 /** Where tapping a friend's notification goes (expo-router path behind the app's scheme). */
@@ -65,9 +65,9 @@ export type DownloadStage = { progress: number } | 'done' | 'failed';
 /** A model download's notification: title, line and percent (-1 = no bar). */
 export function downloadNotice(what: string, size: string, stage: DownloadStage): { title: string; text: string; percent: number; ongoing: boolean } {
   if (stage === 'done') return { title: `${what} is ready`, text: 'All on your phone. Nothing you say leaves it.', percent: -1, ongoing: false };
-  if (stage === 'failed') return { title: `${what} didn't download`, text: 'Check your connection and try again in You.', percent: -1, ongoing: false };
+  if (stage === 'failed') return { title: `${what} didn't download`, text: 'Check your connection and try again in You → Settings.', percent: -1, ongoing: false };
   const percent = Math.max(0, Math.min(100, Math.floor(stage.progress * 100)));
-  return { title: `Downloading ${what}`, text: `${percent}% of ${size} · keep LookBack open`, percent, ongoing: true };
+  return { title: `Downloading ${what}`, text: `${percent}% of ${size} · keep Lettersplus open`, percent, ongoing: true };
 }
 
 /**
@@ -82,6 +82,6 @@ export function shouldRedraw(last: { percent: number; at: number } | null, perce
 /** The lock screen's words for a voice note: a friend's message, or your own page. */
 export function voiceNowPlaying(from: { friend: string } | { day: string }): { title: string; artist: string } {
   return 'friend' in from
-    ? { title: `Voice message from ${from.friend}`, artist: 'LookBack' }
-    : { title: `Your voice note · ${from.day}`, artist: 'LookBack' };
+    ? { title: `Voice message from ${from.friend}`, artist: 'Lettersplus' }
+    : { title: `Your voice note · ${from.day}`, artist: 'Lettersplus' };
 }

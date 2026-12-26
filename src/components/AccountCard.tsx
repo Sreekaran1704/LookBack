@@ -1,176 +1,77 @@
-import { useEffect, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
-import { accountRepository, backupRepository, type AccountStatus, type BackupStatus } from '../data';
-import { formatDisplayDate, toLocalDate } from '../lib/dates';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useState } from 'react';
+import { Text, View } from 'react-native';
+import { useAccount } from '../hooks/useAccount';
+import { deleteAccountWords } from '../lib/farewells';
 import { useTheme } from '../theme';
-import { SectionLabel } from './ListParts';
 import { AppleSignInButton } from './AppleSignIn';
-import { CardTitle, Help, Row } from './CardParts';
+import { BackupCard } from './BackupCard';
+import { PillButton } from './Buttons';
 import { ConfirmSheet } from './ConfirmSheet';
-import { HardwareButton } from './Hardware';
-import { Panel } from './Screen';
-import { useStatusPill } from './StatusPill';
+import { FarewellSheet } from './FarewellSheet';
+import { ListGroup, ListRow } from './ListParts';
+import { ProblemLine } from './ProblemLine';
+import { useAccountUsername } from './UsernameField';
 
 /**
- * Your account: connect Google once for the Drive backup and for being findable; on iPhone, or sign in with Apple to be
- * findable and add Drive on its own. Back up now; disconnect; delete the sharing account.
+ * Your account, in the order it matters: how safe your letters are, who you are signed in as (and only if it's so, that friends can't reach you), and last,
+ * the two ways out.
  */
 export function AccountCard() {
   const { colors, spacing, typography, sizes } = useTheme();
-  const statusPill = useStatusPill();
-  const [account, setAccount] = useState<AccountStatus | null>(null);
-  const [backup, setBackup] = useState<BackupStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [askDisconnect, setAskDisconnect] = useState(false);
-  const [askDelete, setAskDelete] = useState(false);
-  useEffect(() => {
-    const load = () => {
-      accountRepository.getStatus().then(setAccount, () => undefined);
-      backupRepository.getStatus().then(setBackup, () => undefined);
-    };
-    load();
-    return accountRepository.subscribe(load);
-  }, []);
-  async function run(task: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await task();
-    } catch (error) {
-      Alert.alert("That didn't finish", error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-  const backUp = () =>
-    run(async () => {
-      const result = await backupRepository.syncNow();
-      statusPill.show(result.restored > 0 ? `Brought back ${result.restored}, ${result.total} safe in Drive` : `${result.total} memories safe in Drive`);
-    });
-  const connect = () =>
-    run(async () => {
-      if (!(await accountRepository.connect())) return;
-      const result = await backupRepository.syncNow();
-      statusPill.show(`Connected · ${result.total} memories safe in Drive`);
-    });
-  const connectApple = () =>
-    run(async () => {
-      if (await accountRepository.connectApple()) statusPill.show('Signed in · your friends can find you');
-    });
-  const connectDrive = () =>
-    run(async () => {
-      if (!(await accountRepository.connectDrive())) return;
-      const result = await backupRepository.syncNow();
-      statusPill.show(`Drive connected · ${result.total} memories safe`);
-    });
-  const apple = account?.provider === 'apple';
-  const last = backup?.lastBackupAt ? formatDisplayDate(toLocalDate(new Date(backup.lastBackupAt))) : 'not yet';
-  const sheets = (
-    <>
-      <ConfirmSheet
-        visible={askDisconnect}
-        title={apple ? 'Sign out?' : 'Disconnect Google?'}
-        message="Backups stop and people can't give you pages. Your diary, your Drive folder and the pages you were given all stay."
-        confirmLabel="Disconnect"
-        confirmIcon="unlink-outline"
-        onCancel={() => setAskDisconnect(false)}
-        onConfirm={() => {
-          setAskDisconnect(false);
-          void run(() => accountRepository.disconnect());
-        }}
-      />
-      <ConfirmSheet
-        visible={askDelete}
-        title="Delete your sharing account?"
-        message="Your diary and backup stay. Friends will need to add you again."
-        confirmLabel="Delete"
-        confirmIcon="trash-outline"
-        onCancel={() => setAskDelete(false)}
-        onConfirm={() => {
-          setAskDelete(false);
-          void run(() => accountRepository.deleteAccount());
-        }}
-      />
-    </>
-  );
-  // Signed in: three sections, each under its own heading (it was one long card): who you are, the backup, and the
-  // buttons that end things, together at the foot.
-  if (account && (account.email || account.findable)) {
-    return (
-      <View style={{ gap: spacing.sm }}>
-        <SectionLabel title="Signed in" />
-        <Panel seed="account-who">
-          {/* The address goes under its label: beside it, a long one squeezed the label onto two lines. */}
-          <View style={{ minHeight: sizes.rowHeight, justifyContent: 'center' }}>
-            <Text style={[typography.print, { color: colors.ink }]}>{apple ? 'Signed in with Apple' : 'Signed in with Google'}</Text>
-            {account.email ? (
-              <Text numberOfLines={1} style={[typography.handSmall, { color: colors.inkMuted }]}>{account.email}</Text>
-            ) : null}
+  const me = useAccount();
+  const { account, doing, signedIn } = me;
+  const { name: username } = useAccountUsername();
+  const [asking, setAsking] = useState<'leave' | 'delete' | null>(null);
+  if (!account || !me.words) return null;
+  const apple = account.provider === 'apple';
+  const lost = signedIn && !account.findable;
+  if (!signedIn) {
+    return account.available ? (
+      <View style={{ gap: spacing.lg }}>
+        {account.googleAvailable ? <BackupCard me={me} /> : null}
+        {account.appleAvailable ? (
+          <View style={{ gap: spacing.md }}>
+            <Text style={[typography.caption, { color: colors.onDeskMuted }]}>Apple lets friends write to you. It keeps no copy of your letters.</Text>
+            <AppleSignInButton onPress={() => void me.connectApple()} disabled={!!doing} />
           </View>
-          <Row label="Friends can send you pages" divider>
-            <Text style={[typography.printItalic, { color: colors.ink }]}>{account.findable ? 'yes' : 'not now'}</Text>
-          </Row>
-          {account.findable ? null : (
-            <View style={{ gap: spacing.sm, paddingTop: spacing.md }}>
-              {account.googleAvailable ? <HardwareButton label={busy ? 'Connecting…' : 'Connect again'} icon="logo-google" tone="primary" onPress={connect} disabled={busy} /> : null}
-              {account.appleAvailable ? <AppleSignInButton onPress={connectApple} disabled={busy} /> : null}
-            </View>
-          )}
-        </Panel>
-
-        <View style={{ height: spacing.lg }} />
-        <SectionLabel title="Backup" />
-        <Panel seed="account-backup">
-          <Row label="Last backup">
-            <Text style={[typography.printItalic, { color: colors.ink }]}>{busy ? 'working…' : account.driveAccount ? last : 'off'}</Text>
-          </Row>
-          <Help>
-            {account.driveAccount
-              ? `Backed up daily to “${backup?.folder ?? 'LookBack'}” in your Google Drive.`
-              : `Add Drive for a private backup of your diary.`}
-          </Help>
-          {account.driveAccount ? (
-            <HardwareButton label={busy ? 'Saving…' : 'Back up now'} icon="cloud-upload-outline" tone="primary" onPress={backUp} disabled={busy} />
-          ) : account.googleAvailable ? (
-            <HardwareButton label={busy ? 'Connecting…' : 'Add Drive'} icon="logo-google" tone="primary" onPress={connectDrive} disabled={busy} />
-          ) : null}
-        </Panel>
-
-        <View style={{ height: spacing.lg }} />
-        <SectionLabel title="Manage" />
-        <Panel seed="account-manage">
-          <View style={{ gap: spacing.sm }}>
-            <HardwareButton label={apple ? 'Sign out' : 'Disconnect'} icon="unlink-outline" tone="danger" onPress={() => setAskDisconnect(true)} disabled={busy} />
-            <HardwareButton label="Delete sharing account" icon="trash-outline" tone="danger" onPress={() => setAskDelete(true)} disabled={busy} />
-          </View>
-        </Panel>
-        {sheets}
+        ) : null}
       </View>
-    );
+    ) : <Text style={[typography.caption, { color: colors.onDeskMuted }]}>Signing in isn’t switched on in this build yet.</Text>;
   }
   return (
-    <Panel seed="account">
-      <CardTitle icon={apple ? 'logo-apple' : account?.appleAvailable ? 'person-circle-outline' : 'logo-google'} title={account?.appleAvailable ? 'Your account' : 'Google account'} />
-      {!account ? null : account.available ? (
-        <>
-          <Help>
-            {account.appleAvailable
-              ? `Google backs up your diary to your Drive and lets friends send you pages. Apple is for friends only; add Drive later.`
-              : `Backs up your diary to your own Drive and lets friends send you pages.`}
-          </Help>
-          {account.googleAvailable ? <HardwareButton label={busy ? 'Connecting…' : 'Connect Google'} icon="logo-google" tone="primary" onPress={connect} disabled={busy} /> : null}
-          {account.appleAvailable ? (
-            <>
-              <View style={{ height: spacing.sm }} />
-              <AppleSignInButton onPress={connectApple} disabled={busy} />
-            </>
-          ) : null}
-          <View style={{ height: spacing.sm }} />
-        </>
-      ) : (
-        <Help>Signing in isn&apos;t switched on in this build yet.</Help>
-      )}
-      {sheets}
-    </Panel>
+    <View style={{ gap: spacing.xxl }}>
+      {account.googleAvailable ? <BackupCard me={me} quiet={lost} /> : null}
+      <View style={{ gap: spacing.md }}>
+        <ListGroup plain title={apple ? 'Signed in with Apple' : 'Signed in with Google'}>
+          <ListRow label={account.email ?? (username ? `@${username}` : 'Your account')} />
+        </ListGroup>
+        {/* Said only when it's so: a yes nobody asked about is noise. */}
+        {lost ? (
+          <>
+            <ProblemLine>Friends can’t reach you right now.</ProblemLine>
+            {account.appleAvailable && apple
+              ? <AppleSignInButton onPress={() => void me.connectApple()} disabled={!!doing} />
+              : <PillButton large tone="dark" icon="logo-google" label={doing === 'google' ? 'Signing in…' : 'Sign in again'} busy={doing === 'google'} disabled={!!doing} onPress={() => void me.connectGoogle()} />}
+          </>
+        ) : null}
+      </View>
+      <ListGroup plain>
+        <ListRow label={apple ? 'Sign out' : 'Disconnect Google'} onPress={doing ? undefined : () => setAsking('leave')} />
+        <ListRow danger label="Delete my sharing account" onPress={doing ? undefined : () => setAsking('delete')}
+          right={<Ionicons name="trash-outline" size={sizes.iconSmall + 2} color={colors.warn} />} />
+      </ListGroup>
+      <ConfirmSheet
+        visible={asking === 'leave'}
+        title={apple ? 'Sign out?' : 'Disconnect Google?'}
+        message="Backups stop and friends can’t reach you until you’re back. Everything on this phone and in your Drive stays."
+        confirmLabel={apple ? 'Sign out' : 'Disconnect'}
+        confirmIcon="unlink-outline"
+        onCancel={() => setAsking(null)}
+        onConfirm={() => { setAsking(null); void me.disconnect(); }}
+      />
+      <FarewellSheet visible={asking === 'delete'} words={deleteAccountWords(username)} onCancel={() => setAsking(null)}
+        onConfirm={() => { setAsking(null); void me.deleteAccount(); }} />
+    </View>
   );
 }

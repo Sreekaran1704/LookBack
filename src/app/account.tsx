@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router } from '../lib/router';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { DiaryDock } from '../components/DiaryDock';

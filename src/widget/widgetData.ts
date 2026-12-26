@@ -1,12 +1,24 @@
+import { PixelRatio } from 'react-native';
+import type { WidgetInfo } from 'react-native-android-widget';
+import type { Drawn } from '../components/ComicPanel';
+import { portraitArtUri } from '../components/scrapbook/portraitImage';
 import { entriesRepository, settingsRepository, widgetPhoto } from '../data';
-import { sharingRepository } from '../data/sharingRepository';
+import { sharingRepository, type Person } from '../data/sharingRepository';
+import { exchange, talkWhen, type TalkFacts } from '../lib/chatter';
+import { defaultPortrait, parsePortrait } from '../lib/portrait';
+import { latestGiven } from '../lib/sentStatus';
 import { addDays, formatMonthDay, matchesOnThisDay, toLocalDate, yearProgress } from '../lib/dates';
 import { formatVoiceMs } from '../lib/voice';
 import { cassetteStyle, makeTheme } from '../theme';
-import type { PersonWidgetProps } from './PersonWidget';
+import { comicColors } from '../theme/comic';
+import { widgetComicFit } from '../theme/fit';
+import { widgetThing } from './comicThing';
+import type { PersonWidgetProps, WidgetFigure } from './PersonWidget';
 import type { TodayWidgetProps } from './TodayWidget';
 
 const WORDS_LIMIT = 220;
+/** What a chat shows (the rest are ticks and signals). */
+const SHOWN = new Set(['text', 'voice', 'song', 'sticker', 'gif', 'image']);
 
 /** Everything the Today widget shows, read through the repositories (it runs without the app open). */
 export async function loadTodayWidget(now: Date = new Date()): Promise<TodayWidgetProps> {
@@ -40,54 +52,39 @@ export async function loadTodayWidget(now: Date = new Date()): Promise<TodayWidg
   };
 }
 
-/** "just now", "2h ago", "yesterday", "3 days ago", "Nov 14". */
-export function sinceLabel(iso: string, now: Date = new Date()): string {
-  const ms = now.getTime() - new Date(iso).getTime();
-  const min = Math.round(ms / 60000);
-  if (min < 2) return 'just now';
-  if (min < 60) return `${min}m ago`;
-  const h = Math.round(min / 60);
-  if (h < 24) return `${h}h ago`;
-  const days = Math.round(h / 24);
-  if (days === 1) return 'yesterday';
-  if (days < 7) return `${days} days ago`;
-  return formatMonthDay(toLocalDate(new Date(iso)));
+const portrait = (who: Drawn, size: number): WidgetFigure => ({ ...who, picture: portraitArtUri(parsePortrait(who.portrait) ?? defaultPortrait(who.name), null, '2 -3 60 60', Math.round(size * PixelRatio.get())) });
+
+/** Whose widget it is: whoever was picked for it, else the one pinned from their page, else whoever you last talked with. Null when there's nobody. */
+async function personFor(widgetId: number): Promise<Person | null> {
+  const [picked, pinned, people, latest] = await Promise.all([settingsRepository.getWidgetPeople(), settingsRepository.getWidgetPerson(), sharingRepository.people(), sharingRepository.latestMessages()]);
+  const find = (id: string | null | undefined) => people.find((p) => p.id === id) ?? null;
+  const talked = [...latest.values()].sort((a, b) => (a.at < b.at ? 1 : -1))[0]?.personId;
+  return find(picked[widgetId]) ?? find(pinned) ?? find(talked) ?? people[0] ?? null;
 }
 
-/**
- * The "From your person" widget: the newest page from the person picked for it on their page in Shared (or, until
- * someone is picked, whoever gave you something last).
- */
-export async function loadPersonWidget(now: Date = new Date()): Promise<PersonWidgetProps> {
-  const [letters, people, look, pinned] = await Promise.all([
-    sharingRepository.letters(),
-    sharingRepository.people(),
-    settingsRepository.getLook(),
-    settingsRepository.getWidgetPerson(),
-  ]);
+/** Everything the friend widget shows: the same exchange as on Chatter's card, read without the app open. */
+export async function loadPersonWidget({ widgetId, width, height, screenInfo }: WidgetInfo, now: Date = new Date()): Promise<PersonWidgetProps> {
+  const [person, look, profile] = await Promise.all([personFor(widgetId), settingsRepository.getLook(), settingsRepository.getProfile()]);
   const theme = makeTheme(look);
-  const newest = [...letters].sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1));
-  const personId = pinned ?? newest[0]?.senderId ?? people[0]?.id ?? null;
-  const letter = personId ? (newest.find((l) => l.senderId === personId) ?? null) : null;
-  const person = people.find((p) => p.id === personId) ?? null;
-  const name = person?.name ?? letter?.senderName ?? null;
-  const photo = letter?.photoPath ? await widgetPhoto(letter.photoPath) : null;
-  return {
-    personId,
-    name,
-    letter: letter
-      ? {
-          id: letter.id,
-          words: letter.body.trim().slice(0, WORDS_LIMIT),
-          photo,
-          voiceLabel: letter.voicePath ? `${letter.voiceTitle || 'their voice'} · ${formatVoiceMs(letter.voiceMs)}` : null,
-          since: sinceLabel(letter.receivedAt, now),
-          unread: !letter.openedAt,
-          day: formatMonthDay(letter.memoryDate),
-        }
-      : null,
-    paper: theme.paper,
-    dark: theme.dark,
-    cassette: cassetteStyle(look.cassette),
+  const ink = comicColors(theme.colors.desk, theme.dark);
+  const scale = screenInfo?.fontScale ?? 1;
+  const me = { name: profile.name || 'you', portrait: profile.portrait ?? null };
+  const base = { width, height, ink, dark: theme.dark, cassette: cassetteStyle(look.cassette) };
+  const alone = widgetComicFit(width, height, scale, false);
+  if (!person) return { ...base, fit: alone, them: null, you: portrait(me, alone.them), theirs: null, yours: null, thing: null, when: '', open: false };
+  const [messages, latest, unread, given, letters] = await Promise.all([
+    sharingRepository.messages(person.id), sharingRepository.latestMessages(), sharingRepository.unreadMessages(), sharingRepository.given(person.id), sharingRepository.letters(),
+  ]);
+  const theirLetters = letters.filter((l) => l.senderId === person.id);
+  const last = [...theirLetters].sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1))[0];
+  const facts: TalkFacts = {
+    id: person.id, addedAt: person.addedAt, reach: person.friends ? 'yes' : 'waiting', message: latest.get(person.id) ?? null, given: latestGiven(given),
+    received: last ? { receivedAt: last.receivedAt, memoryDate: last.memoryDate } : null, unread: theirLetters.filter((l) => !l.openedAt).length + (unread.get(person.id) ?? 0),
   };
+  const { theirs, yours } = exchange(facts, messages.filter((m) => SHOWN.has(m.kind) && m.state !== 'scheduled'), now);
+  const words = widgetComicFit(width, height, scale, false, theirs?.words.length);
+  const out = theirs?.thing ? widgetComicFit(width, height, scale, true) : words;
+  const thing = theirs?.thing ? await widgetThing(theirs, width, out, theme, ink).catch(() => null) : null;
+  const fit = thing ? out : words;
+  return { ...base, fit, them: { id: person.id, ...portrait(person, fit.them) }, you: portrait(me, fit.you), theirs, yours, thing, when: talkWhen(theirs?.at ?? yours?.at ?? null, now), open: person.friends };
 }

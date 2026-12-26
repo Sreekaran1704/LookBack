@@ -14,7 +14,7 @@ const TITLES: Record<KeepsakeKind, string> = { diary: 'Gilt diary', cupboard: 'M
 /** What one part is, for each kind (the reveal says "the 5th hour mark"). */
 const PART: Record<KeepsakeKind, string> = { diary: 'gilt stud', cupboard: 'hour mark', portrait: 'pearl' };
 /** Where a placed keepsake lives. */
-const HOME: Record<KeepsakeKind, string> = { diary: 'on its diary’s spine', cupboard: 'on top of the cupboard', portrait: 'around your portrait' };
+const HOME: Record<KeepsakeKind, string> = { diary: 'on its diary’s spine', cupboard: 'on top of the cupboard', portrait: 'around your character' };
 
 /** The kind a month builds: they take turns, January a diary. */
 export function keepsakeKind(month: number): KeepsakeKind {

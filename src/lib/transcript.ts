@@ -87,3 +87,9 @@ export function canEditWords(localDate: string, fileTime: number | null, now: nu
   const recorded = fileTime == null ? dayEnd : Math.min(fileTime, dayEnd);
   return now < recorded + EDIT_WORDS_MS;
 }
+
+/** Spoken words go on after whatever is written: a space on the same line, none after a line of their own. */
+export function addSpokenWords(now: string, words: string): string {
+  if (!now.trim()) return words;
+  return /\n\s*$/.test(now) ? now.replace(/[ \t]+$/, '') + words : `${now.trimEnd()} ${words}`;
+}

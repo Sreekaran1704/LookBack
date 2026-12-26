@@ -2,7 +2,7 @@
  * Paints the app's material textures into ./assets/textures (run: node scripts/make-textures.mjs):
  * - wood.png: a dark walnut board, grain running across, for the desk at the foot of every page.
  * - paper.png: a tileable sheet texture (fibres, specks, soft mottling) laid over every paper surface (pages, cards,
- *   polaroids) as a faint overlay.
+ *   polaroids) as a faint overlay; paper-plain.png is the same without its brown, for Pearl.
  * - leather.png: tileable pebbled leather grain, overlaid on leather controls.
  * Noise is computed here (seeded value noise), then encoded with CanvasKit (already installed with react-native-skia).
  */
@@ -160,6 +160,9 @@ const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
     px[i * 4 + 3] = clamp(Math.min(1, alpha[i]) * 255);
   }
   save(N, N, px, 'paper.png');
+  // The same sheet without its brown, for a paper that has no color of its own (Pearl).
+  for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = clamp((px[i] + px[i + 1] + px[i + 2]) / 3);
+  save(N, N, px, 'paper-plain.png');
 }
 
 // ─── Leather: tileable pebble grain (cells with dark creases between them and a lit top on each). ───

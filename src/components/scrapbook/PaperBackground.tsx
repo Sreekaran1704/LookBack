@@ -1,8 +1,7 @@
 import { Canvas, ColorMatrix, drawAsImage, FractalNoise, Group, Image as SkiaImage, ImageSVG, LinearGradient, Path, RadialGradient, Rect, Skia, vec, type SkImage } from '@shopify/react-native-skia';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { PixelRatio, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
-import { useCoupleView } from '../../hooks/useCouple';
-import { washiTile, WASHI_TILE_SHARE } from '../../theme/washiPrint';
+import { washiPressed, WASHI_TILE_SHARE } from '../../theme/washiPrint';
 import { COLUMN_DP } from '../../theme/layout';
 import { mulberry32 } from '../../lib/seeded';
 import { mixHex } from '../../theme/yearColors';
@@ -49,6 +48,8 @@ const BINDING_W = 26;
 const BINDING_SHADE = 0.16;
 /** How much of a year's color tints the page inside that year's diary. */
 const DESK_WASH = 0.22;
+/** Less by lamplight, where a strong hue glows over a whole page. */
+const DESK_WASH_NIGHT = 0.12;
 
 /**
  * Each paper (color, pattern, tone, size) is painted once into an image and shared by every page that uses it.
@@ -79,6 +80,9 @@ function grainMatrix(hex: string, strength: number): number[] {
   return [0, 0, 0, 0, c[0] ?? 0, 0, 0, 0, 0, c[1] ?? 0, 0, 0, 0, 0, c[2] ?? 0, strength, 0, 0, 0, -strength * 0.45];
 }
 
+/** A year's page: the desk with a little of the year's color in it (the opening diary's last page turns into exactly this). */
+export const washedDesk = (desk: string, wash: string, dark: boolean) => mixHex(desk, wash, dark ? DESK_WASH_NIGHT : DESK_WASH);
+
 /**
  * Textured paper drawn with Skia: base color, grid/dots/lines, cloudy mottling and fine grain.
  * A `desk` background is the page itself: cream paper in light mode, black paper (pale grain and
@@ -94,7 +98,7 @@ export const PaperBackground = memo(function PaperBackground({ variant = 'grid',
   };
   const { width, height } = size;
   const midnight = theme.dark && desk;
-  const washed = desk && wash ? mixHex(colors.desk, wash, DESK_WASH) : undefined;
+  const washed = desk && wash ? washedDesk(colors.desk, wash, theme.dark) : undefined;
 
   const base =
     color ??
@@ -164,10 +168,10 @@ export const PaperBackground = memo(function PaperBackground({ variant = 'grid',
     return path.detach();
   }, [variant, width, height]);
 
-  // Couple view: the paper's washi print over the whole page.
+  // Love view: the paper's doodles pressed into the whole page, without ink.
   const couple = theme.couple;
-  const heartsOn = useCoupleView() && !!couple;
-  const tile = useMemo(() => (heartsOn && couple ? Skia.SVG.MakeFromString(washiTile(couple.paper, couple.print, couple.printOpacity)) : null), [heartsOn, couple]);
+  const heartsOn = !!couple;
+  const tile = useMemo(() => (heartsOn && couple ? Skia.SVG.MakeFromString(washiPressed(couple.paper, base, couple.pressed.lit, couple.pressed.shade)) : null), [heartsOn, couple, base]);
   const tileSize = Math.round(Math.min(width, COLUMN_DP) * WASHI_TILE_SHARE);
   const heartLayer = tile && width > 0 && tileSize > 0 ? (
     <Group>
@@ -184,7 +188,7 @@ export const PaperBackground = memo(function PaperBackground({ variant = 'grid',
   const grainStrength = midnight ? opacity.grainDark : opacity.grainLight;
   const grainBoost = midnight ? GRAIN_BOOST_BLACK : GRAIN_BOOST_PAPER;
 
-  const key = [base, variant, desk, midnight, heartsOn && couple ? `washi-${couple.paper}-${couple.print}-${couple.printOpacity}` : '', Math.round(width), Math.round(height), patternColor, grainColor, grainStrength].join('|');
+  const key = [base, variant, desk, midnight, heartsOn && couple ? `pressed-${couple.paper}` : '', Math.round(width), Math.round(height), patternColor, grainColor, grainStrength].join('|');
   const [painted, setPainted] = useState<{ key: string; image: SkImage } | null>(null);
   const [failedKey, setFailedKey] = useState<string>();
   const cached = paperCache.get(key);
@@ -278,9 +282,11 @@ export const PaperBackground = memo(function PaperBackground({ variant = 'grid',
 
   const waiting = waitForTexture && !image && failedKey !== key;
   return (
-    <View style={[StyleSheet.absoluteFill, waiting && { backgroundColor: base }, style]} onLayout={onLayout} pointerEvents="none">
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: base }, style]} onLayout={onLayout} pointerEvents="none">
       {width > 0 && !waiting ? (
-        <Canvas style={StyleSheet.absoluteFill}>
+        // A new canvas for a new sheet: one covered by another page isn't redrawn on Android, so it came back in the old color (Love view
+        // ending while Settings was open left the main pages pink under normal cards).
+        <Canvas key={key} style={StyleSheet.absoluteFill}>
           {image ? <SkiaImage image={image} x={0} y={0} width={width} height={height} fit="fill" /> : layers}
         </Canvas>
       ) : null}

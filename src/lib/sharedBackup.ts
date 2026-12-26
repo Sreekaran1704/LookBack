@@ -5,7 +5,7 @@
  * leave it alone. Pure module (no React Native imports), tested in __tests__/sharedBackup.test.ts.
  *
  * Merging is a union: a page kept on either side is kept, unless either side threw it away (`removed`, e.g. replaced
- * by a newer version of the same day from the same person). Nothing here ever touches LookBack's own server.
+ * by a newer version of the same day from the same person). Nothing here ever touches Lettersplus's own server.
  */
 
 import { isSampleId } from './sampleIds';
@@ -130,7 +130,7 @@ export function buildShared(o: { letters: readonly SharedLetter[]; given: readon
 /** Reads `shared.json`; anything malformed is skipped rather than failing the whole backup. */
 export function parseShared(json: string): SharedManifest {
   const raw = JSON.parse(json) as Partial<Record<keyof SharedManifest, unknown>> | null;
-  if (!raw || typeof raw.version !== 'number') throw new Error('Not a LookBack shared-pages backup.');
+  if (!raw || typeof raw.version !== 'number') throw new Error('Not a Lettersplus shared-pages backup.');
   const list = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((x) => x && typeof x === 'object') : []);
   const letters: SharedLetter[] = list(raw.letters)
     .filter((l) => str(l.id) && ID.test(l.id) && str(l.senderId) && str(l.memoryDate) && str(l.receivedAt))

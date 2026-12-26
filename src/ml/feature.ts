@@ -4,7 +4,7 @@
  * after any page changes). Turning it off stops the worker and deletes the model. The row in You (`ModelFeatureRow`)
  * shows the download's progress and how much work is left.
  *
- * Only in front: once LookBack leaves the screen the work stops after the page in hand and the model is freed (Whisper
+ * Only in front: once Lettersplus leaves the screen the work stops after the page in hand and the model is freed (Whisper
  * is ~510 MB; Google Play limits background memory, 1 GB on a 4 GB phone), and it picks up again on coming back.
  */
 import { AppState } from 'react-native';

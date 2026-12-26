@@ -1,0 +1,84 @@
+/* Both pages of the site. The app's Pearl paper: white by day, the same paper by lamplight. Colors are the app's own (src/theme). */
+@font-face { font-family: Title; src: url(title-italic.woff2) format('woff2'); font-style: italic; font-weight: 600; font-display: swap; }
+@font-face { font-family: Title; src: url(label.woff2) format('woff2'); font-style: normal; font-weight: 600; font-display: swap; }
+@font-face { font-family: Print; src: url(text.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Hand; src: url(hand.woff2) format('woff2'); font-display: swap; }
+
+:root {
+  color-scheme: light dark;
+  --page: #EFECEC; --title: #24242D; --text: #242123; --quiet: #555253; --rule: #24212329;
+  --fill: #272633; --on-fill: #EFECEC;
+  --letter: #FBFBFB; --letter-ink: #242123; --hand: #23304A; --line: #2421231F;
+  --envelope: #2C2A33; --envelope-deep: #1E1C23; --fold: #DDD8E6; --wax: #71002B; --wax-light: #9A2450;
+  --shade: 24, 22, 28;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #16191E; --title: #ECE8E8; --text: #DDD8CE; --quiet: #ACA69C; --rule: #DDD8CE24;
+    --fill: #DDCCB2; --on-fill: #21170B;
+    --letter: #D0D0D0; --envelope: #C4C3C2; --envelope-deep: #AFAEAD; --fold: #24212373;
+    --shade: 0, 0, 0;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--text); font: 1.125rem/1.6 Print, Georgia, serif; font-variant-numeric: lining-nums; }
+main, header, footer { max-width: 66rem; margin: 0 auto; padding-inline: clamp(1.25rem, 5vw, 3rem); }
+h1, h2 { font-family: Title, Georgia, serif; font-style: italic; font-weight: 600; color: var(--title); line-height: 1.1; margin: 0; text-wrap: balance; }
+p, ul { margin: 0; }
+strong { font-family: Title, Georgia, serif; font-weight: 600; font-size: 1.06em; line-height: 1; color: var(--title); }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 2px solid var(--title); outline-offset: 4px; border-radius: 4px; }
+code { font-size: 0.86em; }
+
+.brand { display: inline-flex; align-items: center; gap: 0.7rem; padding-block: 0.4rem; margin-block: 1.25rem; text-decoration: none; font: italic 600 1.4rem/1 Title, Georgia, serif; color: var(--title); }
+.brand img { width: 2.5rem; height: 2.5rem; border-radius: 0.6rem; display: block; }
+
+/* Home: what it is, and the thing itself. */
+.open { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: clamp(2rem, 6vw, 5rem); padding-block: clamp(1rem, 5vw, 4rem) clamp(3.5rem, 9vw, 7rem); }
+.open h1 { font-size: clamp(2.6rem, 5.1vw, 4rem); line-height: 1.02; }
+.open h1 span { display: block; }
+.open p { max-width: 30rem; margin-top: 1.25rem; font-size: 1.25rem; }
+.open .was { font-size: 1rem; color: var(--quiet); }
+.button { display: inline-block; margin-top: 2rem; padding: 0.95rem 1.6rem; border-radius: 0.8rem; background: linear-gradient(150deg, rgba(255,255,255,.13), rgba(255,255,255,0) 55%) var(--fill); color: var(--on-fill); text-decoration: none; font: 600 1.25rem/1.2 Title, Georgia, serif; box-shadow: 0 1px 2px rgba(var(--shade), .3), 0 8px 20px rgba(var(--shade), .2); transition: transform .16s ease-out; }
+.button:active { transform: scale(.97); }
+
+.post { position: relative; width: 100%; max-width: 27rem; margin-inline: auto; aspect-ratio: 1 / 1.08; container-type: inline-size; }
+.letter { position: absolute; left: 4%; top: 0; width: 76%; height: 80%; padding: 8cqw 5cqw 0 10cqw; rotate: -2.5deg; border-radius: 1cqw 2cqw 2cqw 1cqw; color: var(--letter-ink);
+  background: linear-gradient(90deg, transparent 7cqw, var(--line) 7cqw, var(--line) calc(7cqw + 1px), transparent calc(7cqw + 1px)), repeating-linear-gradient(transparent 0 calc(8cqw - 1px), var(--line) calc(8cqw - 1px) 8cqw) 0 -1.9cqw, var(--letter);
+  box-shadow: 0 1px 2px rgba(var(--shade), .2), 0 14px 34px rgba(var(--shade), .2); }
+.letter .date { margin: 0; font: 3.8cqw/8cqw Print, Georgia, serif; }
+.letter .words { margin: 0; font: 6.4cqw/8cqw Hand, cursive; color: var(--hand); }
+.envelope { position: absolute; right: 0; bottom: 0; width: 74%; rotate: 4deg; filter: drop-shadow(0 2px 2px rgba(var(--shade), .3)) drop-shadow(0 16px 22px rgba(var(--shade), .32)); }
+.envelope svg { display: block; width: 100%; height: auto; }
+
+.inside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(2rem, 6vw, 5rem); padding: 0; list-style: none; }
+.inside li { padding-block: 1.6rem; border-top: 1px solid var(--rule); }
+.inside h2 { font-size: 1.75rem; margin-bottom: 0.4rem; }
+.private { padding-block: clamp(3rem, 8vw, 6rem); max-width: 40rem; }
+.private h2 { font-size: clamp(2.1rem, 5vw, 3rem); margin-bottom: 1rem; }
+
+footer { padding-block: 1.75rem 3rem; color: var(--quiet); font-size: 1rem; }
+footer nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.75rem; border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+footer a { padding-block: 0.6rem; }
+
+/* The privacy policy: one column to read. */
+.read { max-width: calc(39rem + 2 * clamp(1.25rem, 5vw, 3rem)); margin-inline: auto; padding-bottom: 3rem; }
+.read h1 { font-size: clamp(2.6rem, 8vw, 3.75rem); margin-top: clamp(1rem, 5vw, 3rem); }
+.read h2 { font-size: 1.95rem; margin: 3.25rem 0 0.9rem; }
+.read p + p, .read ul + p, .read p + ul { margin-top: 1rem; }
+.read .sub { margin: 0.9rem 0 2.25rem; font-size: 1rem; color: var(--quiet); }
+.read ul { padding-left: 1.15rem; } .read li + li { margin-top: 0.7rem; } .read li::marker { color: var(--quiet); }
+.read a { overflow-wrap: anywhere; }
+
+@media (max-width: 46rem) {
+  .open, .inside { grid-template-columns: minmax(0, 1fr); }
+  .post { max-width: 22rem; }
+}
+/* Once, as the page opens: the letter is sealed and comes to lie over its own words. */
+@media (prefers-reduced-motion: no-preference) {
+  .envelope { animation: laid .9s cubic-bezier(.2, .7, .2, 1) .15s backwards; }
+  @keyframes laid { from { opacity: 0; translate: 14% 16%; rotate: 11deg; } }
+}
+@media print { .post, .button, footer { display: none; } }

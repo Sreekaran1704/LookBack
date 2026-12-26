@@ -1,11 +1,11 @@
 import { AppState } from 'react-native';
 import {
-  accept, ask, canMiss, cancelAsk, comeBack, coupleNotice, decline, end, endsAt, askExpires, hear, mergeCouple, settle, NO_COUPLE,
+  accept, ask, bringUp, canMiss, cancelAsk, comeBack, coupleNotice, decline, end, endsAt, askExpires, hear, mergeCouple, putOff, settle, NO_COUPLE,
   type Couple, type CoupleAct, type CoupleStep, type CoupleView,
 } from '../../lib/couple';
 import { toLocalDate } from '../../lib/dates';
 import { isSampleId } from '../../lib/sampleIds';
-import { notifyCouple } from '../../notifications/live';
+import { clearCoupleNotice, notifyCouple } from '../../notifications/live';
 import { backupRepository } from '../backupRepository';
 import { entriesRepository } from '../entriesRepository';
 import { settingsRepository } from '../settingsRepository';
@@ -59,7 +59,7 @@ async function finish(partner: string, at: string): Promise<void> {
   // removing each other: you stay friends, and a later removal by one of you alone deletes nothing.)
   await sharingRepository.purgeHistory(partner, at);
   await entriesRepository.dropMention(partner);
-  // Your Drive too, straight away (not at the next daily backup); retried each time LookBack opens until it's done.
+  // Your Drive too, straight away (not at the next daily backup); retried each time Lettersplus opens until it's done.
   backupRepository.syncUrgently();
 }
 
@@ -67,7 +67,7 @@ async function notice(kind: NonNullable<CoupleStep['notice']>, from: string): Pr
   const person = await sharingRepository.person(from);
   const name = person?.name ?? 'Someone';
   const { title, body } = coupleNotice(kind, name);
-  const url = kind === 'ask' ? 'yearbook:///shared' : kind === 'miss' ? `yearbook:///person/${encodeURIComponent(from)}` : 'yearbook:///';
+  const url = kind === 'ask' || kind === 'miss' ? `yearbook:///person/${encodeURIComponent(from)}${kind === 'ask' ? '?invite=1' : ''}` : 'yearbook:///';
   await notifyCouple({ personId: from, name, portrait: person?.portrait ?? null, title, text: body, url }).catch(() => undefined);
 }
 
@@ -86,10 +86,31 @@ export function cancelCoupleAsk(): Promise<void> {
 
 /** Activate, on their request in Chat. */
 export function acceptCouple(from: string): Promise<void> {
-  return serial(async () => apply(accept(await readCouple(), from, new Date())));
+  return serial(async () => {
+    await apply(accept(await readCouple(), from, new Date()));
+    const c = await readCouple();
+    const today = toLocalDate();
+    // A letter sealed before you said yes was written to yourself: it stays yours until you turn "For Sam" on.
+    if (c.status === 'together' && !c.privateDays.includes(today) && (await entriesRepository.getByDate(today))) {
+      await save({ ...c, privateDays: [...c.privateDays, today] });
+    }
+  });
 }
 
-/** Not now. */
+/** Not now: it waits on their profile. */
+export function putOffCouple(from: string): Promise<void> {
+  return serial(async () => {
+    await apply(putOff(await readCouple(), from));
+    clearCoupleNotice(from);
+  });
+}
+
+/** Back at the top of the conversation. */
+export function bringUpCouple(from: string): Promise<void> {
+  return serial(async () => apply(bringUp(await readCouple(), from)));
+}
+
+/** No. */
 export function declineCouple(from: string): Promise<void> {
   return serial(async () => apply(decline(await readCouple(), from)));
 }
@@ -138,7 +159,8 @@ export function missYou(): Promise<boolean> {
     const now = new Date();
     if (!canMiss(c, now)) return false;
     await save({ ...c, lastMiss: now.toISOString() });
-    await sendChat(c.partner, { kind: 'couple', act: 'miss' });
+    // Not waited for: with a slow network nothing you press here may hang on it (the message is kept and tried again by itself).
+    void sendChat(c.partner, { kind: 'couple', act: 'miss' }).catch(() => undefined);
     return true;
   });
 }
@@ -155,13 +177,17 @@ export function setPageJustForMe(day: string, justForMe: boolean): Promise<void>
 
 // ---- what you hear, and time passing
 
-/** A signal from their phone (postman's keepChat). */
-export function heardCouple(from: string, act: CoupleAct, at: string): Promise<void> {
+/** A signal from their phone (postman's keepChat). True when it changed something between you. */
+export function heardCouple(from: string, act: CoupleAct, at: string): Promise<boolean> {
   return serial(async () => {
     const step = hear(await readCouple(), from, act, at, new Date());
     await apply(step);
     if (step?.notice) await notice(step.notice, from);
+    // Taken back: nothing is left to answer, on the lock screen either.
+    if (step && act === 'cancel') clearCoupleNotice(from);
     if (step?.notice === 'yes') void givePartnerToday();
+    // Something happened that the conversation can tell (not an end that just deleted it).
+    return !!step && !step.ended;
   });
 }
 
@@ -213,10 +239,19 @@ export async function givePartnerToday(): Promise<void> {
 export function startCouple(): () => void {
   const unsubscribe = entriesRepository.subscribe(() => {
     if (giveTimer) clearTimeout(giveTimer);
-    giveTimer = setTimeout(() => void givePartnerToday().catch(() => undefined), 4000);
+    giveTimer = setTimeout(() => {
+      giveTimer = null;
+      void givePartnerToday().catch(() => undefined);
+    }, 4000);
   });
   const appState = AppState.addEventListener('change', (state) => {
     if (state === 'active') void settleCouple();
+    // Leaving Lettersplus right after sealing: Android stops the timer, and today's letter would wait here until you're back.
+    if (state === 'background' && giveTimer) {
+      clearTimeout(giveTimer);
+      giveTimer = null;
+      void givePartnerToday().catch(() => undefined);
+    }
   });
   void readCouple().then(armClock);
   void settleCouple();

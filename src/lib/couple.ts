@@ -16,7 +16,7 @@
  * `Couple` record and applies what it hears with `hear`; both work out the same end from the same messages.
  */
 
-import { addDays, isLeapYear, parseLocalDate, type LocalDate } from './dates';
+import { addDays, isLeapYear, parseLocalDate, toLocalDate, type LocalDate } from './dates';
 
 /** What one phone tells the other. */
 export type CoupleAct = 'ask' | 'cancel' | 'yes' | 'no' | 'taken' | 'end' | 'back' | 'miss';
@@ -35,6 +35,8 @@ export type CoupleView = 'couple' | 'normal';
 export interface CoupleAsk {
   from: string;
   at: string;
+  /** You said Not now: it no longer asks on Chatter, but waits beside their name in the chat and on their profile until it runs out. */
+  later?: true;
 }
 
 export interface Couple {
@@ -83,8 +85,8 @@ export function parseCouple(json: string | null | undefined): Couple {
   const ending = by && e && isIso(e.at) ? { by, at: e.at } : null;
   const asks = Array.isArray(raw.asks)
     ? (raw.asks as unknown[]).flatMap((a) => {
-      const x = a as { from?: unknown; at?: unknown } | null;
-      return x && typeof x.from === 'string' && ID.test(x.from) && isIso(x.at) ? [{ from: x.from.toLowerCase(), at: x.at }] : [];
+      const x = a as { from?: unknown; at?: unknown; later?: unknown } | null;
+      return x && typeof x.from === 'string' && ID.test(x.from) && isIso(x.at) ? [{ from: x.from.toLowerCase(), at: x.at, ...(x.later === true ? { later: true as const } : {}) }] : [];
     }).slice(-20)
     : [];
   const t = raw.taken as { id?: unknown; at?: unknown } | null | undefined;
@@ -138,7 +140,21 @@ export function accept(c: Couple, from: string, now: Date): CoupleStep | null {
   return { next: { ...c, status: 'together', partner: id, since: now.toISOString(), ending: null, asks: [], taken: null, view: 'couple' }, send: { to: id, act: 'yes' } };
 }
 
-/** You press Not now. They aren't told in words (their switch just goes back to off). */
+/** You press Not now: nothing is answered, so nothing is sent. It waits on their profile, where a yes still works. */
+export function putOff(c: Couple, from: string): CoupleStep | null {
+  const id = from.toLowerCase();
+  if (!c.asks.some((a) => a.from === id && !a.later)) return null;
+  return { next: { ...c, asks: c.asks.map((a) => (a.from === id ? { ...a, later: true as const } : a)) } };
+}
+
+/** You slide it off their profile back into the conversation: it asks there again. */
+export function bringUp(c: Couple, from: string): CoupleStep | null {
+  const id = from.toLowerCase();
+  if (!c.asks.some((a) => a.from === id && a.later)) return null;
+  return { next: { ...c, asks: c.asks.map((a) => (a.from === id ? { from: a.from, at: a.at } : a)) } };
+}
+
+/** You say no, on their profile. They aren't told in words (their switch just goes back to off). */
 export function decline(c: Couple, from: string): CoupleStep | null {
   const id = from.toLowerCase();
   if (!c.asks.some((a) => a.from === id)) return null;
@@ -235,6 +251,13 @@ export function mergeCouple(local: Couple, remote: Couple | null): Couple {
   return (remote.updatedAt ?? '') > (local.updatedAt ?? '') ? remote : local;
 }
 
+/** Minutes until the next Miss you can go, never less than 1 while there is a wait. */
+export function missWait(lastMiss: string | null, now: Date): number {
+  if (!lastMiss) return 0;
+  const left = new Date(lastMiss).getTime() + MISS_GAP_MS - now.getTime();
+  return left > 0 ? Math.min(MISS_GAP_MS / 60_000, Math.ceil(left / 60_000)) : 0;
+}
+
 /** Whether Miss you can be sent now. */
 export function canMiss(c: Couple, now: Date): boolean {
   if (c.status !== 'together') return false;
@@ -289,6 +312,33 @@ export function letterWeek(sent: readonly LocalDate[], got: readonly LocalDate[]
   });
 }
 
+/** What Love letters are, for someone meeting them: one line under the name on You, then the whole of it before anyone is asked. One thought a line. */
+export const LOVE_LINE = 'Share your letters with the one you love';
+export const LOVE_MEANS = [
+  'Each letter you seal goes to the one you love that same day, and theirs comes to you.',
+  'Home becomes just the two of you. Your other letters are hidden, never deleted.',
+  'Nothing is shared until they say yes.',
+] as const;
+/** The same, told to the one who is asked. */
+export const loveAskMeans = (name: string) => `Say yes and each letter you seal goes to ${name} that same day, and theirs comes to you. Any day can stay yours alone.`;
+
+/**
+ * What the stamps you strike together say: a stamp is one coin, and each of you strikes half of it by sealing that day's letter. The run
+ * when there is one, otherwise what stands or what to do; a run of none is never announced.
+ */
+export function togetherWords(streak: number, today: LetterDay, name: string): { headline: string; support: string } {
+  const support = today === 'both' ? 'Today’s is whole'
+    : today === 'mine' ? `${name}’s letter makes it whole`
+    : today === 'theirs' ? 'Seal yours to make it whole'
+    : streak > 0 ? 'Both write today to keep it going'
+    : `Half from you, half from ${name}`;
+  const headline = streak > 0 ? `${streak} ${streak === 1 ? 'day' : 'days'} in a row`
+    : today === 'mine' ? 'Your half is struck'
+    : today === 'theirs' ? `${name}’s half is struck`
+    : 'Two letters make one';
+  return { headline, support };
+}
+
 /** Whole years together if today is your anniversary (Feb 29 shows on Feb 28 in other years), else 0. */
 export function anniversaryYears(since: LocalDate, today: LocalDate): number {
   const s = parseLocalDate(since);
@@ -300,20 +350,59 @@ export function anniversaryYears(since: LocalDate, today: LocalDate): number {
 }
 
 /** What a couple notification says, by what happened. `name`: the other person's. */
+/**
+ * What the conversation says about Love letters, where it happened ("Sam invited you to Love letters"). Null for what isn't said: that they answered Not now
+ * (they'd be told off for it), that they already write with someone, or a Miss you.
+ */
+export function coupleLine(act: string, mine: boolean, name: string): string | null {
+  switch (act) {
+    case 'ask': return mine ? `You invited ${name} to Love letters` : `${name} invited you to Love letters`;
+    case 'cancel': return mine ? 'You took your invitation back' : `${name} took the invitation back`;
+    case 'yes': return mine ? 'You said yes to Love letters' : `${name} said yes to Love letters`;
+    case 'end': return mine ? 'You ended Love letters' : `${name} ended Love letters`;
+    case 'back': return mine ? 'You came back to Love letters' : `${name} came back to Love letters`;
+    case 'miss': return mine ? `You miss ${name}` : `${name} misses you`;
+    default: return null;
+  }
+}
+
+/** Told once: the same thing said again on the same day with nothing between (Miss you, an invitation sent twice) leaves only the last. */
+export function toldOnce<T extends { kind: string; line: string; at: string }>(thread: readonly T[]): T[] {
+  return thread.filter((it, i) => {
+    const next = thread[i + 1];
+    return !(it.kind === 'love' && next?.kind === 'love' && next.line === it.line && toLocalDate(new Date(next.at)) === toLocalDate(new Date(it.at)));
+  });
+}
+
+/** Their last Miss you, if it came today; `answered` once you have told them the same since. */
+export function missedToday(moments: readonly LoveMoment[], lastMiss: string | null, today: LocalDate): { at: string; answered: boolean } | null {
+  const last = moments.filter((m) => !m.mine && m.act === 'miss').map((m) => m.at).sort().at(-1);
+  if (!last || toLocalDate(new Date(last)) !== today) return null;
+  return { at: last, answered: !!lastMiss && lastMiss > last };
+}
+
+export interface LoveMoment { id: string; act: string; mine: boolean; at: string }
+/** Those moments in one conversation, with an invitation that still waits but came before the phone kept them. */
+export function loveMoments(kept: readonly LoveMoment[], c: Couple, personId: string): LoveMoment[] {
+  const waiting = c.asks.find((a) => a.from === personId);
+  if (!waiting || kept.some((m) => !m.mine && m.act === 'ask' && m.at >= waiting.at)) return [...kept];
+  return [...kept, { id: `ask-${waiting.at}`, act: 'ask', mine: false, at: waiting.at }];
+}
+
 export function coupleNotice(kind: NonNullable<CoupleStep['notice']> | 'ended', name: string): { title: string; body: string } {
   switch (kind) {
     case 'ask':
-      return { title: `💞 ${name} asked you to be in couple mode`, body: 'Open Chat to answer' };
+      return { title: `💞 ${name} invited you to Love letters`, body: 'Say yes and you read each other’s letters' };
     case 'yes':
-      return { title: `💞 You and ${name} are a couple`, body: 'Your portraits are together on Home' };
+      return { title: `💞 You and ${name} are a couple`, body: 'Your characters are together on Home' };
     case 'end':
-      return { title: `💔 ${name} is breaking up with you`, body: `Couple mode ends in ${ENDING_DAYS} days unless they come back` };
+      return { title: `💔 ${name} is breaking up with you`, body: `Love letters end in ${ENDING_DAYS} days unless they come back` };
     case 'back':
       return { title: `💞 ${name} came back`, body: 'You’re still a couple' };
     case 'miss':
       return { title: `💞 ${name} is missing you`, body: 'Show them some love' };
     case 'ended':
-      return { title: `💔 Couple mode with ${name} has ended`, body: 'What you shared has been deleted' };
+      return { title: `💔 Love letters with ${name} have ended`, body: 'What you shared has been deleted' };
   }
 }
 

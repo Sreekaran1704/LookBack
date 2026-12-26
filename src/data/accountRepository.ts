@@ -7,7 +7,7 @@ import { GoogleOneTapSignIn } from 'react-native-nitro-google-signin';
 import { settingsRepository } from './settingsRepository';
 import { socialClient, socialConfigured } from './social/client';
 import { forgetAlerts } from './social/alerts';
-import { startPostman, stopPostman } from './social/postman';
+import { bringChatsHere, keepChatsHere, stopPostman } from './social/postman';
 import { overOurApp } from '../device/away';
 
 /**
@@ -89,7 +89,7 @@ export const accountRepository = {
     if (!credential.identityToken) throw new Error("Apple didn't send a sign-in. Try again.");
     const { data, error } = await socialClient.auth.signInWithIdToken({ provider: 'apple', token: credential.identityToken, nonce });
     if (error) throw error;
-    await startPostman().catch(() => undefined);
+    await bringChatsHere().catch(() => undefined);
     // Apple gives the name only the first time: use it if the diary has none yet.
     const given = credential.fullName?.givenName;
     const profile = await settingsRepository.getProfile();
@@ -122,12 +122,19 @@ export const accountRepository = {
     if (socialClient && identity.idToken && current?.user.app_metadata.provider !== 'apple') {
       const { error } = await socialClient.auth.signInWithIdToken({ provider: 'google', token: identity.idToken, nonce });
       if (error) throw error;
-      await startPostman().catch(() => undefined);
+      await bringChatsHere().catch(() => undefined);
     }
     const profile = await settingsRepository.getProfile();
     if (!profile.name && identity.user.givenName) await settingsRepository.setProfile({ name: identity.user.givenName.slice(0, 24) }, { quiet: true });
     changes.emit();
     return email;
+  },
+
+  /** Signs your account out everywhere but on this phone: another phone keeps its letters, and loses the chats within the hour. */
+  async signOutOtherPhones(): Promise<void> {
+    const { error } = (await socialClient?.auth.signOut({ scope: 'others' })) ?? { error: null };
+    if (error) throw error;
+    keepChatsHere();
   },
 
   /** Disconnects (Google and Apple): no more backups, and phones can't find you. Your diary and kept pages stay on this phone. */
@@ -141,7 +148,7 @@ export const accountRepository = {
   },
 
   /**
-   * Deletes your sharing account on LookBack's server (your sign-in, push address and nearby name), then disconnects.
+   * Deletes your sharing account on Lettersplus's server (your sign-in, push address and nearby name), then disconnects.
    * Your diary, your Drive folder and the pages you were given stay. Connecting again makes a new account, so people
    * who had you need to add you again.
    */
@@ -160,7 +167,7 @@ export const accountRepository = {
         }
         if (!code) throw new Error("Apple didn't confirm. Try again.");
         const { error } = await socialClient.functions.invoke('apple-revoke', { body: { code } });
-        if (error) throw new Error("Couldn't reach Apple to sign you out of LookBack. Try again.");
+        if (error) throw new Error("Couldn't reach Apple to sign you out of Lettersplus. Try again.");
       }
       await stopPostman().catch(() => undefined);
       const { error } = await socialClient.rpc('delete_my_account');

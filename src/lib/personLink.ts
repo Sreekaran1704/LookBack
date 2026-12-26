@@ -1,5 +1,5 @@
 /**
- * The link that adds you to someone's LookBack, shown as a QR code: yearbook://add?u=<account id>&n=<name>&k=<phone
+ * The link that adds you to someone's Lettersplus, shown as a QR code: yearbook://add?u=<account id>&n=<name>&k=<phone
  * key>. It carries only who you are (never a memory), so it's safe to show or send anywhere. The phone key lets their
  * phone check that pages really come from yours (lib/identity.ts); a link from an older app has none. Pure (no React Native imports), tested in
  * __tests__/personLink.test.ts.

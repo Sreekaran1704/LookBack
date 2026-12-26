@@ -1,15 +1,17 @@
-import { router, useIsFocused, usePathname } from 'expo-router';
+import { useIsFocused, usePathname } from 'expo-router';
+import { router } from '../../lib/router';
 import { TabList, TabTrigger, useTabsWithChildren } from 'expo-router/ui';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import PagerView, { type PagerViewProps } from 'react-native-pager-view';
 import Animated, { useEvent, useReducedMotion } from 'react-native-reanimated';
 import { PageActiveProvider } from '../../components/PageActive';
 import { ThemeHold } from '../../components/ThemeProvider';
-import { useHideWhenCovered } from '../../components/Covered';
+import { useHideWhenCovered, usePictureWhileMoving } from '../../components/Covered';
 import { pagerPosition, registerPager } from '../../components/pagerPosition';
 import { selectHaptic } from '../../lib/haptics';
 import { useTheme } from '../../theme';
+import { whenRouterReady } from '../../lib/whenRouterReady';
 
 /** The bar's pages, left to right. */
 const PAGES = [
@@ -25,6 +27,8 @@ type PagePath = (typeof PAGES)[number]['path'];
  * only knows the pages you have visited, so they are preloaded first.
  */
 const WARM_UP_MS = 4000;
+/** Longer than the pager's own slide to a page. */
+const SLIDE_DONE_MS = 700;
 
 const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
 
@@ -49,6 +53,7 @@ export default function TabsLayout() {
   const reduced = useReducedMotion();
   // Not painted under a page that has opened over it (see `useHideWhenCovered`).
   const coveredStyle = useHideWhenCovered(true);
+  const picture = usePictureWhileMoving();
   // Only a bar page moves the pager. While a diary or a memory is open on top, the path is that page's,
   // and the pager stays where it was.
   const tabIndex = indexOfPath(pathname);
@@ -95,10 +100,23 @@ export default function TabsLayout() {
     return () => registerPager(null);
   }, []);
 
+  // Once, and only while these pages are in front: asked for under an open page, the router built a whole second set of them ahead, whose own
+  // warm-up built the next, every 4 seconds for as long as that page was open (2026-12-25: a hitch each time, and in the middle of Love view's opening).
+  const warm = useRef(false);
   useEffect(() => {
-    const t = setTimeout(() => PAGES.forEach((page) => router.prefetch(page.path as PagePath)), WARM_UP_MS);
-    return () => clearTimeout(t);
-  }, []);
+    if (!pagerFocused || warm.current) return;
+    let cancel: (() => void) | null = null;
+    const t = setTimeout(() => {
+      cancel = whenRouterReady(() => {
+        warm.current = true;
+        PAGES.forEach((page) => router.prefetch(page.path as PagePath));
+      });
+    }, WARM_UP_MS);
+    return () => {
+      clearTimeout(t);
+      cancel?.();
+    };
+  }, [pagerFocused]);
 
   // The bar (or a back press) changed the page: slide there.
   useEffect(() => {
@@ -107,6 +125,9 @@ export default function TabsLayout() {
     selected.current = index;
     if (reduced) pager.current?.setPageWithoutAnimation(index);
     else pager.current?.setPage(index);
+    // Moved by a link while a page lay over it, the pager reports no scroll: once it rests, the bar's highlight is put where the page is.
+    const t = setTimeout(() => { if (!moving.current) pagerPosition.set(shown.current); }, SLIDE_DONE_MS);
+    return () => clearTimeout(t);
   }, [index, reduced]);
 
   // Frame by frame on the UI thread: where the pages are, for the bar's highlight.
@@ -143,10 +164,10 @@ export default function TabsLayout() {
           const descriptor = route ? descriptors[route.key] : undefined;
           const active = i === tabIndex;
           return (
-            <View key={page.name} collapsable={false} accessibilityElementsHidden={!active}
+            <Animated.View key={page.name} collapsable={false} animatedProps={active ? picture : undefined} accessibilityElementsHidden={!active}
               importantForAccessibility={active ? 'auto' : 'no-hide-descendants'} style={[styles.fill, { backgroundColor: colors.desk }]}>
               {descriptor ? <PageActiveProvider active={active}><ThemeHold live={active && pagerFocused}>{descriptor.render()}</ThemeHold></PageActiveProvider> : null}
-            </View>
+            </Animated.View>
           );
         })}
       </AnimatedPagerView>

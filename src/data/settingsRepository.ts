@@ -1,9 +1,11 @@
+import { parsePhoneLog, type PhoneLog } from '../lib/phoneKeys';
+import { readReport, type Seen } from '../lib/weather';
 import { createChangeEmitter } from './changes';
 import { getDb } from './db';
 import { readBirthday } from '../lib/birthday';
 import { parseCouple, type Couple } from '../lib/couple';
 import { parsePortrait } from '../lib/portrait';
-import { parseLook, type Look } from '../theme/papers';
+import { FIRST_LOOK, parseLook, type Look } from '../theme/papers';
 import type { ReminderSettings, BackupInfo } from './types';
 
 export const DEFAULT_REMINDER: ReminderSettings = { enabled: false, hour: 9, minute: 0 };
@@ -19,15 +21,22 @@ const KEY_ONBOARDED = 'onboarded';
 const KEY_BACKUP = 'backup';
 const KEY_AUTO_ACCEPT = 'pagesArriveByThemselves';
 const KEY_WIDGET_PERSON = 'widgetPerson';
+const KEY_WIDGET_PEOPLE = 'widgetPeople';
 const KEY_WHATS_NEW = 'whatsNewSeen';
 const KEY_ADD_BACK_DISMISSED = 'addBackDismissed';
 const KEY_LAUNCH_SOUND = 'launchSound';
 const KEY_LEFT_HANDED = 'leftHanded';
+const KEY_WINDOW_PLACE = 'windowPlace';
+/** The last weather report for the diaries' window (weatherRepository), as JSON. */
+const KEY_WEATHER_SEEN = 'weatherSeen';
 const KEY_USERNAME = 'username';
 const KEY_PROFILES_SEEN = 'profilesSeenAt';
+const KEY_PHONE_LOG = 'phoneLog';
+const KEY_TOLD_KEY = 'toldKey';
 const KEY_SHOW_KEEPSAKES = 'showKeepsakes';
 const KEY_VOICE_WORDS = 'voiceWords';
 const KEY_VOICE_TEXT_DECLINED = 'voiceTextDeclined';
+const KEY_LOVE_OPENED_ON = 'loveOpenedOn';
 const KEY_CHAT_SAVE_HINT = 'chatSaveHintSeen';
 /** Something was deleted that must leave Drive too: a backup is owed until one gets through. */
 const KEY_BACKUP_OWED = 'backupOwed';
@@ -84,10 +93,22 @@ export interface SettingsRepository {
   /** Floating round buttons sit on the left instead of the right. */
   getLeftHanded(): Promise<boolean>;
   setLeftHanded(on: boolean): Promise<void>;
+  /** Where the window's sky is seen from, to about 10 km, once the person allows it: only on this phone, never backed up. Null = the time zone's city. */
+  getWindowPlace(): Promise<{ lat: number; lon: number } | null>;
+  setWindowPlace(place: { lat: number; lon: number } | null): Promise<void>;
+  /** The last weather report (weatherRepository): only on this phone, never backed up. */
+  getWeatherSeen(): Promise<Seen | null>;
+  setWeatherSeen(seen: Seen): Promise<void>;
   /** Your username (social/usernames.ts), as last claimed or read from the server; '' when you have none. */
   getUsername(): Promise<string>;
   setUsername(name: string): Promise<void>;
   /** The server time of the newest friend profile this phone has read (social/usernames.ts profilesOf), or ''. */
+  /** When each friend moved to a new phone, and the keys they left behind (lib/phoneKeys.ts). */
+  getPhoneLog(): Promise<PhoneLog>;
+  setPhoneLog(log: PhoneLog): Promise<void>;
+  /** The phone key this phone last put behind your username; '' = never. */
+  getToldKey(): Promise<string>;
+  setToldKey(key: string): Promise<void>;
   getProfilesSeenAt(): Promise<string>;
   setProfilesSeenAt(at: string): Promise<void>;
   /** Voice memories written out in words on the phone (ml/voiceWords.ts); off until the person turns it on. */
@@ -96,6 +117,9 @@ export interface SettingsRepository {
   /** How many times the person said Not now to "Turn voice into text" when recording (asked until twice). */
   getVoiceTextDeclined(): Promise<number>;
   setVoiceTextDeclined(times: number): Promise<void>;
+  /** The last day (local date) Love view's opening played: it plays once a day. */
+  getLoveOpenedOn(): Promise<string | null>;
+  setLoveOpenedOn(day: string): Promise<void>;
   /** The chat's one-time hint ("hold a message to react or save it to today's page") has been seen. */
   getChatSaveHintSeen(): Promise<boolean>;
   setChatSaveHintSeen(): Promise<void>;
@@ -107,7 +131,12 @@ export interface SettingsRepository {
   setShowKeepsakes(on: boolean): Promise<void>;
   /** Whose pages the "From your person" widget shows (null: whoever gave you something last). */
   getWidgetPerson(): Promise<string | null>;
+  /** Everyone's widget shows them from now on, whoever was picked for it. */
   setWidgetPerson(id: string | null): Promise<void>;
+  /** Who was picked when a widget was put on the home screen, by the widget's own number. */
+  getWidgetPeople(): Promise<Record<string, string>>;
+  /** `null` once that widget is gone. */
+  setWidgetFor(widgetId: number, id: string | null): Promise<void>;
   /** The last app version whose "What's new" was shown (null: never). */
   getWhatsNewSeen(): Promise<string | null>;
   setWhatsNewSeen(version: string): Promise<void>;
@@ -162,6 +191,15 @@ function createSqliteSettingsRepository(): SettingsRepository {
     emitter.emit();
   }
 
+  async function widgetPeople(): Promise<Record<string, string>> {
+    try {
+      const all: unknown = JSON.parse((await read(KEY_WIDGET_PEOPLE)) || '{}');
+      return all && typeof all === 'object' ? Object.fromEntries(Object.entries(all).filter((e): e is [string, string] => typeof e[1] === 'string')) : {};
+    } catch {
+      return {};
+    }
+  }
+
   async function getReminder(): Promise<ReminderSettings> {
     const db = await getDb();
     const row = await db.getFirstAsync<{ value: string }>(
@@ -211,6 +249,11 @@ function createSqliteSettingsRepository(): SettingsRepository {
     subscribeLook: lookChanges.subscribe,
     subscribeProfileEdits: profileEdits.subscribe,
     async getLook() {
+      const saved = await read(KEY_THEME);
+      if (saved || (await repo.getOnboarded())) return parseLook(saved);
+      // Someone new: saved at once, so the paper they start on stays theirs even if they never touch the picker.
+      const db = await getDb();
+      await db.runAsync('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', KEY_THEME, JSON.stringify(FIRST_LOOK));
       return parseLook(await read(KEY_THEME));
     },
     async setLook(look) {
@@ -261,12 +304,50 @@ function createSqliteSettingsRepository(): SettingsRepository {
     async setLeftHanded(on) {
       await write(KEY_LEFT_HANDED, on ? '1' : '0');
     },
+    async getWindowPlace() {
+      try {
+        const place: unknown = JSON.parse((await read(KEY_WINDOW_PLACE)) || 'null');
+        if (!place || typeof place !== 'object' || !('lat' in place) || !('lon' in place)) return null;
+        return typeof place.lat === 'number' && typeof place.lon === 'number' ? { lat: place.lat, lon: place.lon } : null;
+      } catch {
+        return null;
+      }
+    },
+    async setWindowPlace(place) {
+      await write(KEY_WINDOW_PLACE, place ? JSON.stringify(place) : '');
+    },
+    async getWeatherSeen() {
+      try {
+        const seen = JSON.parse((await read(KEY_WEATHER_SEEN)) || 'null') as Partial<Seen> | null;
+        const report = readReport({ current: seen?.report });
+        return report && typeof seen?.at === 'number' && typeof seen.lat === 'number' && typeof seen.lon === 'number' ? { at: seen.at, lat: seen.lat, lon: seen.lon, report } : null;
+      } catch {
+        return null;
+      }
+    },
+    async setWeatherSeen(seen) {
+      await write(KEY_WEATHER_SEEN, JSON.stringify(seen));
+    },
     async getUsername() {
       return (await read(KEY_USERNAME)) ?? '';
     },
     async setUsername(name) {
       if ((await read(KEY_USERNAME)) === name) return;
       await write(KEY_USERNAME, name);
+    },
+    async getPhoneLog() {
+      return parsePhoneLog(await read(KEY_PHONE_LOG));
+    },
+    async setPhoneLog(log) {
+      const db = await getDb();
+      await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', KEY_PHONE_LOG, JSON.stringify(log));
+    },
+    async getToldKey() {
+      return (await read(KEY_TOLD_KEY)) ?? '';
+    },
+    async setToldKey(key) {
+      const db = await getDb();
+      await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', KEY_TOLD_KEY, key);
     },
     async getProfilesSeenAt() {
       return (await read(KEY_PROFILES_SEEN)) ?? '';
@@ -281,6 +362,12 @@ function createSqliteSettingsRepository(): SettingsRepository {
     },
     async setVoiceTextDeclined(times) {
       await write(KEY_VOICE_TEXT_DECLINED, String(times));
+    },
+    async getLoveOpenedOn() {
+      return read(KEY_LOVE_OPENED_ON);
+    },
+    async setLoveOpenedOn(day) {
+      await write(KEY_LOVE_OPENED_ON, day);
     },
     async getChatSaveHintSeen() {
       return (await read(KEY_CHAT_SAVE_HINT)) === '1';
@@ -322,7 +409,15 @@ function createSqliteSettingsRepository(): SettingsRepository {
       return (await read(KEY_WIDGET_PERSON)) || null;
     },
     async setWidgetPerson(id) {
+      if (id) await write(KEY_WIDGET_PEOPLE, '{}');
       await write(KEY_WIDGET_PERSON, id ?? '');
+    },
+    getWidgetPeople: widgetPeople,
+    async setWidgetFor(widgetId, id) {
+      const all = await widgetPeople();
+      if (id) all[widgetId] = id;
+      else delete all[widgetId];
+      await write(KEY_WIDGET_PEOPLE, JSON.stringify(all));
     },
     async getWhatsNewSeen() {
       return (await read(KEY_WHATS_NEW)) || null;

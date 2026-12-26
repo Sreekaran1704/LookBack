@@ -1,208 +1,136 @@
-import { memo, useState, type ReactNode } from 'react';
+import { shelfFit } from '../../theme/fit';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
-import { seededRng } from '../../lib/seeded';
 import { useTheme } from '../../theme';
-import { withAlpha } from '../../theme/yearColors';
 import { Raster } from './Raster';
 import { Texture } from './Texture';
 import { useSvgId } from './shared';
+import { WindowCase } from './WindowCase';
+import type { Standing, WindowState } from '../../lib/windowLight';
 
 interface Props {
   /** What stands on each shelf, top shelf first: book spines, left to right. */
   shelves: ReactNode[][];
-  /** Sits at the right end of a shelf (a bookend). */
-  decor?: ReactNode;
-  /** Which shelf the decor stands on (top = 0); the bottom one unless given. */
-  decorShelf?: number;
+  /** Laid over the shelves, from the inside's top left corner (the charms, which can be carried from one to another). */
+  over?: ReactNode;
   width: number;
   /** Each shelf's least room above its board, top shelf first (an empty shelf for years to come keeps some height). */
   rowMins?: readonly number[];
+  /** The sky behind the case: its back is then a window, and the shelves are lit from it (needs `rowMins`). */
+  outside?: WindowState;
+  /** The sky's light, once painted (for what stands on the shelves). */
+  onSky?: (sky: [number, number, number]) => void;
+  /** Where the diaries stand, for their shadows. */
+  standing?: readonly Standing[];
 }
 
-/** Gap between books standing side by side on a shelf. */
-export const BOOK_GAP = 3;
-/** Room left on a shelf (each side) inside the side boards. */
-export const SHELF_INSET = 12;
-
-/** Thickness of the cupboard's side boards, the crown on top and each shelf. */
-export const CUPBOARD_FRAME = 14;
-const CROWN = 20;
-const SHELF = 15;
-/** For laying out: the crown on top, a shelf board, and the feet. */
-export const CROWN_H = CROWN;
-export const SHELF_BOARD = SHELF;
-const PLANKS = 4;
-const FOOT_W = 26;
-const FOOT_H = 12;
-export const CUPBOARD_FOOT = FOOT_H;
-const GRAIN_LIGHT = '#FFFFFF';
-const GRAIN_DARK = '#000000';
+const NOBODY: readonly Standing[] = [];
 
 /**
- * A small dark-walnut bookcase with open shelves; the year diaries stand on them upright, spines out. Drawn in code:
- * a back panel of vertical planks with wood grain, side boards, a crown on top, shelves whose front
- * edges catch the light and cast a soft shadow below, and two feet. The wood is drawn once and kept
- * as a texture, so it costs nothing while scrolling.
+ * The case the year diaries stand in, spines out (2026-12-23; it was a brown plank bookcase on every paper, and outweighed the diaries).
+ * Made of what the rest of the app is made of (`theme.shelf`): a frame of the theme's card paper with one fine metal rule, a quiet lining,
+ * and boards of that lining (no metal of their own: the frame's rule is the one metal line). The case only holds; the diaries are the strongest thing in it, day and lamplight.
  */
-export const Cupboard = memo(function Cupboard({ shelves, decor, decorShelf, width, rowMins }: Props) {
+export const Cupboard = memo(function Cupboard({ shelves, over, width, rowMins, outside, onSky, standing = NOBODY }: Props) {
   const theme = useTheme();
-  const { colors, spacing, radii } = theme;
-  const [height, setHeight] = useState(0);
-  const panelId = useSvgId('panel');
-  const shadeId = useSvgId('shade');
-
-  const innerW = width - CUPBOARD_FRAME * 2;
-  // Wavy grain lines on each back plank, seeded so they stay put.
-  const grain = (() => {
-    if (height <= 0) return [];
-    const rng = seededRng('cupboard-grain');
-    const plankW = innerW / PLANKS;
-    const lines: string[] = [];
-    for (let p = 0; p < PLANKS; p++) {
-      for (let k = 0; k < 3; k++) {
-        const x = CUPBOARD_FRAME + p * plankW + plankW * (0.2 + k * 0.3) + rng.range(-4, 4);
-        let d = `M ${x} ${CROWN}`;
-        for (let y = CROWN; y < height; y += 40) d += ` Q ${x + rng.range(-5, 5)} ${y + 20} ${x + rng.range(-2, 2)} ${y + 40}`;
-        lines.push(d);
-      }
-    }
-    return lines;
-  })();
+  const { spacing, radii, shelf, sizes } = theme;
+  const fit = useMemo(() => shelfFit(sizes.spineMax), [sizes.spineMax]);
+  const rule = fit.frame * 0.45;
+  const inner = width - fit.frame * 2;
+  const rows = useMemo(() => shelves.map((_, r) => {
+    const top = (rowMins ?? []).slice(0, r).reduce((sum, h) => sum + h + fit.board, 0);
+    return [top, top + (rowMins?.[r] ?? 0)] as const;
+  }), [shelves, rowMins, fit]);
+  const inside = (rows[rows.length - 1]?.[1] ?? 0) + fit.board;
 
   return (
-    <View style={{ width, paddingBottom: FOOT_H }}>
-      {/* The cupboard body, behind the diaries. */}
+    <View style={{ width, padding: fit.frame }}>
+      {/* The case itself, behind the diaries: still, so it is one texture. */}
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <Raster>
-          <View style={{ width, height: height + FOOT_H }}>
-            {height > 0 ? (
-              <>
-                {/* Feet. */}
-                {[spacing.lg, width - spacing.lg - FOOT_W].map((x) => (
-                  <View
-                    key={x}
-                    style={{
-                      position: 'absolute',
-                      left: x,
-                      top: height - 2,
-                      width: FOOT_W,
-                      height: FOOT_H + 2,
-                      backgroundColor: colors.woodDark,
-                      borderBottomLeftRadius: radii.card,
-                      borderBottomRightRadius: radii.card,
-                    }}
-                  />
-                ))}
-                <View
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    top: 0,
-                    width,
-                    height,
-                    borderRadius: radii.card,
-                    backgroundColor: colors.wood,
-                    borderWidth: 1.5,
-                    borderColor: colors.woodDeep,
-                    boxShadow: theme.shadow(colors.woodDeep, 1.6),
-                    overflow: 'hidden',
-                  }}
-                >
-                  <Texture kind="wood" opacity={0.6} />
-                </View>
-                <Svg width={width} height={height} style={{ position: 'absolute', left: 0, top: 0 }}>
-                  <Defs>
-                    <LinearGradient id={panelId} x1="0" y1="0" x2="1" y2="0">
-                      <Stop offset="0" stopColor={colors.woodDeep} />
-                      <Stop offset="0.5" stopColor={colors.woodDark} />
-                      <Stop offset="1" stopColor={colors.woodDeep} />
-                    </LinearGradient>
-                    {/* Inside each compartment: darker towards the top, where the shelf above shades it. */}
-                    <LinearGradient id={shadeId} x1="0" y1="0" x2="0" y2="1">
-                      <Stop offset="0" stopColor={GRAIN_DARK} stopOpacity={0.35} />
-                      <Stop offset="0.35" stopColor={GRAIN_DARK} stopOpacity={0} />
-                    </LinearGradient>
-                  </Defs>
-                  {/* Back panel of vertical planks. */}
-                  <Rect x={CUPBOARD_FRAME} y={CROWN} width={innerW} height={height - CROWN - CUPBOARD_FRAME} fill={`url(#${panelId})`} />
-                  {Array.from({ length: PLANKS - 1 }, (_, p) => (
-                    <Rect
-                      key={p}
-                      x={CUPBOARD_FRAME + ((p + 1) * innerW) / PLANKS}
-                      y={CROWN}
-                      width={1.5}
-                      height={height - CROWN - CUPBOARD_FRAME}
-                      fill={GRAIN_DARK}
-                      opacity={0.3}
-                    />
-                  ))}
-                  {grain.map((d, i) => (
-                    <Path key={i} d={d} stroke={i % 2 ? GRAIN_LIGHT : GRAIN_DARK} strokeWidth={1} opacity={i % 2 ? 0.07 : 0.12} fill="none" />
-                  ))}
-                  <Rect x={CUPBOARD_FRAME} y={CROWN} width={innerW} height={height - CROWN - CUPBOARD_FRAME} fill={`url(#${shadeId})`} />
-                  {/* Crown: a thicker board on top, its front edge lit. */}
-                  <Rect x={0} y={0} width={width} height={CROWN} rx={radii.card} fill={colors.woodLight} />
-                  <Rect x={0} y={CROWN - 4} width={width} height={4} fill={GRAIN_DARK} opacity={0.18} />
-                  <Rect x={4} y={3} width={width - 8} height={2} rx={1} fill={GRAIN_LIGHT} opacity={0.35} />
-                  {/* Side boards catch a strip of light. */}
-                  <Rect x={3} y={CROWN} width={2} height={height - CROWN - 6} fill={GRAIN_LIGHT} opacity={0.2} />
-                  <Rect x={width - 5} y={CROWN} width={2} height={height - CROWN - 6} fill={GRAIN_DARK} opacity={0.2} />
-                </Svg>
-                {/* The grain of the back boards and the crown, over the drawn shading. */}
-                <View style={{ position: 'absolute', left: CUPBOARD_FRAME, top: CROWN, width: innerW, height: height - CROWN - CUPBOARD_FRAME, overflow: 'hidden' }}>
-                  <Texture kind="wood" opacity={0.4} style={{ transform: [{ scaleX: -1 }] }} />
-                </View>
-                <View style={{ position: 'absolute', left: 0, top: 0, width, height: CROWN, borderTopLeftRadius: radii.card, borderTopRightRadius: radii.card, overflow: 'hidden' }}>
-                  <Texture kind="wood" opacity={0.5} />
-                </View>
-              </>
-            ) : null}
+        <Raster style={{ flex: 1 }}>
+          <View style={{ flex: 1, borderRadius: radii.card, backgroundColor: shelf.frame, boxShadow: theme.shadow(undefined, 1.4) }}>
+            <Texture kind="paper" opacity={theme.dark ? 0.1 : 0.35} radius={radii.card} />
+            <View style={{ position: 'absolute', left: rule, right: rule, top: rule, bottom: rule, borderRadius: radii.card - rule, borderWidth: 1, borderColor: shelf.rule }} />
           </View>
         </Raster>
       </View>
-
-      {/* Shelves with the diaries standing on them, spines out. */}
-      <View onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ paddingTop: CROWN, paddingHorizontal: CUPBOARD_FRAME }}>
-        {shelves.map((row, r) => (
-          <View key={r}>
-            <View style={[styles.row, { paddingTop: spacing.xl, paddingHorizontal: SHELF_INSET, gap: BOOK_GAP, minHeight: rowMins?.[r] }]}>
-              {row}
-              {r === Math.min(decorShelf ?? shelves.length - 1, shelves.length - 1) && decor ? <View style={styles.decor}>{decor}</View> : null}
-            </View>
-            <Shelf last={r === shelves.length - 1} />
+      {outside && rowMins ? (
+        <View pointerEvents="none" style={{ position: 'absolute', left: fit.frame, top: fit.frame, width: inner, height: inside }}>
+          <WindowCase width={inner} height={inside} shelves={rows} diaries={standing} light={outside} onSky={onSky} />
+        </View>
+      ) : null}
+      {shelves.map((row, r) => (
+        <View key={r}>
+          <View style={[styles.row, { paddingTop: spacing.xl, paddingBottom: fit.stand, paddingHorizontal: fit.inset, gap: fit.gap, minHeight: rowMins?.[r] }]}>
+            {outside && rowMins ? null : <Compartment width={inner} height={rowMins?.[r] ?? 0} />}
+            {row}
           </View>
-        ))}
-      </View>
+          {/* The front of the board: the same material as the inside, lit along its top, turning into shade below. */}
+          <View pointerEvents="none" style={{ height: fit.board, backgroundColor: shelf.board, borderTopWidth: 1, borderTopColor: shelf.lit,
+            backgroundImage: `linear-gradient(180deg, ${shelf.clear} 35%, ${shelf.under} 100%)` }} />
+        </View>
+      ))}
+      {over ? <View pointerEvents="box-none" style={{ position: 'absolute', left: fit.frame, top: fit.frame, width: inner, height: inside }}>{over}</View> : null}
     </View>
   );
 });
 
-/** One shelf board: a lit front edge and a soft shadow on the back panel below it. */
-function Shelf({ last }: { last: boolean }) {
-  const { colors } = useTheme();
+/** A shadow easing out, with no visible line where it ends (share of the way, share of its strength). */
+const EASED = [[0, 1], [0.15, 0.72], [0.32, 0.42], [0.5, 0.2], [0.72, 0.06], [1, 0]] as const;
+const eased = (color: string, to: number) => EASED.map(([at, k]) => { const s = stop(color); return <Stop key={at} offset={at * to} stopColor={s.stopColor} stopOpacity={s.stopOpacity * k} />; });
+
+/** react-native-svg drops a gradient stop's own transparency (#RRGGBBAA paints solid), so it is handed over apart. */
+const stop = (color: string) => ({ stopColor: color.slice(0, 7), stopOpacity: color.length > 7 ? parseInt(color.slice(7), 16) / 255 : 1 });
+
+/**
+ * The inside of one compartment, seen from the front and a little above, lit from the top left like everything else: the underside of the
+ * board above is darkest, the left wall is in shade, the right wall catches the light, and the board you look down on is the lightest.
+ */
+function Compartment({ width: w, height }: { width: number; height: number }) {
+  const { shelf, dark } = useTheme();
+  const [h, setH] = useState(height);
+  const back = useSvgId('back');
+  const cast = useSvgId('cast');
+  const side = useSvgId('side');
+  const floorId = useSvgId('floor');
+  // How far in the back of a compartment looks: its side walls, the underside of the board above, the board you look down on.
+  const { frame } = shelfFit(useTheme().sizes.spineMax);
+  const [wall, ceiling, floor] = [frame * 1.36, frame * 1.18, frame * 1.73];
+  const { shade, clear } = shelf;
   return (
-    <View
-      pointerEvents="none"
-      style={{
-        height: SHELF,
-        marginHorizontal: -CUPBOARD_FRAME,
-        backgroundColor: last ? colors.wood : colors.woodLight,
-        borderTopWidth: 2,
-        borderTopColor: withAlpha(GRAIN_LIGHT, 0.35),
-        borderBottomWidth: last ? 0 : 3,
-        borderBottomColor: colors.woodDark,
-        boxShadow: last ? undefined : `0px 6px 8px ${withAlpha(GRAIN_DARK, 0.35)}`,
-        zIndex: 1,
-        overflow: 'hidden',
-      }}
-    >
-      <Texture kind="wood" opacity={0.55} />
+    <View pointerEvents="none" style={StyleSheet.absoluteFill} onLayout={(e) => { const next = Math.round(e.nativeEvent.layout.height); if (Math.abs(next - h) > 1) setH(next); }}>
+      <Raster>
+        <View style={{ width: w, height: h, overflow: 'hidden', backgroundColor: shelf.lining }}>
+          <Texture kind="paper" opacity={dark ? 0.08 : 0.3} />
+          <Svg width={w} height={h} style={StyleSheet.absoluteFill}>
+            <Defs>
+              {/* The back: in the shadow of the board above, easing into the light lower down. */}
+              <LinearGradient id={back} x1="0" y1="0" x2="0" y2="1">{eased(shade, 0.8)}</LinearGradient>
+              {/* The left wall's shadow, falling across the back. */}
+              <LinearGradient id={cast} x1="0" y1="0" x2="1" y2="0">{eased(shade, 0.34)}</LinearGradient>
+              {/* A wall is lighter towards you. */}
+              <LinearGradient id={side} x1="0" y1="0" x2="1" y2="0">
+                <Stop offset="0" {...stop(clear)} />
+                <Stop offset="1" {...stop(shade)} />
+              </LinearGradient>
+              <LinearGradient id={floorId} x1="0" y1="0" x2="0" y2="1">{eased(shade, 0.9)}</LinearGradient>
+            </Defs>
+            <Rect x={wall} y={ceiling} width={w - wall * 2} height={h - ceiling - floor} fill={`url(#${back})`} />
+            <Rect x={wall} y={ceiling} width={w - wall * 2} height={h - ceiling - floor} fill={`url(#${cast})`} />
+            <Path d={`M 0 0 L ${wall} ${ceiling} V ${h - floor} L 0 ${h} Z`} fill={shelf.wallShade} />
+            <Path d={`M 0 0 L ${wall} ${ceiling} V ${h - floor} L 0 ${h} Z`} fill={`url(#${side})`} />
+            <Path d={`M ${w} 0 L ${w - wall} ${ceiling} V ${h - floor} L ${w} ${h} Z`} fill={shelf.wallLit} />
+            <Path d={`M 0 ${h} L ${wall} ${h - floor} H ${w - wall} L ${w} ${h} Z`} fill={shelf.floor} />
+            <Path d={`M 0 ${h} L ${wall} ${h - floor} H ${w - wall} L ${w} ${h} Z`} fill={`url(#${floorId})`} />
+            <Path d={`M 0 0 H ${w} L ${w - wall} ${ceiling} H ${wall} Z`} fill={shelf.ceiling} />
+          </Svg>
+        </View>
+      </Raster>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-end' },
-  decor: { marginLeft: 'auto' },
 });

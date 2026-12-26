@@ -19,8 +19,9 @@ export const POUCH_SHOWING = 0.62;
  * falling into it, a stitched border, two brass rivets at the corners of the mouth.
  */
 export function TapePouch({ width, cassetteHeight, children }: { width: number; cassetteHeight: number; children: ReactNode }) {
-  // Couple view: the pouch is the diary's wine leather, a heart stitched on it.
-  const cover = useTheme().couple?.cover;
+  const theme = useTheme();
+  // Love view: the pouch is the diary's rose leather, a heart stitched on it.
+  const cover = theme.couple ? theme.card.face : undefined;
   const leather = cover ?? LEATHER;
   const deep = cover ? mixHex(cover, '#000000', 0.35) : LEATHER_DEEP;
   const pouchH = cassetteHeight * (1 - POUCH_SHOWING) + width * 0.08;

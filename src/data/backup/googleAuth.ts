@@ -53,7 +53,7 @@ export async function chooseGoogleIdentity(nonceDigest?: string) {
   GoogleOneTapSignIn.configure({ webClientId: WEB_CLIENT_ID, iosClientId, nonce: nonceDigest ?? null });
   await GoogleOneTapSignIn.checkPlayServices(true);
   // Always show the account chooser: this is "the Drive of their choice", not whichever account signs in silently.
-  // The account sheet goes over LookBack: the launcher icon mustn't switch meanwhile (device/away.ts).
+  // The account sheet goes over Lettersplus: the launcher icon mustn't switch meanwhile (device/away.ts).
   let response = await overOurApp(() => GoogleOneTapSignIn.presentExplicitSignIn());
   if (isNoSavedCredentialFoundResponse(response)) response = await overOurApp(() => GoogleOneTapSignIn.createAccount());
   return isSuccessResponse(response) ? response.data : null;

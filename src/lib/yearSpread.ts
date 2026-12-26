@@ -1,7 +1,7 @@
 /**
- * Layouts for a year's entries: a scattered pile (everything thrown on the page) and a tidy
+ * Layouts for a year's entries: a scattered pile (everything thrown on the page, mixed up) and a tidy
  * month-by-month arrangement. Pure module (no React Native imports); every position is seeded
- * by the entry id, so the pile looks the same each time the year is opened.
+ * by the entry id, so the page looks the same each time the year is opened.
  */
 import { parseLocalDate, type Dated } from './dates';
 import { seededRng } from './seeded';
@@ -113,37 +113,26 @@ export interface TidyOptions {
 export interface TidyLayout extends Layout {
   /** Top of each month's heading, in group order. */
   headers: number[];
-  /** Top of each row of each month, in group order (where its string hangs). */
-  rowTops: number[][];
 }
 
 /**
- * Month by month: a heading, then that month's items in a neat grid. `groups` holds the ids of each
- * month in display order; the returned slots follow the same flattened order.
+ * Month by month: a heading, then that month's items in even columns, each under the shortest one, so a short note beside a tall print leaves
+ * no hole. `groups` holds the ids of each month in display order; the returned slots follow the same flattened order.
  */
 export function tidyLayout(groups: readonly (readonly string[])[], o: TidyOptions): TidyLayout {
   const slots: Slot[] = [];
   const headers: number[] = [];
-  const rowTops: number[][] = [];
   let y = 0;
   groups.forEach((ids, g) => {
     headers.push(y);
-    y += o.headerH;
-    const tops: number[] = [];
-    const rows = Math.ceil(ids.length / o.columns);
-    for (let r = 0; r < rows; r++) {
-      tops.push(y);
-      const inRow = ids.slice(r * o.columns, (r + 1) * o.columns);
-      // A row is as tall as the tallest thing in it, so a row of short notes doesn't leave a polaroid's worth of space.
-      const rowH = Math.max(...inRow.map((_, k) => o.heights?.[g]?.[r * o.columns + k] ?? o.cellH));
-      inRow.forEach((id, k) => {
-        const rng = seededRng(`tidy-${id}`);
-        slots.push({ x: k * (o.itemW + o.gap), y, rotate: rng.range(-o.maxTilt, o.maxTilt), scale: 1 });
-      });
-      y += rowH + (r < rows - 1 ? o.gap : 0);
-    }
-    rowTops.push(tops);
-    y += o.groupGap;
+    const feet = Array.from({ length: o.columns }, () => y + o.headerH);
+    ids.forEach((id, k) => {
+      const col = feet.indexOf(Math.min(...feet));
+      const top = feet[col] ?? 0;
+      slots.push({ x: col * (o.itemW + o.gap), y: top, rotate: seededRng(`tidy-${id}`).range(-o.maxTilt, o.maxTilt), scale: 1 });
+      feet[col] = top + (o.heights?.[g]?.[k] ?? o.cellH) + o.gap;
+    });
+    y = Math.max(...feet) - (ids.length ? o.gap : 0) + o.groupGap;
   });
-  return { slots, headers, rowTops, height: y };
+  return { slots, headers, height: y };
 }

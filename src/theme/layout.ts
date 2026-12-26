@@ -27,7 +27,7 @@ export function scaledSpacing(scale: number): Spacing {
 }
 
 /**
- * Wider than this (dp: an open foldable, a tablet, a tablet on its side) and LookBack is laid out as a phone-sized
+ * Wider than this (dp: an open foldable, a tablet, a tablet on its side) and Lettersplus is laid out as a phone-sized
  * column in the middle, the desk running out to the edges. Pages were designed for an upright phone; stretched across
  * 900 dp an envelope or a button grew huge and the page ran off the screen (2026-12-15, checked on a Fold emulator).
  */

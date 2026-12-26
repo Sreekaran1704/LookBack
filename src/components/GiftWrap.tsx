@@ -127,13 +127,35 @@ export function WrappedGift({ opensAt, mine, unwrapped, name, onUnwrap, children
           </View>
         </Animated.View>
       </Animated.View>
-      <Text style={[typography.caption, {
-        color: ready ? colors.ink : colors.inkMuted, fontSize: ready ? 17 : 14, lineHeight: ready ? 21 : 18,
-        fontVariant: ['lining-nums', 'tabular-nums'], textAlign: 'center', alignSelf: 'stretch',
-      }]}>
+      <Text style={[ready ? typography.print : typography.small, { color: ready ? colors.cardInk : colors.cardMuted, fontVariant: ['lining-nums', 'tabular-nums'], textAlign: 'center', alignSelf: 'stretch' }]}>
         {line}
       </Text>
     </Pressable>
+  );
+}
+
+/** How wide the gift is for its height. */
+export const GIFT_SHAPE = BOX_W / (BODY_H + LID_H + 24);
+/** The same gift, still and `width` wide: in Chatter's comic panel. */
+export function GiftStill({ width }: { width: number }) {
+  const { card } = useTheme();
+  const k = width / BOX_W;
+  const [face, gilt] = [card.face, card.gilt];
+  return (
+    <View style={{ width, height: (BODY_H + LID_H + 24) * k }}>
+      <View style={{ width: BOX_W, height: BODY_H + LID_H + 24, justifyContent: 'flex-end', transformOrigin: 'top left', transform: [{ scale: k }] }}>
+        <View style={{ width: BOX_W - 10, alignSelf: 'center', height: BODY_H, borderRadius: 6, backgroundColor: face, overflow: 'hidden' }}>
+          <View style={{ position: 'absolute', left: (BOX_W - 10 - RIBBON) / 2, top: 0, bottom: 0, width: RIBBON, backgroundColor: gilt }} />
+          <View style={{ position: 'absolute', top: (BODY_H - RIBBON) / 2, left: 0, right: 0, height: RIBBON, backgroundColor: gilt }} />
+        </View>
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: BODY_H - 4, alignItems: 'center' }}>
+          <Bow gilt={gilt} />
+          <View style={{ width: BOX_W, height: LID_H, borderRadius: 5, backgroundColor: mixHex(face, '#FFFFFF', 0.1), overflow: 'hidden' }}>
+            <View style={{ position: 'absolute', left: (BOX_W - RIBBON) / 2, top: 0, bottom: 0, width: RIBBON, backgroundColor: gilt }} />
+          </View>
+        </View>
+      </View>
+    </View>
   );
 }
 

@@ -1,1 +1,20 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Opened by the friend widget's empty balloon (yearbookwrite://<friend>). In a task of its own, so it stands over the home screen and never brings the app forward. -->
+    <activity android:name="expo.modules.lookbacknotify.WriteBackActivity" android:exported="false" android:theme="@style/WriteBackBox" android:taskAffinity="" android:excludeFromRecents="true"
+      android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode|smallestScreenSize">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:scheme="yearbookwrite" />
+      </intent-filter>
+    </activity>
+    <!-- A friend's push: shown even if the app can't start (PushWake). It goes before expo-notifications' own, which has priority -1. -->
+    <service android:name="expo.modules.lookbacknotify.PushService" android:exported="false">
+      <intent-filter>
+        <action android:name="com.google.firebase.MESSAGING_EVENT" />
+      </intent-filter>
+    </service>
+    <receiver android:name="expo.modules.lookbacknotify.RehearsedPush" android:exported="false" />
+  </application>
+</manifest>

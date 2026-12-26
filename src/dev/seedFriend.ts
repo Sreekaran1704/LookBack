@@ -15,7 +15,7 @@ const NAME = 'Sam';
 const SONG = {
   id: 'seed-song',
   title: 'A little sample song',
-  artist: 'LookBack demo',
+  artist: 'Lettersplus demo',
   art: '',
   preview: 'https://audio-ssl.itunes.apple.com/lookback-sample.m4a',
   startMs: 0,

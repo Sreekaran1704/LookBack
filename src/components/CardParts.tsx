@@ -14,10 +14,10 @@ export function CardTitle({ icon, title }: { icon: IconName; title: string; colo
   const { colors, spacing, typography, sizes } = useTheme();
   return (
     <View style={[styles.row, { gap: spacing.md, marginBottom: spacing.sm }]}>
-      <View style={[styles.badge, { backgroundColor: colors.ink, width: sizes.icon * 1.6, height: sizes.icon * 1.6, borderRadius: sizes.icon }]}>
+      <View style={[styles.badge, { backgroundColor: colors.cardInk, width: sizes.icon * 1.6, height: sizes.icon * 1.6, borderRadius: sizes.icon }]}>
         <Ionicons name={icon} size={sizes.iconSmall + 1} color={colors.panel} />
       </View>
-      <Text style={[typography.heading, { color: colors.ink, flex: 1 }]}>
+      <Text style={[typography.heading, { color: colors.cardInk, flex: 1 }]}>
         {title}
         {HAND_TAIL}
       </Text>
@@ -27,16 +27,16 @@ export function CardTitle({ icon, title }: { icon: IconName; title: string; colo
 
 export function Help({ children }: { children: ReactNode }) {
   const { colors, spacing, typography } = useTheme();
-  return <Text style={[typography.caption, { color: colors.inkMuted, paddingVertical: spacing.sm }]}>{children}</Text>;
+  return <Text style={[typography.caption, { color: colors.cardMuted, paddingVertical: spacing.sm }]}>{children}</Text>;
 }
 
 /** One line on a paper card: label on the left, control on the right. */
 export function Row({ label, divider = false, children }: { label: string; divider?: boolean; children?: ReactNode }) {
   const { colors, spacing, typography, sizes } = useTheme();
   return (
-    <View style={[styles.row, styles.between, { minHeight: sizes.rowHeight, gap: spacing.md }, divider ? { borderTopWidth: 1, borderTopColor: colors.ruleLine } : null]}>
+    <View style={[styles.row, styles.between, { minHeight: sizes.rowHeight, gap: spacing.md }, divider ? { borderTopWidth: 1, borderTopColor: colors.cardLine } : null]}>
       {/* flex: 1 — Android under-measures a shrink-wrapped label, so give it the row's width instead of its own. */}
-      <Text style={[typography.print, { color: colors.ink, flex: 1 }]}>{label}</Text>
+      <Text style={[typography.print, { color: colors.cardInk, flex: 1 }]}>{label}</Text>
       {children}
     </View>
   );
@@ -47,7 +47,7 @@ export function ActionRow({ label, divider = false, onPress }: { label: string; 
   return (
     <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
       <Row label={label} divider={divider}>
-        <Ionicons name="arrow-forward" size={sizes.iconSmall} color={colors.ink} />
+        <Ionicons name="arrow-forward" size={sizes.iconSmall} color={colors.cardInk} />
       </Row>
     </PressableScale>
   );
@@ -61,10 +61,10 @@ export function CheckRow({ label, checked, onPress }: { label: string; checked: 
     <PressableScale onPress={onPress} haptic={false} accessibilityRole="checkbox" accessibilityState={{ checked }} accessibilityLabel={label}>
       <View style={[styles.row, { minHeight: sizes.rowHeight, gap: spacing.md }]}>
         <Svg width={size + 6} height={size + 6}>
-          <Path d={`M 3 4 L ${size} 3 L ${size + 1} ${size} L 4 ${size + 1} Z`} stroke={colors.ink} strokeWidth={2} fill="none" strokeLinejoin="round" />
-          {checked ? <Path d={`M 6 ${size / 2 + 1} L ${size / 2 - 1} ${size - 3} L ${size + 4} 0`} stroke={colors.sepia} strokeWidth={3} fill="none" strokeLinecap="round" strokeLinejoin="round" /> : null}
+          <Path d={`M 3 4 L ${size} 3 L ${size + 1} ${size} L 4 ${size + 1} Z`} stroke={colors.cardInk} strokeWidth={2} fill="none" strokeLinejoin="round" />
+          {checked ? <Path d={`M 6 ${size / 2 + 1} L ${size / 2 - 1} ${size - 3} L ${size + 4} 0`} stroke={colors.primary} strokeWidth={3} fill="none" strokeLinecap="round" strokeLinejoin="round" /> : null}
         </Svg>
-        <Text style={[typography.print, { color: colors.ink, flex: 1 }]}>{label}</Text>
+        <Text style={[typography.print, { color: colors.cardInk, flex: 1 }]}>{label}</Text>
       </View>
     </PressableScale>
   );

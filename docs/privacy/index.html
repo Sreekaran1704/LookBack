@@ -3,54 +3,47 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>LookBack · Privacy policy</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet" />
-<style>
-  :root { --paper:#FCE4EC; --card:#FFFDF8; --ink:#2A2118; --muted:#7A6A58; --accent:#E57BA2; --line:#F3CCDA; }
-  @media (prefers-color-scheme: dark) { :root { --paper:#25141F; --card:#3A2030; --ink:#F6ECEF; --muted:#CDB8C1; --line:#4B2B3D; } }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.65 Nunito, system-ui, sans-serif;
-         background-image: radial-gradient(var(--line) 1.4px, transparent 1.5px); background-size: 22px 22px; }
-  main { max-width: 720px; margin: 0 auto; padding: 40px 16px 64px; }
-  .card { background:var(--card); border-radius: 14px; padding: 28px 24px; box-shadow: 0 2px 0 rgba(0,0,0,.06), 0 12px 28px rgba(91,62,31,.12); }
-  h1, h2 { font-family: Caveat, cursive; font-weight: 700; line-height: 1.1; }
-  h1 { font-size: 46px; margin: 0 0 4px; }
-  h2 { font-size: 30px; margin: 28px 0 6px; color: var(--accent); }
-  .sub { color: var(--muted); margin: 0 0 18px; }
-  ul { padding-left: 20px; } li { margin: 4px 0; }
-  a { color: var(--accent); }
-  .note { font-family: Caveat, cursive; font-size: 24px; color: var(--muted); text-align: center; margin-top: 28px; }
-</style>
+<title>Lettersplus · Privacy policy</title>
+<meta name="theme-color" content="#EFECEC" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#16191E" media="(prefers-color-scheme: dark)" />
+<link rel="icon" href="../site/icon.png" />
+<link rel="stylesheet" href="../site/site.css" />
 </head>
 <body>
-<main>
-  <div class="card">
-    <h1>LookBack privacy policy</h1>
-    <p class="sub">Last updated: 4 December 2026 · applies to the LookBack app for Android (package <code>com.yearbook.app</code>)</p>
+<header class="read" style="padding-bottom:0"><a class="brand" href="../" aria-label="Lettersplus, home"><img src="../site/icon.png" alt="" width="40" height="40" />Lettersplus</a></header>
+<main class="read">
+    <h1>Privacy policy</h1>
+    <p class="sub">Last updated: 26 December 2026 · applies to the Lettersplus app for Android, called LookBack before version 2.2.0 (package <code>com.yearbook.app</code>)</p>
 
-    <p>LookBack is a little journal: you save one small thing a day (a few words, a photo, or a voice note) and the app
+    <p>Lettersplus is a diary: you write one small letter a day (a few words, a photo, or a voice note) and the app
       brings it back on the same day next year. It is made by an individual developer. This page explains what the app
-      does with your information. The short version: <strong>your memories stay on your phone, and in your own Google
-      Drive only if you switch backup on. Pages and chat messages you send a friend go straight from your phone to
-      theirs, or, when their phone can't be reached, wait for them sealed so that only their phone can open it (for a week
-      at most). We can never read your memories or your messages. No ads, no analytics.</strong></p>
+      does with your information.</p>
+    <p><strong>The short version: your letters stay on your phone, and in your own Google
+      Drive only if you switch backup on. Letters and chat messages you send a friend are sealed so that only their phone
+      can open them; if it can't be reached, they wait for it, still sealed, for a week at most. We can never read your
+      letters or your messages, unless you report a message and send us its words yourself. No ads, no
+      analytics.</strong></p>
 
     <h2>What stays on your phone</h2>
     <ul>
-      <li><strong>Your memories</strong>: the words you write, the date, the sticker and tape you choose.</li>
+      <li><strong>Your letters</strong>: the words you write, the date, the friends you mention, and letters sealed for a later day.</li>
       <li><strong>Photos you add</strong>: a copy of the photo you pick or take, shrunk and kept inside the app's own storage.</li>
       <li><strong>Voice notes you record</strong>: the recording and a small drawing of its waveform, kept inside the app's own storage.</li>
-      <li><strong>Your settings</strong>: the name you give the app, your paper and colours, your reminder time, and (if you
+      <li><strong>Your settings</strong>: the name you give the app, your character, your birthday if you give it, your paper, your reminder times, and (if you
         use backup) the email address of the Google account you chose and when the last backup ran.</li>
     </ul>
-    <p>None of this is sent to the developer or to anyone else. Uninstalling the app deletes it from your phone.
-      Android's own automatic backup is switched off for LookBack.</p>
+    <p>None of this leaves your phone unless you use one of the optional features below. Uninstalling the app deletes it
+      from your phone. Android's own automatic backup is switched off for Lettersplus.</p>
+    <p>Turning your voice into text, reading a page you scanned and searching by meaning all happen <strong>on your
+      phone</strong>; your words, recordings and photos are not sent anywhere for them. The files they need are downloaded
+      from Hugging Face, and scanning opens Google's document scanner on your phone. Animated emoji are downloaded
+      from Google. Like any website, those services see your phone's network (IP) address.</p>
 
     <h2>Google Drive backup (optional)</h2>
-    <p>If you choose to connect Google Drive, LookBack copies your memories (words, photos and voice notes) into a folder
-      called “LookBack” in <em>your own</em> Google Drive, and can restore them from there, for example on a new phone.
-      It also copies what you share with friends: the pages they gave you, the list of pages you gave them, your chat
+    <p>If you choose to connect Google Drive, Lettersplus copies your letters (words, photos and voice notes), your name,
+      character and birthday into a folder called “Lettersplus” in <em>your own</em> Google Drive, and can restore them from there, for example on a new phone.
+      (A folder made before version 2.2.0 was called “LookBack”; the app renames it.)
+      It also copies what you share with friends: the letters they gave you, the list of letters you gave them, your chat
       messages, voice messages and reactions, and your list of friends. A message you delete, for you or for everyone,
       is removed from your Drive at the next backup.</p>
     <ul>
@@ -59,85 +52,105 @@
       <li>The files go straight from your phone to Google over an encrypted connection (HTTPS). The developer never
         receives them and cannot see them.</li>
       <li>Your use of Google Drive is covered by <a href="https://policies.google.com/privacy">Google's privacy policy</a>.</li>
-      <li>You can disconnect at any time on the You page, and delete the “LookBack” folder from your Drive whenever you like.</li>
+      <li>You can disconnect at any time in You → Settings → Backup and sign-in, and delete the “Lettersplus” folder from your Drive whenever you like.</li>
     </ul>
-    <p>LookBack's use of information received from Google APIs adheres to the
+    <p>Lettersplus's use of information received from Google APIs adheres to the
       <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
       including the Limited Use requirements.</p>
 
-    <h2>Friends, pages and chat (optional)</h2>
-    <p>You become friends with someone by scanning each other's code (or sending your code as a picture); you are
-      friends once you have both added each other. You can then give them one of your pages, and once a page has passed
-      between you, chat: text messages, voice messages and reactions. A page (words, photo, recording) goes
-      <strong>directly from your phone to theirs</strong> over an end-to-end encrypted connection, and is saved only on
-      their phone (and in their own Drive, if they use backup). Every chat message, voice message and reaction is
-      <strong>sealed on your phone so that only their phone can open it</strong> (end-to-end encryption with their
-      phone's key, signed with yours) before it leaves.</p>
+    <h2>Friends, letters and chat (optional)</h2>
+    <p>You become friends with someone by their username, or by scanning each other's code (or sending your code as a
+      picture); you are friends once you have both added each other. You can then give them one of your letters, and chat:
+      text, voice messages, songs, pictures and GIFs from your keyboard, and reactions. A letter (words, photo, recording)
+      goes <strong>directly from your phone to theirs</strong> over an encrypted connection, and is saved only on their
+      phone (and in their own Drive, if they use backup). Where two networks block a direct connection, the encrypted
+      stream may pass through a relay (Cloudflare), which can't read it and keeps nothing. Every chat message, voice message
+      and reaction is <strong>sealed on your phone so that only their phone can open it</strong> (end-to-end encryption with
+      their phone's key, signed with yours) before it leaves.</p>
+    <p><strong>Love letters</strong>: if you and one other person both say yes, each letter you seal is given to them the
+      same day, in the same encrypted way, and theirs to you. You can keep any day to yourself. If you end it, what you two
+      shared is deleted from both phones after 3 days, or at once if you both end it.</p>
     <p>When their phone can't be reached right then (it is off, or on a network that blocks direct connections), your
-      phone <strong>seals the page so that only their phone can open it</strong> (end-to-end encryption with their phone's
-      key, signed with yours) and leaves the sealed envelope in a private box on LookBack's service (Supabase). Their
+      phone <strong>seals the letter so that only their phone can open it</strong> (end-to-end encryption with their phone's
+      key, signed with yours) and leaves the sealed envelope in a private box on Lettersplus's service (Supabase). Their
       phone picks it up the next time it is online, opens it, and the envelope is deleted. While it waits, the service
       holds only scrambled bytes it cannot open, plus who it is from and for. Chat messages that can't be delivered right
       away (and every voice message) wait in the same sealed way. Nothing waits longer than a week: after that your phone
       takes the envelope back, and it goes only when both phones are online.</p>
-    <p>To introduce two phones to each other, LookBack uses a small service of its own (hosted by Supabase), which keeps
-      only this:</p>
+    <p>To introduce two phones to each other, Lettersplus uses a small service of its own (hosted by Supabase), which keeps
+      only this, besides the sealed envelopes above:</p>
     <ul>
       <li><strong>Your sharing account</strong>: made when you connect Google, with your Google account's email address
         and an account id.</li>
+      <li><strong>Your profile</strong>, only once you pick a username: the username, the name and character you show
+        friends, and your phone's public key. Anyone signed in who types your exact username sees your name and character.</li>
+      <li><strong>Friend requests</strong>: who asked whom, until they answer or 30 days pass.</li>
+      <li><strong>Reports</strong>: if you report someone, who reported whom, the reason you picked and, if you report a
+        message, the words of that message. Only the developer reads them, to act on them.</li>
       <li><strong>Where to send you an alert</strong> (a push address from Firebase Cloud Messaging), so that someone
-        can tell you they have a page for you while LookBack is closed. The alert says only who it is from.</li>
+        can tell you something has come while Lettersplus is closed. The alert says who it is from and what kind of thing it
+        is, never what it says.</li>
       <li><strong>A count of alerts</strong> (who alerted whom, and when), kept for one day, to stop anyone flooding a
         phone with alerts.</li>
     </ul>
-    <p>Short notes (“I have a page for you from 21 November”, yes / no, “I added you” with your name and phone key,
+    <p>Short notes (“I have a letter for you from 21 November”, yes / no, “I added you” with your name and phone key,
       delivery and “seen” ticks, the two phones' network addresses, and sealed chat messages it cannot read) are passed
       through this service and deleted within minutes. Like any direct connection, the
       other phone and Google's connection helper (STUN) see your phone's network (IP) address. Alerts are delivered by
       Google's Firebase Cloud Messaging.</p>
     <p><strong>Sending a song</strong> in a chat: what you type in the song search is sent to Apple's public iTunes
-      Search service to find songs and their short previews, and the preview plays from Apple. LookBack sends no account
+      Search service to find songs and their short previews, and the preview plays from Apple. Lettersplus sends no account
       or other details with it. “Listen to the whole song” opens YouTube Music in your browser.</p>
-    <p>You can stop at any time: <strong>Disconnect</strong> on the You page signs you out, and <strong>Delete sharing
-      account</strong> deletes everything the service keeps about you. Pages people gave you stay on your phone until you
-      delete them.</p>
+    <p>You can stop at any time, in You → Settings → Backup and sign-in: <strong>Disconnect Google</strong> signs you out,
+      and <strong>Delete my sharing account</strong> deletes your account, profile, requests, push address and the reports
+      you sent. (A report someone else made about you is kept so that it can be dealt with.) Letters people gave you
+      stay on your phone until you delete them.</p>
+
+    <h2>The window behind your diaries</h2>
+    <p>The bookcase shows the sky and the weather outside. To know the weather, the app asks
+      <a href="https://open-meteo.com/">Open-Meteo</a>, a weather service, about a place rounded to roughly 10 km: the main city of your
+      phone's time zone, or, only if you turn on “Sky from where I am” in Settings, the area you are in. Nothing else is sent: no name, account or
+      id. Like any website, the service sees your phone's network (IP) address (see
+      <a href="https://open-meteo.com/en/terms">its terms and privacy notes</a>). The app keeps the rounded place and the last weather report on
+      your phone only; they are not in your backup, and the developer never receives them. It asks at most every half hour, and only while
+      you have the bookcase open.</p>
 
     <h2>Permissions the app asks for</h2>
     <ul>
-      <li><strong>Microphone</strong>: only to record a voice note, and only while you are recording one.</li>
-      <li><strong>Camera and photos</strong>: only when you choose to take or pick a photo for a memory.</li>
-      <li><strong>Notifications</strong>: to remind you, on the day, of memories from earlier years. Reminders are
+      <li><strong>Approximate location</strong>: only if you turn on “Sky from where I am”, and only while you use the app. Turn it off again
+        at any time and the app forgets the place.</li>
+      <li><strong>Microphone</strong>: only to record a voice note or to write down what you say, and only while you are recording.</li>
+      <li><strong>Camera and photos</strong>: only when you choose to take, scan or pick a picture for a letter.</li>
+      <li><strong>Notifications</strong>: to remind you, on the day, of letters from earlier years, and to tell you when a friend sends something. Reminders are
         scheduled on your phone; no server is involved.</li>
       <li><strong>Nearby devices (Bluetooth)</strong>: earlier versions used it to find people beside you. From version
-        1.3.3 friends are added only by their code, and LookBack no longer uses Bluetooth or ever reads your location.</li>
-      <li><strong>Internet</strong>: for Google sign-in, Drive backup, and giving pages to people.</li>
+        1.3.3 on, Lettersplus no longer looks for people by Bluetooth.</li>
+      <li><strong>Internet</strong>: for Google sign-in, Drive backup, friends, songs, the downloads named above, and the weather in the window.</li>
     </ul>
 
     <h2 id="delete">Deleting your data</h2>
     <ul>
-      <li>Delete any memory in the app (its photo and voice note go with it). With backup on, it is also removed from
+      <li>Delete any letter in the app (its photo and voice note go with it). With backup on, it is also removed from
         your Drive at the next backup.</li>
       <li>Delete a chat message for you, or for everyone while your friend hasn't seen it yet (it then goes from both
-        phones and both Drives). If you and a friend both remove each other, the pages and messages from before are
+        phones and both Drives). If you and a friend both remove each other, the letters and messages from before are
         deleted on both phones.</li>
       <li>Uninstall the app to remove everything from your phone.</li>
-      <li>Delete the “LookBack” folder in Google Drive to remove your backup.</li>
-      <li>Use <strong>Delete sharing account</strong> on the You page to remove your sharing account and everything the
+      <li>Delete the “Lettersplus” folder in Google Drive to remove your backup.</li>
+      <li>Use <strong>Delete my sharing account</strong> in You → Settings → Backup and sign-in to remove your sharing account and everything the
         sharing service keeps about you.</li>
       <li>Can't open the app any more? Ask for your sharing account to be deleted by opening an issue at
-        <a href="https://github.com/Sreekaran1704/LookBack/issues">github.com/Sreekaran1704/LookBack/issues</a> with the
-        email address of the Google account you connected; it is deleted within 7 days.</li>
+        <a href="https://github.com/Sreekaran1704/LookBack/issues">github.com/Sreekaran1704/LookBack/issues</a> with
+        your @username, or if you never picked one, the email address of the Google account you connected (issues there are
+        public). It is deleted within 7 days.</li>
     </ul>
 
     <h2>Children</h2>
-    <p>LookBack is not directed at children under 13 and does not knowingly collect information from them.</p>
+    <p>Lettersplus is not directed at children under 13 and does not knowingly collect information from them.</p>
 
     <h2>Changes and contact</h2>
     <p>If this policy changes, the new version will be posted on this page with a new date. Questions? Open an issue at
       <a href="https://github.com/Sreekaran1704/LookBack/issues">github.com/Sreekaran1704/LookBack/issues</a>.</p>
-
-    <p class="note">~ thank you for keeping your little moments here ✿ ~</p>
-  </div>
 </main>
 </body>
 </html>

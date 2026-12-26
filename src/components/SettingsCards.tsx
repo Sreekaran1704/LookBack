@@ -1,74 +1,47 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Linking, View } from 'react-native';
-import { capsulesRepository, DEFAULT_REMINDER, DEFAULT_WRITING_REMINDER, settingsRepository } from '../data';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { tellProblem } from './Notice';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Text, View } from 'react-native';
+import { DEFAULT_REMINDER, DEFAULT_WRITING_REMINDER, settingsRepository } from '../data';
 import { useAllEntries, useReminderSettings, useToday, useWritingReminderSettings } from '../hooks/useData';
 import { suggestReminderTime, usualWritingTime } from '../lib/writingTime';
 import { ConfirmSheet } from './ConfirmSheet';
-import { hasPermission, refreshReminders, requestPermission } from '../notifications/scheduler';
-import { useLook, useTheme, type PaperTone, type YearPalette } from '../theme';
-import { ListGroup, ListRow, SectionLabel } from './ListParts';
-import { SlideSwitch } from './Hardware';
-import { usePageActive } from './PageActive';
-import { CassettePicker, PaperPicker } from './Pickers';
-import { applyChosenIcon } from '../device/appIcon';
-import { Panel } from './Screen';
+import { hasPermission, requestPermission } from '../notifications/scheduler';
+import { useTheme } from '../theme';
+import { Fold } from './Fold';
+import { ListGroup, ListRow, RowLine } from './ListParts';
+import { useTrouble } from '../dev/trouble';
+import { PressableScale } from './PressableScale';
+import { ProblemLine } from './ProblemLine';
 import { TimeSheet } from './TimeSheet';
-import { overOurApp } from '../device/away';
 
-/** The Look card (on its own page, from You) and the Reminders rows on You. */
+/** The Reminders on Settings. */
 
 function formatTime(hour: number, minute: number): string {
   return new Date(2000, 0, 1, hour, minute).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-const TONES = [
-  { value: 'light', label: 'Day', icon: 'sunny-outline' },
-  { value: 'dark', label: 'Night', icon: 'moon-outline' },
-] as const;
-
-export function LookCard({ palette }: { palette: YearPalette }) {
-  const { spacing } = useTheme();
-  const { look, setLook } = useLook();
-  // The knob slides at once; the look itself changes a moment later, under a cover (ThemeProvider).
-  const [tone, setTone] = useState<PaperTone | null>(null);
-  // The card is a still texture except while the picked cassette's reels are turning.
-  const [playing, setPlaying] = useState(false);
-  // Three sections, each its own card under a small heading (they were one card): the paper, its lighting, the cassette.
+/** One of the two times: the whole row opens the clock, and the time stands out by its size as well as the accent (on Pearl by day the accent is nearly the ink), since it is what you came to change. */
+function TimeRow({ label, hour, minute, onPress }: { label: string; hour: number; minute: number; onPress: () => void }) {
+  const { colors, spacing, typography, sizes } = useTheme();
+  const time = formatTime(hour, minute);
   return (
-    <View style={{ gap: spacing.sm }}>
-      <SectionLabel title="Paper" />
-      <Panel seed="look-paper" accent={palette.secondary} accent2={palette.primary}>
-        <View style={{ paddingVertical: spacing.sm }}>
-          <PaperPicker nudge={false} value={look.paper} tone={look.tone} onChange={(paper) => { setLook({ ...look, paper }); void applyChosenIcon(paper); }} />
-        </View>
-      </Panel>
-      <View style={{ height: spacing.lg }} />
-      <SectionLabel title="Lighting" />
-      <Panel seed="look-light" accent={palette.primary} accent2={palette.secondary}>
-        <View style={{ paddingVertical: spacing.sm }}>
-          <SlideSwitch<PaperTone> options={TONES} value={tone ?? look.tone} onChange={(next) => { setTone(next); setLook({ ...look, tone: next }); }} />
-        </View>
-      </Panel>
-      <View style={{ height: spacing.lg }} />
-      <SectionLabel title="Cassette" />
-      <Panel seed="look-cassette" accent={palette.secondary} accent2={palette.primary} raster={!playing}>
-        <CassettePicker value={look.cassette} onPlaying={setPlaying} onChange={(cassette) => {
-          setLook({ ...look, cassette, cassetteChosen: true });
-        }} />
-      </Panel>
-    </View>
+    <ListRow label={label} hint={`${time}. Tap to change`} onPress={onPress} right={(
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+        <Text numberOfLines={1} style={[typography.cardTitle, { color: colors.primary }]}>{time}</Text>
+        <Ionicons name="chevron-forward" size={sizes.iconSmall} color={colors.cardMuted} />
+      </View>
+    )} />
   );
 }
 
-/**
- * Reminders as rows on You: a switch for the letters from your past self and, while it's on, the time they arrive (tap
- * for the clock); under the card, when they come and how many are on their way.
- */
+/** Reminders, read as one sentence: Remind me / to write / to read old letters. Writing is every day, so it comes first. Off, the two go away. */
 export function ReminderGroup() {
+  const { spacing } = useTheme();
+  const { held } = useTrouble();
   const { data: savedReminder } = useReminderSettings();
   const reminder = savedReminder ?? DEFAULT_REMINDER;
   const [permitted, setPermitted] = useState<boolean | null>(null);
-  const [, setScheduled] = useState<number | null>(null);
   const [picking, setPicking] = useState(false);
   const { data: savedWriting } = useWritingReminderSettings();
   const writing = savedWriting ?? DEFAULT_WRITING_REMINDER;
@@ -93,66 +66,53 @@ export function ReminderGroup() {
         const allowed = await requestPermission();
         setPermitted(allowed);
         if (!allowed) {
-          Alert.alert('Notifications are off', 'Allow LookBack notifications in your phone settings.', [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Open settings', onPress: () => {
-              overOurApp(() => Linking.openSettings()).catch(() => Alert.alert('Open LookBack in your phone settings to allow notifications.'));
-            } },
-          ]);
+          tellProblem('notificationsOff');
           return;
         }
       }
       await settingsRepository.setReminder({ enabled });
       await settingsRepository.setWritingReminder({ enabled });
     } catch {
-      Alert.alert('Couldn’t change the reminder', 'Try again in a moment.');
+      tellProblem('reminder');
     } finally {
       busy.current = false;
       setPending(null);
     }
   }
 
-  const recount = useCallback(() => {
-    hasPermission().then(setPermitted, () => setPermitted(null));
-    refreshReminders().then(setScheduled, () => setScheduled(null));
-  }, []);
-  // You is built at startup while hidden; reminders are left alone until the page is first shown.
-  const active = usePageActive();
-  const [shown, setShown] = useState(active);
-  if (active && !shown) setShown(true);
+  // The phone's own say can change while they are in its settings, so it is asked again on the way back.
   useEffect(() => {
-    if (!shown) return undefined;
-    recount();
-    const unsubscribeSettings = settingsRepository.subscribe(recount);
-    const unsubscribeCapsules = capsulesRepository.subscribe(recount);
-    const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') hasPermission().then(setPermitted, () => setPermitted(null));
-    });
-    return () => { unsubscribeSettings(); unsubscribeCapsules(); appState.remove(); };
-  }, [recount, shown]);
+    const ask = () => void hasPermission().then(setPermitted, () => setPermitted(null));
+    ask();
+    const appState = AppState.addEventListener('change', (state) => { if (state === 'active') ask(); });
+    return () => appState.remove();
+  }, []);
 
-  const pendingNote = pending?.enabled ? 'Turning on reminders…' : 'Turning off reminders…';
-  const time = formatTime(reminder.hour, reminder.minute);
   const on = reminder.enabled || writing.enabled;
-  const note = on && permitted === false
-    ? 'Notifications are turned off for LookBack in your phone settings.'
-    : undefined;
-
   return (
     <>
-      <ListGroup title="Reminders" note={pending ? pendingNote : note}>
-        <ListRow icon="notifications-outline" label="Remind me" toggle={{
-            checked: on, busy: pending !== null, disabled: pending !== null || !savedReminder || !savedWriting,
-            onChange: (value) => void changeReminder(value),
-          }} />
-        {on ? <>
-          <ListRow icon="mail-outline" label="Letters at" value={time} onPress={() => setPicking(true)} />
-          <ListRow icon="pencil-outline" label="Write at" value={formatTime(writing.hour, writing.minute)} onPress={() => setWritingTime(true)} />
-          {better ? <ListRow icon="bulb-outline" label={`You write around ${formatTime(Math.floor(better.usual / 60), better.usual % 60)}`}
-            value="Move it?" onPress={() => setMoving(true)} /> : null}
-        </> : null}
+      <ListGroup plain>
+        <View>
+          <ListRow label="Remind me" hint="to write, and to read old letters" sub={on || !savedReminder || !savedWriting ? undefined : 'Old letters still come back. Nothing tells you.'} toggle={{
+              checked: on, busy: pending !== null, disabled: pending !== null || !savedReminder || !savedWriting,
+              onChange: (value) => void changeReminder(value),
+            }} />
+          {/* A setting still being read isn't a change, so it doesn't fold. */}
+          <Fold key={savedReminder && savedWriting ? 'read' : 'reading'} open={on}>
+            <RowLine />
+            <TimeRow label="To write" hour={writing.hour} minute={writing.minute} onPress={() => setWritingTime(true)} />
+            <RowLine />
+            <TimeRow label="To read old letters" hour={reminder.hour} minute={reminder.minute} onPress={() => setPicking(true)} />
+          </Fold>
+        </View>
+        {on && (permitted === false || held) ? (
+          <PressableScale accessibilityRole="button" accessibilityLabel="Your phone is holding these back. Tap to allow them" onPress={() => tellProblem('notificationsOff')} style={{ paddingVertical: spacing.md }}>
+            <ProblemLine>Your phone is holding these back. Tap to allow them.</ProblemLine>
+          </PressableScale>
+        ) : null}
+        {on && better ? <ListRow label={`You write around ${formatTime(Math.floor(better.usual / 60), better.usual % 60)}`} value="Move it" onPress={() => setMoving(true)} /> : null}
       </ListGroup>
-      {better ? <ConfirmSheet visible={moving} mood="happy"
+      {better ? <ConfirmSheet visible={moving}
         title={`Move it to ${formatTime(better.hour, better.minute)}?`}
         message={`You usually write around ${formatTime(Math.floor(better.usual / 60), better.usual % 60)}.`}
         confirmLabel="Move it" confirmIcon="time-outline"
@@ -165,12 +125,12 @@ export function ReminderGroup() {
           void settingsRepository.setWritingReminder({ keptTimeOn: today });
         }}
         onDismiss={() => setMoving(false)} /> : null}
-      <TimeSheet visible={writingTime} title="Write at" hour={writing.hour} minute={writing.minute} onClose={() => setWritingTime(false)}
+      <TimeSheet visible={writingTime} title="Remind me to write" hour={writing.hour} minute={writing.minute} onClose={() => setWritingTime(false)}
         onSet={(hour, minute) => {
           setWritingTime(false);
           void settingsRepository.setWritingReminder({ hour, minute });
         }} />
-      <TimeSheet visible={picking} hour={reminder.hour} minute={reminder.minute} onClose={() => setPicking(false)}
+      <TimeSheet visible={picking} title="Remind me to read" hour={reminder.hour} minute={reminder.minute} onClose={() => setPicking(false)}
         onSet={(hour, minute) => {
           setPicking(false);
           void settingsRepository.setReminder({ hour, minute });

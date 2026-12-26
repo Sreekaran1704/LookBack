@@ -252,3 +252,12 @@ export function yearProgress(date: LocalDate): number {
   const end = Date.UTC(year + 1, 0, 1);
   return (Date.UTC(year, month - 1, day) - start) / (end - start - 86400000);
 }
+
+/** The month `by` months from this one. */
+export function shiftMonths({ year, month }: { year: number; month: number }, by: number): { year: number; month: number } {
+  const m = month - 1 + by;
+  return { year: year + Math.floor(m / 12), month: ((m % 12) + 12) % 12 + 1 };
+}
+
+/** The time of day a moment happened, the way the phone writes it ("7:34 pm"). */
+export const clockTime = (at: string) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

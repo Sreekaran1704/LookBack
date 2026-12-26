@@ -1,15 +1,18 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { tellProblem } from './Notice';
 import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, type RecordingOptions } from 'expo-audio';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Alert, Keyboard, Text, View } from 'react-native';
-import Animated, { Easing, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
+import { Keyboard, ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { toggleHaptic } from '../lib/haptics';
-import { formatVoiceMs, levelFromDb, shapeWaveform, VOICE_MAX_MS, WAVE_BARS } from '../lib/voice';
+import { addLevel, formatVoiceMs, levelFromDb, shapeWaveform, VOICE_MAX_MS, WAVE_BARS } from '../lib/voice';
 import { useTheme } from '../theme';
-import { ActionRow, type BarAction } from './Screen';
-import { sheetIn, sheetOut } from './transitions';
-import { RecordingDeck } from './scrapbook/RecordingDeck';
-import { Waveform, type VoicePlayer } from './scrapbook/Waveform';
+import { ComposerIcon } from './ComposerIcons';
+import { LiveVoice } from './LiveVoice';
+import { PressTint, PressableScale } from './PressableScale';
+import { writingSheet } from './Screen';
+import { sheetIn } from './transitions';
+import { Cassette } from './scrapbook/Cassette';
 import { overOurApp } from '../device/away';
 
 /** A recording made on the writing page, not saved yet (or the saved one, while editing). */
@@ -27,7 +30,7 @@ const OPTIONS: RecordingOptions = {
   isMeteringEnabled: true,
 };
 /** How often the level meter is read while recording (ms). */
-const METER_MS = 80;
+export const METER_MS = 80;
 
 /**
  * The live reading while recording: how long, and the levels (0–1) read so far, one per METER_MS. Kept outside React
@@ -44,9 +47,13 @@ export interface VoiceRecording {
   meter: VoiceMeter;
   start: () => Promise<void>;
   stop: () => Promise<void>;
+  /** Stops and throws it away: nothing reaches `onDone`. */
+  cancel: () => Promise<void>;
+  /** The longest it runs (ms), when that isn't a voice note's minute. */
+  limit?: number;
 }
 
-function createMeter(): VoiceMeter & { set: (next: { elapsed: number; levels: number[] }) => void } {
+export function createMeter(): VoiceMeter & { set: (next: { elapsed: number; levels: number[] }) => void } {
   let value = { elapsed: 0, levels: [] as number[] };
   const listeners = new Set<() => void>();
   return {
@@ -87,7 +94,7 @@ export function useVoiceRecording(onDone: (draft: VoiceDraft) => void): VoiceRec
       const status = recorder.getStatus();
       if (!status.isRecording) return;
       const now = meter.get();
-      meter.set({ elapsed: status.durationMillis, levels: [...now.levels, levelFromDb(status.metering)] });
+      meter.set({ elapsed: status.durationMillis, levels: addLevel(now.levels, status.durationMillis, levelFromDb(status.metering), METER_MS) });
       if (status.durationMillis >= VOICE_MAX_MS) void stop();
     }, METER_MS);
     return () => clearInterval(timer);
@@ -99,7 +106,7 @@ export function useVoiceRecording(onDone: (draft: VoiceDraft) => void): VoiceRec
     Keyboard.dismiss();
     const permission = await overOurApp(requestRecordingPermissionsAsync);
     if (!permission.granted) {
-      Alert.alert('Microphone is off', 'Allow microphone access in Settings to record a voice note.');
+      tellProblem('micOff');
       return;
     }
     // Show it recording at once (the deck, the lamp, the clock at 0:00); the microphone is ready a moment later.
@@ -113,14 +120,14 @@ export function useVoiceRecording(onDone: (draft: VoiceDraft) => void): VoiceRec
       // Stopped while it was getting ready: nothing to record.
       if (!live.current) return;
       recorder.record();
-    } catch (error) {
+    } catch {
       live.current = false;
       setRecording(false);
-      Alert.alert("Couldn't record", error instanceof Error ? error.message : String(error));
+      tellProblem('recording');
     }
   }
 
-  async function stop() {
+  async function stop(keep = true) {
     if (!live.current) return;
     live.current = false;
     const { elapsed, levels } = meter.get();
@@ -134,104 +141,87 @@ export function useVoiceRecording(onDone: (draft: VoiceDraft) => void): VoiceRec
     toggleHaptic(false);
     const uri = recorder.uri;
     // Too short to be anything (a slip of the finger): keep what was there.
-    if (!uri || ms < 500) return;
+    if (!keep || !uri || ms < 500) return;
     done.current({ uri, ms, wave: shapeWaveform(levels, WAVE_BARS) });
   }
 
-  return { recording, meter, start, stop };
+  return { recording, meter, start, stop: () => stop(), cancel: () => stop(false) };
 }
 
+/** Heard nothing at all by now: say so, before a minute of silence is kept. */
+const DEAF_MS = 2500;
+const HEARD = 0.12;
+/** The last seconds of the minute are counted down. */
+const LAST_MS = 10_000;
+
 /**
- * A slim strip just above the writing page's buttons, made like them (One UI style, every button
- * labelled): while recording, the cassette recording in its deck above (RecordingDeck), then the live
- * waveform, the time, and Done; once
- * recorded, its length, then Listen, Re-record and Remove. Nothing otherwise (Voice in the bar below
- * starts a recording). It eases up into place and away again.
+ * Recording, wherever it happens (a chat, today's letter, a letter for later): your voice as it's heard leads, then how long, a way to throw it away, and the one button,
+ * named for what it does. On a letter the cassette it goes on turns above it (`tape`). It has no paper of its own: the chat's box or `RecordingSheet` holds it.
  */
-export function VoiceStrip({ rec, value, player, onRemove, accent, dictation }: { rec: VoiceRecording; value: VoiceDraft | null; player?: VoicePlayer; onRemove: () => void; accent: string;
-  /** Speak to type: the words go on the page, so no cassette deck (that's a voice note), and Done writes them out. */
-  dictation?: boolean }) {
+export function RecordingPane({ rec, label, icon, tape = false, said, onDone, onDiscard }: { rec: VoiceRecording; /** Speak to type where the page doesn't show the words itself (a chat): what's written so far. */ said?: string; label: string; icon: 'send' | 'done'; tape?: boolean; onDone: () => void; onDiscard: () => void }) {
   const theme = useTheme();
-  const { colors, spacing, sizes, typography } = theme;
-  const reduceMotion = useReducedMotion();
-  const [deckW, setDeckW] = useState(0);
-  const [waveW, setWaveW] = useState(0);
-  const pulse = useSharedValue(0);
-  /** The live waveform is all "heard" (full colour); no heart riding on it. */
-  const full = useSharedValue(1);
-
-  useEffect(() => {
-    if (!rec.recording || reduceMotion) {
-      pulse.set(0);
-      return;
-    }
-    pulse.set(withRepeat(withTiming(1, { duration: theme.motion.buddyBobMs / 2, easing: Easing.inOut(Easing.sin) }), -1, true));
-  }, [rec.recording, reduceMotion, pulse, theme.motion.buddyBobMs]);
-  const dotStyle = useAnimatedStyle(() => ({ opacity: 1 - pulse.get() * 0.6, transform: [{ scale: 1 + pulse.get() * 0.25 }] }));
-
-  if (!rec.recording && !value) return null;
-  const waveH = sizes.circleButton * 0.55;
-  const lead = rec.recording ? (
-    <View style={{ flex: 2.6, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.md }}>
-      {/* The red recording lamp, the voice drawing itself as you speak, the time. */}
-      <Animated.View style={[{ width: sizes.iconSmall, height: sizes.iconSmall, borderRadius: sizes.iconSmall / 2, backgroundColor: colors.wax, borderWidth: 1, borderColor: colors.gilt }, dotStyle]} />
-      <View style={{ flex: 1, height: waveH }} onLayout={(e) => setWaveW(e.nativeEvent.layout.width)}>
-        {waveW > 0 ? <LiveWave rec={rec} width={waveW} height={waveH} color={colors.inkBlue} progress={full} /> : null}
-      </View>
-      <LiveClock rec={rec} />
-    </View>
-  ) : value ? (
-    <View style={{ flex: 1, alignItems: 'center', gap: 1 }}>
-      {/* In ink, like the strip's other buttons: gilt on its cream paper was too faint to read. */}
-      <Ionicons name="mic" size={sizes.icon} color={colors.ink} />
-      <Text numberOfLines={1} style={[typography.small, { color: colors.ink, alignSelf: 'stretch', textAlign: 'center' }]}>
-        {formatVoiceMs(value.ms)}
-      </Text>
-    </View>
-  ) : null;
-
-  const actions: BarAction[] = rec.recording
-    ? [{ key: 'done', icon: 'stop', label: 'Done', primary: accent, accessibilityLabel: dictation ? 'Stop and write it out' : 'Stop recording', onPress: () => void rec.stop() }]
-    : [
-        ...(player
-          ? [{ key: 'listen', icon: player.playing ? ('pause' as const) : ('play' as const), label: player.playing ? 'Pause' : 'Listen', active: player.playing, onPress: player.toggle }]
-          : []),
-        {
-          key: 'again',
-          icon: 'mic-outline',
-          label: 'Re-record',
-          accessibilityLabel: 'Record the voice note again',
-          onPress: () => {
-            if (player?.playing) player.toggle();
-            void rec.start();
-          },
-        },
-        { key: 'remove', icon: 'trash-outline', label: 'Remove', accessibilityLabel: 'Remove the voice note', onPress: onRemove },
-      ];
-
+  const { colors, spacing, sizes, typography, states, control } = theme;
+  const reduce = useReducedMotion();
+  const [width, setWidth] = useState(0);
+  const lines = useRef<ComponentRef<typeof ScrollView>>(null);
+  const radius = control.radius - spacing.xs;
   return (
-    <Animated.View entering={sheetIn(reduceMotion)} exiting={sheetOut(reduceMotion)} style={{ marginHorizontal: spacing.gutter, gap: spacing.sm }} onLayout={(e) => setDeckW(e.nativeEvent.layout.width)}>
-      {rec.recording && deckW > 0 && !dictation ? <LiveDeck rec={rec} width={deckW} /> : null}
-      <ActionRow lead={lead} actions={actions} tapes={false} />
+    <Animated.View entering={reduce ? undefined : FadeIn.duration(theme.motion.imageFadeMs)} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ gap: spacing.sm, paddingTop: tape ? spacing.sm : spacing.xs }}>
+      {tape && width ? <View style={{ alignItems: 'center', paddingBottom: spacing.xs }}><LiveTape rec={rec} width={Math.round(width * TAPE_SHARE)} /></View> : null}
+      {said === undefined ? null : (
+        <ScrollView ref={lines} onContentSizeChange={() => lines.current?.scrollToEnd({ animated: false })} showsVerticalScrollIndicator={false} style={{ flexGrow: 0, maxHeight: typography.chat.lineHeight! * 4 }} contentContainerStyle={{ paddingHorizontal: spacing.md }}>
+          <Text accessibilityLiveRegion="polite" style={[typography.chat, { color: said ? colors.cardInk : colors.cardMuted }]}>{said || 'Start talking…'}</Text>
+        </ScrollView>
+      )}
+      <View style={{ height: WAVE_H, paddingHorizontal: spacing.md }}>{width ? <LiveVoice rec={rec} width={width - spacing.md * 2} height={WAVE_H} /> : null}</View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+        <PressableScale onPress={onDiscard} accessibilityRole="button" accessibilityLabel="Throw it away">
+          <View style={{ width: sizes.pillHeight, height: sizes.pillHeight, alignItems: 'center', justifyContent: 'center' }}><ComposerIcon name="discard" size={sizes.icon} color={colors.cardMuted} /></View>
+        </PressableScale>
+        <LiveClock rec={rec} />
+        <PressableScale love onPress={onDone} accessibilityRole="button" accessibilityLabel={label}>
+          <View style={{ height: sizes.pillHeight, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, borderRadius: radius, backgroundColor: colors.fill, ...theme.lit(0.6) }}>
+            <PressTint color={states.accent.pressed} radius={radius} />
+            <ComposerIcon name={icon} size={sizes.icon - 2} color={colors.onFill} />
+            <Text style={[typography.label, { color: colors.onFill }]}>{`${label} `}</Text>
+          </View>
+        </PressableScale>
+      </View>
+    </Animated.View>
+  );
+}
+const WAVE_H = 56;
+const TAPE_SHARE = 0.56;
+
+/** The recorder on a letter's page: it stands where the page's buttons were, as none of them can be used while you speak. */
+export function RecordingSheet({ rec, writes = false, onDone, onDiscard }: { rec: VoiceRecording; /** Speak to type: the words go on the page, so there's no cassette. */ writes?: boolean; onDone: () => void; onDiscard: () => void }) {
+  const theme = useTheme();
+  const { spacing } = theme;
+  const insets = useSafeAreaInsets();
+  const reduce = useReducedMotion();
+  return (
+    <Animated.View entering={sheetIn(reduce)} style={[writingSheet(theme), { marginHorizontal: spacing.gutter, marginBottom: insets.bottom + spacing.sm, padding: spacing.xs }]}>
+      <RecordingPane rec={rec} tape={!writes} icon="done" label={writes ? 'Done' : 'Keep it'} onDone={onDone} onDiscard={onDiscard} />
     </Animated.View>
   );
 }
 
 /** The parts that follow the live reading: only these redraw as you speak. */
-function LiveWave({ rec, width, height, color, progress }: { rec: VoiceRecording; width: number; height: number; color: string; progress: SharedValue<number> }) {
-  const { levels } = useVoiceMeter(rec);
-  const live = levels.slice(-WAVE_BARS);
-  const wave = [...Array.from({ length: WAVE_BARS - live.length }, () => 0.06), ...live];
-  return <Waveform wave={wave} width={width} height={height} color={color} progress={progress} heart={false} />;
-}
-
 function LiveClock({ rec }: { rec: VoiceRecording }) {
-  const { colors, typography } = useTheme();
-  const { elapsed } = useVoiceMeter(rec);
-  return <Text style={[typography.label, { color: colors.ink }]}>{formatVoiceMs(elapsed)} </Text>;
+  const { colors, spacing, typography } = useTheme();
+  const { elapsed, levels } = useVoiceMeter(rec);
+  const left = (rec.limit ?? VOICE_MAX_MS) - elapsed;
+  const note = left <= LAST_MS ? `${Math.max(0, Math.ceil(left / 1000))} s left` : elapsed > DEAF_MS && !levels.some((l) => l > HEARD) ? 'Can’t hear you' : '';
+  return (
+    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>
+      <Text accessibilityLabel={`Recording, ${formatVoiceMs(elapsed)}`} style={[typography.print, { color: colors.cardInk, fontVariant: ['lining-nums', 'tabular-nums'] }]}>{formatVoiceMs(elapsed)}</Text>
+      <Text numberOfLines={1} accessibilityLiveRegion="polite" style={[typography.small, { color: colors.cardMuted, flex: 1 }]}>{note}</Text>
+    </View>
+  );
 }
 
-function LiveDeck({ rec, width }: { rec: VoiceRecording; width: number }) {
+/** The cassette it goes on, winding from one reel to the other across the minute. */
+function LiveTape({ rec, width }: { rec: VoiceRecording; width: number }) {
   const { elapsed } = useVoiceMeter(rec);
-  return <RecordingDeck width={width} elapsed={elapsed} />;
+  return <Cassette width={width} title="Lettersplus" played={0.04 + 0.96 * Math.min(1, elapsed / VOICE_MAX_MS)} spinning />;
 }

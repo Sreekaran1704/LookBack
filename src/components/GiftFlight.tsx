@@ -252,7 +252,7 @@ export function GiftFlight({
             <View style={{ alignItems: 'center', justifyContent: 'center', boxShadow: theme.shadow(undefined, 1.4) }}>
               <FilmPortrait name={name} portrait={portraitFor(person?.portrait, name)} size={PORTRAIT_H} hole={theme.paper.darkDeep} />
               <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: 3, alignItems: 'center', justifyContent: 'center', backgroundColor: withAlpha(colors.green, 0.92) }, tickStyle]}>
-                <Ionicons name="checkmark" size={58} color={colors.paperWhite} />
+                <Ionicons name="checkmark" size={58} color={colors.onGreen} />
               </Animated.View>
             </View>
           </View>
@@ -262,17 +262,17 @@ export function GiftFlight({
         </Text>
 
         {/* The page. */}
-        <Animated.View style={[styles.card, { top: handY - CARD_H / 2, left: '50%', marginLeft: -CARD_W / 2, width: CARD_W, height: CARD_H, backgroundColor: colors.panel, padding: spacing.md, boxShadow: theme.shadow(undefined, 2) }, cardStyle]}>
+        <Animated.View style={[styles.card, { top: handY - CARD_H / 2, left: '50%', marginLeft: -CARD_W / 2, width: CARD_W, height: CARD_H, backgroundColor: colors.sheet, padding: spacing.md, boxShadow: theme.shadow(undefined, 2) }, cardStyle]}>
           <Texture kind="paper" opacity={0.55} />
           <View style={{ position: 'absolute', left: 12, top: 0, bottom: 0, width: 1, backgroundColor: colors.marginLine }} />
-          <Text numberOfLines={1} style={[typography.caption, { color: colors.sepia, fontSize: 13, lineHeight: 17, paddingLeft: spacing.sm }]}>
+          <Text numberOfLines={1} style={[typography.fine, { color: colors.sepia, paddingLeft: spacing.sm }]}>
             {title}
           </Text>
-          <Text numberOfLines={3} style={[typography.hand, { color: colors.inkBlue, fontSize: 19, lineHeight: 23, paddingLeft: spacing.sm, marginTop: spacing.xs }]}>
+          <Text numberOfLines={3} style={[typography.handNote, { color: colors.inkBlue, paddingLeft: spacing.sm, marginTop: spacing.xs }]}>
             {line}
           </Text>
           <Animated.View pointerEvents="none" style={[styles.stamp, { borderColor: colors.sepia }, stampStyle]}>
-            <Text style={[typography.small, { color: colors.sepia, fontWeight: '700', letterSpacing: 2, fontSize: 15, lineHeight: 19, paddingRight: 0 }]}>KEPT</Text>
+            <Text style={[typography.small, { color: colors.sepia, fontWeight: '700', letterSpacing: 2, paddingRight: 0 }]}>KEPT</Text>
           </Animated.View>
         </Animated.View>
 

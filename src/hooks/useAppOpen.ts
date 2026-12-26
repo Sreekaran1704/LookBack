@@ -1,9 +1,11 @@
-import { router, useIsFocused, usePreventRemove } from 'expo-router';
+import { useIsFocused, usePreventRemove } from 'expo-router';
+import { router } from '../lib/router';
 import { useEffect, useRef, useState } from 'react';
 import { useWindowDimensions } from './useWindowDimensions';
 import { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { usePanGesture } from 'react-native-gesture-handler';
+import { whenRouterReady } from '../lib/whenRouterReady';
 import { EASE_IN, EASE_OUT } from '../components/transitions';
 import { SWIPE_REVEAL, uncoverBelow } from '../components/Covered';
 
@@ -76,7 +78,8 @@ export function useAppOpen(_origin: { x?: string | string[]; y?: string | string
   // screen edges, so this starts anywhere (a mostly sideways drag to the right).
   const goBack = () => {
     swipedOff.current = true;
-    router.back();
+    // A link or notification can be opening another page at this very moment.
+    whenRouterReady(() => router.back());
   };
   const swipe = usePanGesture({
     // Off while typing (`swipeable`): dragging the cursor to the right in a text box would start it and lose the box.
@@ -109,7 +112,7 @@ export function useAppOpen(_origin: { x?: string | string[]; y?: string | string
     ready,
     /** True once the page has really been opened (not just built ahead). */
     shown,
-    close: () => router.back(),
+    close: () => { whenRouterReady(() => router.back()); },
     layer: !ready,
     /** Wrap the page in a GestureDetector with this, for swipe-to-go-back. */
     swipe,

@@ -1,68 +1,73 @@
-# LookBack — Google Play listing
+# Lettersplus — Google Play listing
 
 Copy each block into Play Console → Grow → Store presence → Main store listing. Character limits are Play's.
 
 ## App name (max 30)
 
 ```
-LookBack: One Year Ago Today
+Lettersplus
 ```
-(28 characters)
+(11 characters)
 
 ## Short description (max 80)
 
 ```
-One small thing a day, in words, a photo or your voice. Meet it again next year.
+Seal one small letter a day. A year from now, you’ll be the one opening it.
 ```
-(80 characters)
+(75 characters)
 
 ## Full description (max 4000)
 
 ```
-LookBack is a leather-bound diary for one small thing a day.
+Lettersplus is a diary of letters to yourself. Seal one today, and it comes back to you on the same day next year.
 
-Write a few words, tuck in a photo, or record your voice. On the very same day next year, LookBack brings it back to you as a letter from your past self, so you can see how it feels now.
+(Lettersplus used to be called LookBack. If you wrote in it, everything is where you left it.)
 
-ONE SMALL THING A DAY
-No blank pages, no streak pressure. A sentence, a quote, a photo or a few seconds of your voice is plenty. Whatever weighed on you, or made you smile, goes on today's page.
+ONE SMALL LETTER A DAY
+A sentence, a photo or a minute of your voice is enough. Speak, and it writes while you talk. Scan a page you wrote by hand, and its words are typed out for you.
 
-LETTERS FROM YOUR PAST SELF
-On the same date a year later, the page comes back as a sealed letter. Several years on the same day? They wait for you together.
+A LETTER FROM LAST YEAR
+On the same date a year later, your letter arrives in its envelope. Read it, then write back to the person you were.
 
-WRITE BACK
-Read what you wrote a year ago, then write back to your past self. Your reply is kept in sepia ink under the original.
+OR PICK THE DAY YOURSELF
+Seal a letter in Later and choose when it opens. Nobody opens it before then, not even you.
 
-VOICE ON TAPE
-Record up to a minute. Your voice goes on a little cassette, and a leather tape recorder plays it back, reels turning, needle following your voice.
+A BOOK FOR EVERY YEAR
+Each year is a hardcover diary on a shelf, in front of a window with the real sky and weather outside. Search “a rainy day” to find the one about getting soaked. When the year ends, watch its letters fly into place and be bound.
 
-A DIARY FOR EVERY YEAR
-Each year is its own volume on a bookshelf. Open one and every page of that year is there.
+CHARMS MADE OF DAYS
+Every day you write adds a part to this month’s charm, and it finds its place on your shelf, your diary or your character.
 
-MAKE IT YOURS
-Pick the colour of your paper, by day or by lamplight at night.
+FRIENDS WHO WRITE BACK
+Find your friends by username. Give them one of your letters, send your voice or a song, or wrap a message that can’t be opened until the day you pick.
 
-GIVE A PAGE TO SOMEONE YOU LOVE
-Add the people you trust (beside you, or by sharing your code), and give them a page: it goes straight from your phone to theirs, encrypted. Pages from your people arrive by themselves, even when LookBack is closed.
+LOVE LETTERS, FOR JUST TWO
+Share your letters with the one you love: yours goes to them the day you seal it, and theirs waits for you. Nothing is shared until you both say yes, and any day can stay yours alone.
 
-GENTLE REMINDERS
-A quiet note on the days when a letter from an earlier year is waiting, at the time you choose.
+FIVE PAPERS, DAY OR NIGHT
+Butter, Peach, Blush, Sky or Pearl, in daylight or by lamplight. Your home screen icon follows.
 
-PRIVATE BY DESIGN
-Your diary stays on your phone. No ads, no tracking. If you like, back it up to a "LookBack" folder in your own Google Drive; the app can only see the files it made there. Pages you give go phone to phone and are never stored on a server.
+YOURS, AND PRIVATE
+Your letters stay on your phone. No ads, no tracking. If you like, back them up to a “Lettersplus” folder in your own Google Drive; the app can only see the files it made there. What you send a friend is sealed so that only their phone can open it. If their phone is off, it waits for them, still sealed, for a week at most.
 
-LookBack is made by one person, with care. Start today, and next year, today will be waiting for you.
+Lettersplus is made by one person. Write today’s letter, and next year it will find you.
 ```
+(1998 characters)
 
 ## Release notes for this version ("What's new", max 500)
 
 ```
-Hello, Play Store!
-• A new look: a leather-bound diary with cream pages.
-• Voice memories play on a little tape recorder.
-• Write back to your past self when a letter comes back.
-• Give a page to someone: phone to phone, encrypted.
-• Pages from your people arrive by themselves, with an alert if LookBack is closed.
+LookBack is now Lettersplus. Everything you wrote is where you left it.
+
+• A new look on five papers, by day or lamplight.
+• Seal a letter in Later and pick the day it opens.
+• Speak, and it writes while you talk.
+• Your years stand in Flashback, in front of the real sky.
+• Answer friends right from Chatter.
+• Love letters: share your letters with one person.
+• A charm that grows with every day you write.
 ```
+(408 characters)
 
 ## Category and contact
 
@@ -84,15 +89,16 @@ https://sreekaran1704.github.io/LookBack/privacy/
 **No**, the app does not contain ads.
 
 ## App access
-**All functionality is available without special access** (no login is needed; Google sign-in is only for the optional Drive backup).
+**All functionality is available without special access** (the diary needs no login; Google sign-in is only for the optional Drive backup and
+friends). If Play asks how to test friends, give it a test account.
 
 ## Content rating (IARC questionnaire)
 - Category: **Reference, News, or Educational**? No — choose **"All Other App Types"**.
 - Violence, sexuality, language, controlled substances, gambling: **No** to all.
-- Does the app let users interact or exchange content with other users? **Yes** (giving a page to someone).
-  Follow-ups: shared content isn't the main content, no public nudity/violence, no block/report/chat moderation,
-  interactions **can be limited to invited friends: Yes**.
-- Does the app share the user's current physical location? **No.**
+- Does the app let users interact or exchange content with other users? **Yes** (letters and chat between friends).
+  Follow-ups: shared content isn't the main content, no public nudity/violence, **people can block and report: Yes** (since 2.2.0's
+  answers: earlier ones said no), interactions **can be limited to invited friends: Yes**.
+- Does the app share the user's current physical location with other users? **No.**
 - Does the app allow users to purchase digital goods? **No.**
 - Result (submitted 23 Nov): **Everyone / PEGI 3 / USK all ages / 3+**, interactive element **Users Interact**.
 
@@ -113,7 +119,7 @@ Answer "Does your app collect or share any of the required user data types?" →
 - Is all of the user data collected by your app encrypted in transit? **Yes** (HTTPS / TLS everywhere).
 - Do you provide a way for users to request that their data is deleted? **Yes**.
 - **Account creation**: users can create an account (the sharing account, via Google sign-in). **Delete account URL**:
-  `https://sreekaran1704.github.io/LookBack/privacy/#delete` (in-app: You → Delete sharing account).
+  `https://sreekaran1704.github.io/LookBack/privacy/#delete` (in-app: You → Settings → Backup and sign-in → Delete my sharing account).
 
 Data types — mark only these as **Collected** (none as **Shared**):
 
@@ -121,14 +127,17 @@ Data types — mark only these as **Collected** (none as **Shared**):
 |---|---|---|---|---|---|
 | Personal info → **Email address** | Yes | No | No | **Optional** (only when you connect Google) | App functionality, Account management |
 | Personal info → **User IDs** (the sharing account id) | Yes | No | No | **Optional** | App functionality, Account management |
-| Personal info → **Name** | Yes | No | No | **Optional** (only while visible to people beside you) | App functionality |
+| Personal info → **Name** | Yes | No | No | **Optional** (once you pick a username or add a friend) | App functionality |
+| Personal info → **Other info** (username, character) | Yes | No | No | **Optional** (once you pick a username) | App functionality |
+| Messages → **Other in-app messages** | Yes | No | No | **Optional** (only the words of a message someone reports) | App functionality, Fraud prevention, security and compliance |
+| Location → **Approximate location** | Yes | see below | Yes | **Optional** (only with “Sky from where I am”) | App functionality |
 | Device or other IDs (the push address for alerts) | Yes | No | No | **Optional** | App functionality |
 | Photos and videos → **Photos** | Yes | No | No | **Optional** (only with Drive backup) | App functionality (backup) |
 | Audio → **Voice or sound recordings** | Yes | No | No | **Optional** (only with Drive backup) | App functionality (backup) |
 | App activity → **Other user-generated content** (the written memories) | Yes | No | No | **Optional** (only with Drive backup) | App functionality (backup) |
 
 Why these answers:
-- Pages given to someone go **phone to phone, end-to-end encrypted**; the developer can't read them, so they are not
+- Letters and messages to a friend go **phone to phone, or wait sealed for up to a week, end-to-end encrypted**; the developer can't read them, so they are not
   "collected" (Play's exemption for end-to-end encrypted data), and a transfer the user starts to another user is not
   "sharing".
 - The short connection notes (name, a page's date, network addresses) pass through the sharing service and are
@@ -136,13 +145,17 @@ Why these answers:
 - Supabase (sharing service) and Firebase Cloud Messaging (alerts) are service providers acting for the app, so their
   use isn't "sharing" either. Drive backup goes to the user's own Drive at their request.
 
-Not collected: location (the Bluetooth permission on Android ≤ 11 is for finding people nearby only), contacts,
-financial info, health, messages, files and docs, calendar, analytics, web browsing, crash logs.
+**Approximate location** (since 2.2.0; fill this in before the release): **collected: Yes** (optional, app functionality; processed only for the
+moment, not kept by us) and sent, rounded to ~10 km and with no id, to Open-Meteo for the weather in the bookcase window. Play counts data sent off
+the phone as collected; Open-Meteo is a separate company, so check whether the form also wants it under "shared".
+
+Not collected: precise location, contacts,
+financial info, health, files and docs, calendar, analytics, web browsing, crash logs.
 
 ## Permissions declarations
-- **Microphone (RECORD_AUDIO)**: used only while the user records a voice note. No special declaration form is needed
+- **Microphone (RECORD_AUDIO)**: used only while the user records a voice note or speaks to write. No special declaration form is needed
   for it, but the Data safety answers above cover the recordings.
-- **Nearby devices (BLUETOOTH_SCAN / ADVERTISE)**: to find people beside you on the Shared page; on Android 11 and
-  older Android also needs ACCESS_FINE_LOCATION for Bluetooth scanning (declared with maxSdkVersion 30). No location
-  is read, so no location declaration or background location.
+- **Nearby devices (BLUETOOTH_SCAN)**: still in the app's list, flagged `neverForLocation`; people have not been found by Bluetooth since 1.3.3.
+- **Foreground service, media playback**: a song, or a voice message, that keeps playing with the screen off. Declare it as *media playback*.
+- **Approximate location (ACCESS_COARSE_LOCATION)**, while in use, asked only when "Sky from where I am" is turned on. No background location.
 - No exact-alarm, background-location, SMS/call log, all-files or accessibility permissions are used.

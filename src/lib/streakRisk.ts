@@ -76,6 +76,6 @@ const WEEKDAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', '
 export function nudgeCopy(day: LocalDate): { title: string; body: string } {
   return {
     title: `${WEEKDAYS[weekdayOf(day)]} get away from you`,
-    body: 'One line now keeps your streak going 🐰',
+    body: 'One line now keeps your stamps going',
   };
 }

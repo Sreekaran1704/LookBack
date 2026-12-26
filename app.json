@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "LookBack",
+    "name": "Lettersplus",
     "slug": "yearbook",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -10,24 +10,25 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.yearbook.app",
       "infoPlist": {
-        "NSCameraUsageDescription": "LookBack uses the camera so you can save a photo as today’s moment, or scan a friend's code.",
-        "NSPhotoLibraryUsageDescription": "LookBack lets you pick a photo as today’s moment.",
-        "NSMicrophoneUsageDescription": "LookBack uses the microphone so you can save a little voice note as today’s moment, or send a friend a voice message."
+        "NSCameraUsageDescription": "Lettersplus uses the camera so you can save a photo as today’s moment, or scan a friend's code.",
+        "NSPhotoLibraryUsageDescription": "Lettersplus lets you pick a photo as today’s moment.",
+        "NSMicrophoneUsageDescription": "Lettersplus uses the microphone so you can save a little voice note as today’s moment, or send a friend a voice message."
       },
       "usesAppleSignIn": true
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#FFDD8A",
+        "backgroundColor": "#0C0C0C",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
       "package": "com.yearbook.app",
-      "versionCode": 20,
+      "versionCode": 21,
       "blockedPermissions": [
-        "android.permission.SYSTEM_ALERT_WINDOW"
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.ACCESS_FINE_LOCATION"
       ],
       "googleServicesFile": "./google-services.json"
     },
@@ -58,8 +59,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "LookBack lets you pick a photo as today’s moment.",
-          "cameraPermission": "LookBack uses the camera so you can save a photo as today’s moment, or scan a friend's code."
+          "photosPermission": "Lettersplus lets you pick a photo as today’s moment.",
+          "cameraPermission": "Lettersplus uses the camera so you can save a photo as today’s moment, or scan a friend's code."
         }
       ],
       [
@@ -82,13 +83,9 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-icon.png",
+          "image": "./assets/splash/PaperInk.png",
           "imageWidth": 180,
-          "backgroundColor": "#FBF0D2",
-          "dark": {
-            "image": "./assets/splash-icon-lamplight.png",
-            "backgroundColor": "#1F1A14"
-          }
+          "backgroundColor": "#0B0B0B"
         }
       ],
       [
@@ -96,217 +93,217 @@
         [
           {
             "name": "ClearDefault",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "Waiting",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "Missed",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "Gone",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "RetroDefault",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "RetroWaiting",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "RetroMissed",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "RetroGone",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "BlackDefault",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "BlackWaiting",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "BlackMissed",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "BlackGone",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "IvoryDefault",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "IvoryWaiting",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "IvoryMissed",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "IvoryGone",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "BlueDefault",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "BlueWaiting",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "BlueMissed",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "BlueGone",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "MetalDefault",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "MetalWaiting",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "MetalMissed",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "MetalGone",
-            "ios": "./assets/icons/PaperIvory.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#FFDD8A",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
@@ -314,7 +311,7 @@
             "name": "PaperIvory",
             "ios": "./assets/icons/PaperIvory.png",
             "android": {
-              "foregroundImage": "./assets/android-icon-foreground.png",
+              "foregroundImage": "./assets/icons/PaperIvoryForeground.png",
               "backgroundColor": "#FFDD8A",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
@@ -323,7 +320,7 @@
             "name": "PaperTobacco",
             "ios": "./assets/icons/PaperTobacco.png",
             "android": {
-              "foregroundImage": "./assets/android-icon-foreground.png",
+              "foregroundImage": "./assets/icons/PaperTobaccoForeground.png",
               "backgroundColor": "#FFC49A",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
@@ -332,26 +329,26 @@
             "name": "PaperOxblood",
             "ios": "./assets/icons/PaperOxblood.png",
             "android": {
-              "foregroundImage": "./assets/android-icon-foreground.png",
+              "foregroundImage": "./assets/icons/PaperOxbloodForeground.png",
               "backgroundColor": "#FFC2CD",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "PaperInk",
-            "ios": "./assets/icons/PaperInk.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#D9D5D6",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "PaperBottle",
-            "ios": "./assets/icons/PaperBottle.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#BFE6D2",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
@@ -359,17 +356,80 @@
             "name": "PaperNavy",
             "ios": "./assets/icons/PaperNavy.png",
             "android": {
-              "foregroundImage": "./assets/android-icon-foreground.png",
+              "foregroundImage": "./assets/icons/PaperNavyForeground.png",
               "backgroundColor": "#B5D6F5",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           },
           {
             "name": "PaperPlum",
-            "ios": "./assets/icons/PaperPlum.png",
+            "ios": "./assets/icon.png",
             "android": {
               "foregroundImage": "./assets/android-icon-foreground.png",
-              "backgroundColor": "#CFC4FF",
+              "backgroundColor": "#0C0C0C",
+              "monochromeImage": "./assets/android-icon-monochrome.png"
+            }
+          },
+          {
+            "name": "PaperIvoryNight",
+            "ios": "./assets/icons/PaperIvory.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PaperIvoryForeground.png",
+              "backgroundColor": "#FFDD8A",
+              "monochromeImage": "./assets/android-icon-monochrome.png"
+            }
+          },
+          {
+            "name": "PaperTobaccoNight",
+            "ios": "./assets/icons/PaperTobacco.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PaperTobaccoForeground.png",
+              "backgroundColor": "#FFC49A",
+              "monochromeImage": "./assets/android-icon-monochrome.png"
+            }
+          },
+          {
+            "name": "PaperOxbloodNight",
+            "ios": "./assets/icons/PaperOxblood.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PaperOxbloodForeground.png",
+              "backgroundColor": "#FFC2CD",
+              "monochromeImage": "./assets/android-icon-monochrome.png"
+            }
+          },
+          {
+            "name": "PaperInkNight",
+            "ios": "./assets/icon.png",
+            "android": {
+              "foregroundImage": "./assets/android-icon-foreground.png",
+              "backgroundColor": "#0C0C0C",
+              "monochromeImage": "./assets/android-icon-monochrome.png"
+            }
+          },
+          {
+            "name": "PaperBottleNight",
+            "ios": "./assets/icon.png",
+            "android": {
+              "foregroundImage": "./assets/android-icon-foreground.png",
+              "backgroundColor": "#0C0C0C",
+              "monochromeImage": "./assets/android-icon-monochrome.png"
+            }
+          },
+          {
+            "name": "PaperNavyNight",
+            "ios": "./assets/icons/PaperNavy.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PaperNavyForeground.png",
+              "backgroundColor": "#B5D6F5",
+              "monochromeImage": "./assets/android-icon-monochrome.png"
+            }
+          },
+          {
+            "name": "PaperPlumNight",
+            "ios": "./assets/icon.png",
+            "android": {
+              "foregroundImage": "./assets/android-icon-foreground.png",
+              "backgroundColor": "#0C0C0C",
               "monochromeImage": "./assets/android-icon-monochrome.png"
             }
           }
@@ -383,12 +443,13 @@
             "./node_modules/@expo-google-fonts/caveat/600SemiBold/Caveat_600SemiBold.ttf",
             "./node_modules/@expo-google-fonts/cormorant-garamond/600SemiBold/CormorantGaramond_600SemiBold.ttf",
             "./node_modules/@expo-google-fonts/cormorant-garamond/600SemiBold_Italic/CormorantGaramond_600SemiBold_Italic.ttf",
-            "./node_modules/@expo-google-fonts/im-fell-english/400Regular_Italic/IMFellEnglish_400Regular_Italic.ttf"
+            "./node_modules/@expo-google-fonts/im-fell-english/400Regular_Italic/IMFellEnglish_400Regular_Italic.ttf",
+            "./assets/fonts/WidgetPrint.ttf"
           ],
           "widgets": [
             {
               "name": "Today",
-              "label": "LookBack · today",
+              "label": "Lettersplus · today",
               "description": "Your diary at a glance. See today’s photo, words or recording, or open a blank page to write.",
               "minWidth": "250dp",
               "minHeight": "150dp",
@@ -400,12 +461,13 @@
             },
             {
               "name": "Person",
-              "label": "LookBack · from your person",
-              "description": "Keep the latest page from your person close, whether they sent a photo, a note or a recording.",
+              "label": "Lettersplus · a friend",
+              "description": "Pick a friend. What they say last stands on your home screen, and you answer them there.",
+              "widgetFeatures": "reconfigurable",
               "minWidth": "250dp",
-              "minHeight": "150dp",
+              "minHeight": "110dp",
               "targetCellWidth": 4,
-              "targetCellHeight": 3,
+              "targetCellHeight": 2,
               "previewImage": "./assets/widget-person-preview.png",
               "updatePeriodMillis": 1800000,
               "resizeMode": "horizontal|vertical"
@@ -413,14 +475,17 @@
           ]
         }
       ],
+      "./plugins/withPaperSplash",
+      "./plugins/withHeldSplash",
       "./plugins/withHighRefreshRate",
       "./plugins/withOptionalHardware",
       "./plugins/withResizableActivities",
+      "./plugins/withoutBarColors",
       "./plugins/withReleaseSigning",
       [
         "expo-audio",
         {
-          "microphonePermission": "LookBack uses the microphone so you can save a little voice note as today’s moment, or send a friend a voice message.",
+          "microphonePermission": "Lettersplus uses the microphone so you can save a little voice note as today’s moment, or send a friend a voice message.",
           "enableBackgroundRecording": false,
           "enableBackgroundPlayback": true
         }
@@ -429,10 +494,18 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "LookBack uses the camera so you can save a photo as today’s moment, or scan a friend's code.",
+          "cameraPermission": "Lettersplus uses the camera so you can save a photo as today’s moment, or scan a friend's code.",
           "microphonePermission": false,
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Lettersplus uses roughly where you are to show the real sky, sun and moon in your bookcase window. It stays on your phone.",
+          "locationAlwaysPermission": false,
+          "locationAlwaysAndWhenInUsePermission": false
         }
       ],
       "@config-plugins/react-native-webrtc",

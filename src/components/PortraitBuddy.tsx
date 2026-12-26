@@ -123,11 +123,11 @@ export function PortraitBuddy({ portrait, out }: { portrait: Portrait; out: Shar
     <Animated.View pointerEvents={touchable ? 'box-none' : 'none'} style={[{ position: 'absolute', right: spacing.gutter, bottom: spacing.md, alignItems: 'flex-end' }, style]}>
       {word ? (
         <Animated.View style={[{ backgroundColor: colors.panel, borderRadius: 10, paddingHorizontal: spacing.sm, paddingVertical: 2, marginBottom: 4, marginRight: 8, boxShadow: '0px 2px 6px rgba(0,0,0,0.18)' }, bubble]}>
-          <Text style={[typography.handSmall, { color: colors.ink, textAlign: 'center', minWidth: 52 }]}>{word} </Text>
+          <Text style={[typography.handSmall, { color: colors.cardInk, textAlign: 'center', minWidth: 52 }]}>{word} </Text>
         </Animated.View>
       ) : null}
       <Pressable
-        accessibilityLabel="Your portrait"
+        accessibilityLabel="Your character"
         onPress={() => {
           setPoke((n) => n + 1);
           setBlink(true);

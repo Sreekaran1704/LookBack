@@ -40,6 +40,11 @@ export function parseMentions(raw: unknown): Mention[] {
 }
 
 /** "with Anitha", "with Anitha and Ravi", "with Anitha, Ravi and Sam", "with Anitha, Ravi and 3 more"; '' for none. */
+/** Names as they are said: "Sam", "Sam and Noor", "Sam, Noor and Ravi". */
+export function namesTogether(names: readonly string[]): string {
+  return names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 export function mentionLine(list: readonly Mention[]): string {
   const names = list.map((m) => m.name);
   if (names.length === 0) return '';

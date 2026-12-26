@@ -21,7 +21,7 @@ export type MessageState = 'sending' | 'sent' | 'delivered' | 'seen' | 'returned
 
 /**
  * A message of yours in one word, like Snapchat: on its way is Sending, waiting in their sealed mailbox (their phone
- * is off or LookBack closed) is Sent, on their phone is Delivered, seen is Opened. Null for theirs and scheduled ones.
+ * is off or Lettersplus closed) is Sent, on their phone is Delivered, seen is Opened. Null for theirs and scheduled ones.
  */
 export function messageWord(state: MessageState): 'Sending' | 'Sent' | 'Delivered' | 'Opened' | null {
   switch (state) {

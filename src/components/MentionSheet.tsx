@@ -7,7 +7,8 @@ import type { Person } from '../data/sharingRepository';
 import { tapHaptic } from '../lib/haptics';
 import { toggleMention, type Mention } from '../lib/mentions';
 import { useTheme, withAlpha } from '../theme';
-import { PaperCard, Toggle } from './ListParts';
+import { Toggle } from './ListParts';
+import { writingSheet } from './Screen';
 import { PressableScale } from './PressableScale';
 import { PortraitSticker } from './scrapbook/FilmPortrait';
 import { portraitFor } from '../lib/portrait';
@@ -48,14 +49,14 @@ function FriendCircle({ person, on, onPress }: { person: Person; on: boolean; on
         <Defs>
           <Path id={`a${id}`} d={`M ${c - r} ${c} A ${r} ${r} 0 0 0 ${c + r} ${c}`} />
         </Defs>
-        <SvgText fill={on ? colors.ink : colors.inkMuted} fontFamily={typography.label.fontFamily} fontSize={NAME_SIZE} letterSpacing={1.4} textAnchor="middle">
+        <SvgText fill={on ? colors.cardInk : colors.cardMuted} fontFamily={typography.label.fontFamily} fontSize={NAME_SIZE} letterSpacing={1.4} textAnchor="middle">
           <TextPath href={`#a${id}`} startOffset="50%">{arcName(person.name)}</TextPath>
         </SvgText>
       </Svg>
       <View style={{
         position: 'absolute', left: top, top, width: CIRCLE, height: CIRCLE, borderRadius: CIRCLE / 2,
         alignItems: 'center', justifyContent: 'center',
-        borderWidth: on ? 2.5 : 1.5, borderColor: on ? colors.gilt : withAlpha(colors.ink, 0.28),
+        borderWidth: on ? 2.5 : 1.5, borderColor: on ? colors.primary : withAlpha(colors.cardInk, 0.28),
         backgroundColor: on ? colors.paperWhite : 'transparent', boxShadow: on ? theme.shadow(undefined, 0.6) : undefined,
       }}>
         <View style={{ opacity: on ? 1 : 0.82 }}>
@@ -65,9 +66,9 @@ function FriendCircle({ person, on, onPress }: { person: Person; on: boolean; on
       {on ? (
         <View style={{
           position: 'absolute', left: top + CIRCLE - BADGE + 2, top: top - 2, width: BADGE, height: BADGE, borderRadius: BADGE / 2,
-          alignItems: 'center', justifyContent: 'center', backgroundColor: colors.wine, borderWidth: 2, borderColor: colors.panel,
+          alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, borderWidth: 2, borderColor: colors.panel,
         }}>
-          <Ionicons name="checkmark" size={13} color={colors.onWine} />
+          <Ionicons name="checkmark" size={13} color={colors.onPrimary} />
         </View>
       ) : null}
     </PressableScale>
@@ -85,16 +86,15 @@ export function MentionSheet({ friends, mentions, notify, onChange, onNotify }: 
   onChange: (next: Mention[]) => void;
   onNotify: (next: string[]) => void;
 }) {
-  const { typography, spacing, colors } = useTheme();
+  const theme = useTheme();
+  const { typography, spacing, colors } = theme;
   const reduceMotion = useReducedMotion();
-  const ink = colors.ink;
+  const ink = colors.cardInk;
   return (
     <Animated.View entering={sheetIn(reduceMotion)} exiting={sheetOut(reduceMotion)} style={{ marginHorizontal: spacing.gutter, marginBottom: spacing.sm }}>
-      <PaperCard raster={false} style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.md, gap: spacing.sm }}>
+      <View style={[writingSheet(theme), { overflow: 'hidden', paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.sm }]}>
         <Text style={[typography.label, { color: ink }]}>Who was with you?</Text>
-        {friends.length === 0 ? (
-          <Text style={[typography.caption, { color: ink }]}>Add friends in Chat first.</Text>
-        ) : (
+        {/* (Opened only while there is a friend to choose.) */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false}
             // Pulled out to the card's edges so a circle's ring and shadow aren't cut off; the first circle still lines up
             // with the heading.
@@ -108,17 +108,16 @@ export function MentionSheet({ friends, mentions, notify, onChange, onNotify }: 
               }} />
             ))}
           </ScrollView>
-        )}
         {mentions.map((m) => (
           <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: withAlpha(ink, 0.18) }}>
-            <Ionicons name="paper-plane-outline" size={16} color={colors.inkMuted} />
+            <Ionicons name="paper-plane-outline" size={16} color={colors.cardMuted} />
             {/* flex: 1 (not shrink-wrapped): Android under-measures the type and would cut the last letter. */}
-            <Text numberOfLines={1} style={[typography.caption, { color: ink, flex: 1 }]}>{`Send ${m.name} this page `}</Text>
-            <Toggle value={notify.includes(m.id)} label={`Send ${m.name} this page when you seal it`}
+            <Text numberOfLines={1} style={[typography.caption, { color: ink, flex: 1 }]}>{`Send ${m.name} this letter `}</Text>
+            <Toggle value={notify.includes(m.id)} label={`Send ${m.name} this letter when you seal it`}
               onChange={(next) => onNotify(next ? [...notify, m.id] : notify.filter((id) => id !== m.id))} />
           </View>
         ))}
-      </PaperCard>
+      </View>
     </Animated.View>
   );
 }
@@ -128,18 +127,19 @@ export function MentionSheet({ friends, mentions, notify, onChange, onNotify }: 
  * keyboard). Tapping one writes their name in place of the @ and adds them to who was with you.
  */
 export function MentionSuggest({ people, onPick }: { people: readonly Person[]; onPick: (p: Person) => void }) {
-  const { spacing } = useTheme();
+  const theme = useTheme();
+  const { spacing } = theme;
   const reduceMotion = useReducedMotion();
   return (
     <Animated.View entering={sheetIn(reduceMotion)} exiting={sheetOut(reduceMotion)} style={{ marginHorizontal: spacing.gutter, marginBottom: spacing.sm }}>
-      <PaperCard raster={false} style={{ paddingVertical: spacing.sm, paddingHorizontal: spacing.sm }}>
+      <View style={[writingSheet(theme), { overflow: 'hidden', padding: spacing.sm }]}>
         <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, paddingHorizontal: spacing.xs, alignItems: 'center' }}>
           {people.map((p) => (
             // The same round portrait with its name round the foot as the With sheet, so "@" looks like choosing there.
             <FriendCircle key={p.id} person={p} on={false} onPress={() => { tapHaptic(); onPick(p); }} />
           ))}
         </ScrollView>
-      </PaperCard>
+      </View>
     </Animated.View>
   );
 }

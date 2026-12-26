@@ -169,7 +169,7 @@
   <library
       name=":@@:react-native-worklets::release"
       jars="/Users/sreekaran1704/.gradle/caches/9.4.1/transforms/4196e5a5e58e0f45a2989130a8177690/transformed/out/jars/classes.jar:/Users/sreekaran1704/.gradle/caches/9.4.1/transforms/4196e5a5e58e0f45a2989130a8177690/transformed/out/jars/libs/R.jar"
-      resolved="LookBack:react-native-worklets:0.13.0"
+      resolved="Lettersplus:react-native-worklets:0.13.0"
       folder="/Users/sreekaran1704/.gradle/caches/9.4.1/transforms/4196e5a5e58e0f45a2989130a8177690/transformed/out"
       manifest="AndroidManifest.xml"
       resFolder="res"

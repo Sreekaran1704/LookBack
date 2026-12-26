@@ -157,10 +157,8 @@ export function addScannedWords(existing: string, scanned: string): string {
   return before ? `${before}\n${scanned}` : scanned;
 }
 
-/**
- * Whether a scan review's Keep can go: a choice with words (photo and text, text only) needs the page read and some
- * words in the box; photo only is always fine. (A review cleared the words with "Text only" chosen and Keep stayed on.)
- */
-export function scanKeepReady(keep: 'both' | 'text' | 'photo', read: boolean, words: string): boolean {
-  return keep === 'photo' || (read && words.trim().length > 0);
+/** What a scan review's Keep would put on the letter, from the two things left on; null when that's nothing (words turned on but cleared are no words). */
+export function scanKeeps(words: string | null, photo: boolean): 'both' | 'text' | 'photo' | null {
+  const writes = !!words?.trim();
+  return writes && photo ? 'both' : writes ? 'text' : photo ? 'photo' : null;
 }

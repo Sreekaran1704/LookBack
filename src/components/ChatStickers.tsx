@@ -45,18 +45,19 @@ export function GifBubble({ gif, plain = false }: { gif: Gif; plain?: boolean })
   const w = Math.min(plain ? STICKER_SIZE * 1.2 : GIF_MAX_W, gif.w);
   const h = Math.round((w * gif.h) / gif.w);
   return (
-    <Image source={{ uri: gif.url }} style={plain ? { width: w, height: h } : { width: w, height: h, borderRadius: 12, backgroundColor: withAlpha(colors.ink, 0.08) }}
+    <Image source={{ uri: gif.url }} style={plain ? { width: w, height: h } : { width: w, height: h, borderRadius: 12, backgroundColor: withAlpha(colors.cardInk, 0.08) }}
       contentFit="cover" autoplay cachePolicy="disk" accessibilityLabel={gif.title && gif.title !== 'gif' ? `GIF: ${gif.title}` : plain ? 'A sticker' : 'A GIF'} />
   );
 }
 
-/** The message a reply answers, inside its bubble (like WhatsApp): who wrote it, and a line of it. */
-export function ReplyQuote({ who, text, onPress }: { who: string; text: string; onPress?: () => void }) {
+/** The message this one answers: whose it was and a line of it, quieter than the answer. `bare`: over something that lies straight on the page. */
+export function ReplyQuote({ who, text, bare = false, onPress }: { who: string; text: string; bare?: boolean; onPress?: () => void }) {
   const { colors, typography, spacing } = useTheme();
+  const ink = bare ? colors.onDesk : colors.cardInk;
   const body = (
-    <View style={{ borderLeftWidth: 3, borderLeftColor: colors.gilt, backgroundColor: withAlpha(colors.ink, 0.06), borderRadius: 6, paddingVertical: 4, paddingHorizontal: spacing.sm, marginBottom: spacing.xs }}>
-      <Text numberOfLines={1} style={[typography.label, { color: colors.sepia, fontSize: 14, lineHeight: 18 }]}>{who}</Text>
-      <Text numberOfLines={2} style={[typography.print, { color: colors.inkMuted, fontSize: 14, lineHeight: 19 }]}>{text || 'a message'}</Text>
+    <View style={{ borderLeftWidth: 2, borderLeftColor: withAlpha(ink, 0.4), paddingLeft: spacing.sm, marginVertical: spacing.xs }}>
+      <Text numberOfLines={1} style={[typography.labelSmall, { color: ink }]}>{who}</Text>
+      <Text numberOfLines={2} style={[typography.fine, { color: bare ? colors.onDeskMuted : colors.cardMuted }]}>{text || 'a message'}</Text>
     </View>
   );
   return onPress ? <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Go to the message from ${who}`}>{body}</Pressable> : body;

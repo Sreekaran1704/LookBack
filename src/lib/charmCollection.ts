@@ -1,7 +1,9 @@
 import { daysInMonth, isValidLocalDate } from './dates';
 import { names, editions, evolution, groups } from './charmDesigns';
 
-export type Award = { key: string; design: number; edition: number; days: number[]; equipped: boolean };
+export type Award = { key: string; design: number; edition: number; days: number[]; equipped: boolean; spot?: Spot };
+/** Where a shelf charm was put by hand: which shelf, counted from this year's diary's (-1 is the one over it), and its middle as a share of the case's width. */
+export type Spot = { shelf: number; x: number };
 export type Collection = { seed: number; awards: Award[]; equippedAt?: number };
 
 export function describe(award: Award) {
@@ -52,7 +54,8 @@ export function loadCollection(raw: string | null): Collection {
     )
   )
     throw new Error('Invalid charm collection');
-  return data;
+  // A place that can't be read only means the charm finds its own.
+  return { ...data, awards: data.awards.map(({ spot, ...a }) => (spot && Number.isInteger(spot.shelf) && spot.x >= 0 && spot.x <= 1 ? { ...a, spot: { shelf: spot.shelf, x: spot.x } } : a)) };
 }
 
 // Shuffle each set of 24 independently. Rotate the colour of each design once per set.
@@ -101,13 +104,20 @@ export function reconcile(collection: Collection, dates: readonly string[], toda
 export function toggleCharm(collection: Collection, key: string): Collection {
   const selected = collection.awards.find((a) => a.key === key);
   if (!selected) return collection;
+  // The same thing from another month takes over its place.
+  const spot = collection.awards.find((a) => a !== selected && a.equipped && a.design === selected.design)?.spot ?? selected.spot;
   return {
     ...collection,
     equippedAt: Date.now(),
     awards: collection.awards.map((a) =>
-      a === selected ? { ...a, equipped: !a.equipped } : a.design === selected.design ? { ...a, equipped: false } : a,
+      a === selected ? { ...a, equipped: !a.equipped, ...(spot ? { spot } : {}) } : a.design === selected.design ? { ...a, equipped: false } : a,
     ),
   };
+}
+
+/** Shelf charms put somewhere by hand. */
+export function placeCharms(collection: Collection, spots: Readonly<Record<string, Spot>>): Collection {
+  return { ...collection, equippedAt: Date.now(), awards: collection.awards.map((a) => (spots[a.key] ? { ...a, spot: spots[a.key] } : a)) };
 }
 
 // Preserve the original draw order across devices. Add any months written offline
@@ -117,6 +127,7 @@ export function mergeCharms(local: Collection, remote: Collection): Collection {
   const keys = new Set(remote.awards.map((a) => a.key));
   const newer = (local.equippedAt ?? 0) > (remote.equippedAt ?? 0) ? local : remote;
   const worn = new Set(newer.awards.filter((a) => a.equipped).map((a) => a.key));
+  const spots = new Map(newer.awards.map((a) => [a.key, a.spot]));
   const slots = new Set<number>();
   const awards = remote.awards.map((a) => {
     const days = [...new Set([...a.days, ...(incoming.get(a.key)?.days ?? [])])].sort((a, b) => a - b);
@@ -126,6 +137,8 @@ export function mergeCharms(local: Collection, remote: Collection): Collection {
   for (const a of awards) {
     a.equipped = worn.has(a.key) && !slots.has(a.design);
     if (a.equipped) slots.add(a.design);
+    const spot = spots.get(a.key) ?? a.spot;
+    if (spot) a.spot = spot;
   }
   return { seed: remote.seed, awards, equippedAt: newer.equippedAt };
 }
@@ -142,4 +155,17 @@ export function charmProgress(item: Charm, today: string) {
   const next = item.milestones.find((m) => m > item.progress) ?? null;
   const toNext = next === null ? 0 : next - item.progress;
   return { written: item.progress, goal: item.goal, daysLeft, next, toNext, reachable: next !== null && toNext <= daysLeft };
+}
+
+/**
+ * What there is to say about a charm today, once, in our own words: what today's letter brought, what is coming and how many letters away it is, or (a past
+ * month, or no longer within reach) what it became. `note` is the quieter line, when there is one.
+ */
+export function charmNews(item: Charm, today: string): { main: string; note: string | null } {
+  const { next, toNext, reachable } = charmProgress(item, today);
+  const here = item.details[item.stage]!;
+  const wroteToday = today.slice(0, 7) === item.key && item.days.includes(Number(today.slice(8)));
+  if (wroteToday && item.milestones[item.stage] === item.progress) return { main: here, note: item.progress === 1 ? 'with this month’s first letter' : `earned with ${item.progress} letters` };
+  if (next !== null && reachable) return { main: `${item.details[item.stage + 1]!} ${toNext === 1 ? 'with your next letter' : `in ${toNext} letters`}`, note: null };
+  return { main: here, note: item.stage === 4 ? 'complete' : `${item.progress} of ${item.goal} letters` };
 }

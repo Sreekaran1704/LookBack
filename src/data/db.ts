@@ -82,7 +82,7 @@ const MIGRATIONS: readonly string[] = [
   );
   `,
   // v9: each person's phone key (identity.ts), learned from their code or the first page they gave; pages' connections
-  // are signed with it, so even LookBack's server can't step in between.
+  // are signed with it, so even Lettersplus's server can't step in between.
   `ALTER TABLE people ADD COLUMN public_key TEXT;`,
   // v10: each person's portrait code (lib/portrait.ts), from the pages they give; a page keeps the one it came with.
   `
@@ -200,6 +200,11 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE blocked ADD COLUMN friends INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE blocked ADD COLUMN added_at TEXT;
   ALTER TABLE blocked ADD COLUMN forgotten_at TEXT;
+  `,
+  // v25: a friend pinned to the top of Chatter, and one whose messages come without a notification (yours, kept on this phone).
+  `
+  ALTER TABLE people ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE people ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
   `,
 ];
 

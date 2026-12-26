@@ -1,11 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, withSpring } from 'react-native-reanimated';
-import { pressHaptic, toggleHaptic } from '../lib/haptics';
+import { toggleHaptic } from '../lib/haptics';
 import { control, useTheme, withAlpha } from '../theme';
 import type { IconName } from './Buttons';
 import { ThreadStitches, WashIn } from './PaperTabs';
+import { PressableScale } from './PressableScale';
+import { HAND_TAIL } from './Screen';
 
 /**
  * Controls made the same way as the paper covers: fine ink and gilt lines, solid ink for what is chosen or main,
@@ -25,14 +27,13 @@ const SWITCH_INSET = 3;
 
 /**
  * A choice between two (Day · Night), made quiet like the paper samples above it: a track pressed into the card (a
- * faint ink tint, a hairline edge, an inner shadow) and a solid ink thumb that slides under the chosen one, its label in
- * the card's paper color. No stitching, wash or tilt. Tap either to choose it.
+ * faint ink tint, a hairline edge, an inner shadow) and a solid thumb in the accent that slides under the chosen one, its label in
+ * the accent's own lettering. No stitching, wash or tilt. Tap either to choose it.
  */
 export function SlideSwitch<T extends string>({ options, value, onChange }: { options: readonly [SwitchOption<T>, SwitchOption<T>]; value: T; onChange: (value: T) => void }) {
-  const { typography, colors, motion, couple } = useTheme();
-  // Couple view: the chosen side is wine leather with blush lettering.
-  const knob = couple ? couple.cover : colors.ink;
-  const knobInk = couple ? '#FFF3F6' : colors.panel;
+  const { typography, colors, motion, lit } = useTheme();
+  const knob = colors.fill;
+  const knobInk = colors.onFill;
   const reduceMotion = useReducedMotion();
   const [w, setW] = useState(0);
   const on = options[1].value === value ? 1 : 0;
@@ -51,9 +52,9 @@ export function SlideSwitch<T extends string>({ options, value, onChange }: { op
         styles.track,
         {
           borderRadius: radius,
-          backgroundColor: withAlpha(colors.ink, 0.06),
-          borderColor: withAlpha(colors.ink, 0.16),
-          boxShadow: `inset 0px 1px 3px ${withAlpha(colors.ink, 0.14)}`,
+          backgroundColor: withAlpha(colors.cardInk, 0.06),
+          borderColor: withAlpha(colors.cardInk, 0.16),
+          boxShadow: `inset 0px 1px 3px ${withAlpha(colors.shadowBase, 0.14)}`,
         },
       ]}
     >
@@ -69,7 +70,7 @@ export function SlideSwitch<T extends string>({ options, value, onChange }: { op
               width: half,
               borderRadius: Math.max(2, radius - SWITCH_INSET),
               backgroundColor: knob,
-              boxShadow: `0px 1px 2px ${withAlpha(colors.ink, 0.35)}`,
+              ...lit(),
             },
             thumbStyle,
           ]}
@@ -77,7 +78,7 @@ export function SlideSwitch<T extends string>({ options, value, onChange }: { op
       ) : null}
       {options.map((o, i) => {
         const chosen = i === on;
-        const ink = chosen ? knobInk : withAlpha(colors.ink, 0.55);
+        const ink = chosen ? knobInk : colors.cardMuted;
         return (
           <Pressable
             key={o.value}
@@ -92,7 +93,7 @@ export function SlideSwitch<T extends string>({ options, value, onChange }: { op
             style={styles.place}
           >
             {o.icon ? <Ionicons name={o.icon} size={16} color={ink} /> : null}
-            <Text style={[typography.label, { color: ink, fontSize: 17, lineHeight: 21, paddingRight: 0 }]}>{`${o.label} `}</Text>
+            <Text style={[typography.label, { color: ink, paddingRight: 0 }]}>{`${o.label} `}</Text>
           </Pressable>
         );
       })}
@@ -104,29 +105,31 @@ export function SlideSwitch<T extends string>({ options, value, onChange }: { op
  * A thing to do: a printed label and a small ink drawing in a stitched frame. The main one is solid
  * wine; one that takes something away is in red ink on a red wash. (Kept stitched: the person preferred these.)
  */
-export function HardwareButton({ label, icon, onPress, tone = 'plain', disabled = false, grow = false }: { label: string; icon?: IconName; onPress: () => void; tone?: 'plain' | 'primary' | 'danger'; disabled?: boolean; grow?: boolean }) {
-  const { typography, colors } = useTheme();
-  const ink = tone === 'danger' ? colors.wax : tone === 'primary' ? colors.onWine : colors.ink;
-  const wash = tone === 'primary' ? colors.wine : tone === 'danger' ? colors.wax : null;
+export function HardwareButton({ label, icon, onPress, tone = 'plain', disabled = false, busy = false, grow = false }: { label: string; icon?: IconName; onPress: () => void; tone?: 'plain' | 'primary' | 'danger'; disabled?: boolean; busy?: boolean; grow?: boolean }) {
+  const { typography, colors, states: { accent: s } } = useTheme();
+  const off = disabled && !busy;
+  const ink = tone === 'danger' ? colors.warn : tone === 'primary' ? (off ? s.onOff : s.onRest) : colors.cardInk;
+  const wash = tone === 'primary' ? (off ? s.off : busy ? s.working : s.rest) : tone === 'danger' ? colors.warn : null;
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
-      onPressIn={pressHaptic}
-      disabled={disabled}
+      disabled={disabled || busy}
+      fadeOff={off && tone !== 'primary'}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      style={({ pressed }) => [styles.frame, { flex: grow ? 1 : undefined, backgroundColor: colors.panel, opacity: disabled ? 0.45 : pressed ? 0.6 : 1, paddingHorizontal: 14, transform: [{ translateY: pressed ? 1 : 0 }] }]}
+      accessibilityState={{ disabled: off, busy }}
+      style={[styles.frame, { flex: grow ? 1 : undefined, backgroundColor: colors.panel, paddingHorizontal: 14 }]}
     >
       <ThreadStitches />
-      {wash ? <WashIn color={wash} marker={tone === 'danger'} solid={tone === 'primary'} /> : null}
+      {wash ? <WashIn color={wash} marker={tone === 'danger'} solid={tone === 'primary'} pressed={tone === 'primary' ? s.pressed : undefined} /> : null}
       <View style={styles.place}>
-        {icon ? <Ionicons name={icon} size={18} color={ink} /> : null}
-        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[typography.small, { flexShrink: 1, color: ink, fontSize: 15, lineHeight: 19, fontWeight: '700', paddingRight: 0 }]}>
-          {label}
+        {busy ? <ActivityIndicator size="small" color={ink} /> : icon ? <Ionicons name={icon} size={18} color={ink} /> : null}
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[typography.small, { flexShrink: 1, color: ink, fontWeight: '700', paddingRight: 0 }]}>
+          {/* The tail: Android under-measures the label and would drop its last word ("Back up now"). */}
+          {label}{HAND_TAIL}
         </Text>
       </View>
-    </Pressable>
+    </PressableScale>
   );
 }
 

@@ -1,9 +1,10 @@
-import { router, useFocusEffect, usePathname } from 'expo-router';
+import { useFocusEffect, usePathname } from 'expo-router';
+import { router } from '../lib/router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { makeMutable, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme, withAlpha } from '../theme';
+import { control, useTheme, withAlpha } from '../theme';
 import type { IconName } from './Buttons';
 import { pagerPosition } from './pagerPosition';
 import { usePageActiveValue } from './PageActive';
@@ -14,8 +15,10 @@ import { useAllEntries, useProfile, useToday } from '../hooks/useData';
 import { portraitFor } from '../lib/portrait';
 import { FilmPortrait } from './scrapbook/FilmPortrait';
 import { tapHaptic } from '../lib/haptics';
-import { PAPER_TABS_H, PaperTabs, Stitches, useBarMetrics, useNavPaper, type PaperTab } from './PaperTabs';
+import { openLetter } from './letterFlight';
+import { PAPER_TABS_H, PaperTabs, Stitches, useBarMetrics, useBarPaper, type PaperTab } from './PaperTabs';
 import { Texture } from './scrapbook/Texture';
+import Svg, { Path } from 'react-native-svg';
 
 /** A button a screen adds to the bar while it is in front (the year page's "Tidy up" / "Scatter"). */
 export interface NavAction {
@@ -134,10 +137,10 @@ export function useHomeTopRequest(scrollToTop: () => void) {
 }
 
 const PAGES = [
-  { path: '/', label: 'Home', icon: 'home-outline' },
-  { path: '/years', label: 'Years', icon: 'library-outline' },
-  { path: '/shared', label: 'Chat', icon: 'chatbubbles-outline' },
-  { path: '/you', label: 'You', icon: 'person-circle-outline' },
+  { path: '/', label: 'Home', hint: undefined, icon: 'home-outline' },
+  { path: '/years', label: 'Flashback', hint: 'your past years', icon: 'library-outline' },
+  { path: '/shared', label: 'Chatter', hint: 'chats with your friends', icon: 'chatbubbles-outline' },
+  { path: '/you', label: 'You', hint: undefined, icon: 'person-circle-outline' },
 ] as const;
 /** The round Write button sits in the middle of the bar, before this page. */
 const WRITE_AT = 2;
@@ -166,6 +169,8 @@ export function NavBar() {
   }, []);
 
   const totalH = PAPER_TABS_H + insets.bottom;
+  /** The Write button stands up out of the bar, so the bar goes that much further to be gone. */
+  const WRITE_RISES = PAPER_TABS_H / 2;
   const held = useSyncExternalStore(subscribeHeld, () => navHeld);
   const hidden = keyboard || held || HIDDEN_ON.some((p) => pathname.startsWith(p));
   const shown = useSharedValue(hidden ? 0 : 1);
@@ -179,7 +184,7 @@ export function NavBar() {
   }, [pathname, reduceMotion]);
   const barStyle = useAnimatedStyle(() => {
     const away = Math.max(1 - shown.get(), navTucked.get());
-    return { opacity: 1 - away * 0.9, transform: [{ translateY: away * totalH }] };
+    return { opacity: 1 - away * 0.9, transform: [{ translateY: away * (totalH + WRITE_RISES) }] };
   });
 
   const on = PAGES.findIndex((p) => p.path === pathname);
@@ -198,6 +203,7 @@ export function NavBar() {
       key: p.path,
       icon: p.icon as IconName,
       label: p.label,
+      accessibilityLabel: p.hint ? `${p.label}, ${p.hint}` : undefined,
       active: i === on,
       onPress: () => go(p.path),
       badge: p.path === '/shared' ? unread : undefined,
@@ -242,53 +248,63 @@ const BAR_PORTRAIT_GROW = 4;
 function useMyPortrait(): PaperTab['picture'] {
   const { data: profile } = useProfile();
   const { icon } = useBarMetrics();
-  const bar = useNavPaper();
+  const bar = useBarPaper();
   const code = profile?.portrait ?? null;
   const name = profile?.name ?? '';
   const height = icon + BAR_PORTRAIT_GROW;
   return useMemo(
-    () => ({ height, node: <FilmPortrait portrait={portraitFor(code, name)} size={height} hole={bar.bg} /> }),
+    () => ({ height, node: <FilmPortrait portrait={portraitFor(code, name)} size={height} hole={bar.bg} paintedArt /> }),
     [code, name, height, bar.bg],
   );
 }
 
 /**
- * The round button in the middle of the bar, a little bigger than the places beside it and standing up out of it:
- * write today's page (once written, edit it). Made like the bar beside it (its paper, grain, gilt stitching and ink,
- * by day and by lamplight); solid in the main button's color while today is still waiting to be
- * written. Pressed, it dips into
- * the bar.
+ * The square button in the middle of the bar, with the bar's own corners (2026-12-25, the user: not a circle), a little bigger than the places beside it and standing up out of it: write today's letter (once
+ * written, edit it). Filled in the main button's color while today is still waiting to be written, then made of the bar's own paper. Pressed, it
+ * dips into the bar.
  */
 function WriteButton() {
   const theme = useTheme();
-  const { colors, typography } = theme;
+  const { typography } = theme;
+  const pathname = usePathname();
   const today = useToday();
   const { data: entries = [] } = useAllEntries();
   const written = entries.some((e) => e.localDate === today);
-  const { barH, icon } = useBarMetrics();
-  const d = Math.round(barH * 1.22);
-  const bar = useNavPaper();
-  const ink = written ? bar.ink : colors.onPrimary;
+  const { barH, icon, middle: d } = useBarMetrics();
+  const bar = useBarPaper();
+  const s = theme.states.accent;
+  const ink = written ? bar.ink : s.onRest;
   return (
     <Pressable
       onPress={() => {
         tapHaptic();
-        router.push('/entry');
+        // On Home the letter lifts off the diary.
+        if (pathname === '/') openLetter();
+        else router.push('/entry');
       }}
       accessibilityRole="button"
-      accessibilityLabel={written ? "Edit today's page" : "Write today's page"}
+      accessibilityLabel={written ? "Edit today's letter" : "Write today's letter"}
       style={({ pressed }) => ({
-        width: d, height: d, borderRadius: d / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: written ? bar.bg : theme.nav.plus,
-        boxShadow: theme.shadow(undefined, pressed ? 0.6 : 1.6),
+        width: d, height: d, borderRadius: control.radius, alignItems: 'center', justifyContent: 'center', backgroundColor: written ? bar.bg : pressed ? s.pressed : s.rest,
+        ...(written ? { boxShadow: theme.shadow(undefined, pressed ? 0.6 : 1.6) } : theme.lit(pressed ? 0.6 : 1.6)),
         transform: [{ translateY: -barH * 0.28 + (pressed ? 2 : 0) }, { scale: pressed ? theme.motion.buttonPressScale : 1 }],
       })}
     >
-      {written ? <Texture kind="paper" opacity={bar.texture} radius={d / 2} /> : null}
-      <Stitches radius={d / 2} />
-      {/* The outline pencil at the bar's own icon size: the filled one at 23 looked far too long beside the others. */}
-      <Ionicons name={written ? 'create-outline' : 'pencil-outline'} size={icon - 2} color={ink} />
-      <Text style={[typography.small, { color: ink, fontSize: 12, lineHeight: 15, fontWeight: '700', paddingRight: 0 }]}>{written ? 'Edit' : 'Write'}</Text>
+      {written ? <Texture kind="paper" opacity={bar.texture} radius={control.radius} /> : null}
+      {/* The fine rule every part of the bar has, in the button's own ink. */}
+      <Stitches radius={control.radius} color={written ? undefined : ink} />
+      {/* Ionicons' pencil shrinks to a stick at this size, so it is drawn, in the weight of the bar's other icons. */}
+      {written ? <Ionicons name="create-outline" size={icon - 2} color={ink} /> : <PencilIcon size={icon - 2} color={ink} />}
+      <Text style={[typography.fine, { color: ink, fontWeight: '700', paddingRight: 0 }]}>{written ? 'Edit' : 'Write'}</Text>
     </Pressable>
+  );
+}
+
+function PencilIcon({ size, color }: { size: number; color: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M4 20l1.2-5L16.3 3.9a1.9 1.9 0 0 1 2.7 0l1.1 1.1a1.9 1.9 0 0 1 0 2.7L9 18.8 4 20zM13.9 6.3l3.8 3.8" stroke={color} strokeWidth={1.7} strokeLinejoin="round" strokeLinecap="round" fill="none" />
+    </Svg>
   );
 }
 

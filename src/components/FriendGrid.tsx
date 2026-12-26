@@ -56,7 +56,7 @@ export function FriendGrid({ friends, onPress, ink, width: known, columns: fixed
   const width = known ?? measured;
   const gap = spacing.md;
   const columns = fixed ?? Math.max(MIN_COLUMNS, Math.floor((width + gap) / (CELL_MIN + gap)));
-  const cell = width > 0 ? (width - gap * (columns - 1)) / columns : 0;
+  const cell = width > 0 ? Math.floor((width - gap * (columns - 1)) / columns) : 0;
   return (
     <View onLayout={known === undefined ? (e) => setWidth(e.nativeEvent.layout.width) : undefined} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: gap, rowGap: spacing.lg }}>
       {cell > 0 ? friends.map((f) => <FriendCell key={f.id} friend={f} width={cell} onPress={onPress} ink={ink} />) : null}
@@ -74,13 +74,13 @@ const FriendCell = memo(function FriendCell({ friend, width, onPress, ink }: { f
     <PressableScale onPress={() => onPress(friend)} accessibilityRole="button"
       accessibilityLabel={friend.label ?? (friend.detail ? `${friend.name}, ${friend.detail}` : friend.name)}
       accessibilityState={friend.selected === undefined ? undefined : { selected: friend.selected }}
-      style={{ width, alignItems: 'center', gap: spacing.xs, opacity: friend.dim ? 0.55 : 1 }}>
+      style={{ width, alignItems: 'center', gap: spacing.xs }}>
       {/* Still, so a texture: the circle's shadow isn't re-blurred while the page moves. */}
       <Raster>
-        <View style={{ padding: friend.selected ? RING - 1.5 : RING, borderRadius: circle / 2, backgroundColor: bar.bg, borderWidth: friend.selected ? 3 : 1.5, borderColor: friend.selected ? colors.giltBright : colors.gilt, boxShadow: theme.shadow(undefined, friend.selected ? 1.6 : 1) }}>
+        <View style={{ opacity: friend.dim ? 0.55 : 1, padding: friend.selected ? RING - 1.5 : RING, borderRadius: circle / 2, backgroundColor: bar.bg, borderWidth: friend.selected ? 3 : 1.5, borderColor: friend.selected ? colors.primary : colors.gilt, boxShadow: theme.shadow(undefined, friend.selected ? 1.6 : 1) }}>
           <PortraitSticker portrait={portraitFor(friend.portrait, friend.name)} size={circle - RING * 2 - 3} />
           {friend.fresh ? (
-            <View style={{ position: 'absolute', top: RING, right: RING, width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: colors.gilt, borderWidth: 2, borderColor: bar.bg }} />
+            <View style={{ position: 'absolute', top: RING, right: RING, width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: colors.primary, borderWidth: 2, borderColor: bar.bg }} />
           ) : null}
           {friend.best && !friend.selected ? <Text style={{ position: 'absolute', bottom: -2, right: -2, fontSize: 16 }}>❤️</Text> : null}
         </View>
@@ -98,7 +98,7 @@ const FriendCell = memo(function FriendCell({ friend, width, onPress, ink }: { f
         {friend.name}
       </Text>
       {friend.detail ? (
-        <Text numberOfLines={1} style={[typography.small, { paddingLeft: typography.small.paddingRight, color: friend.fresh ? colors.giltBright : ink?.muted ?? colors.onDeskMuted, alignSelf: 'stretch', textAlign: 'center', marginTop: -spacing.xs }]}>
+        <Text numberOfLines={1} style={[typography.small, { paddingLeft: typography.small.paddingRight, color: friend.fresh ? colors.primary : ink?.muted ?? colors.onDeskMuted, alignSelf: 'stretch', textAlign: 'center', marginTop: -spacing.xs }]}>
           {friend.detail}
         </Text>
       ) : null}
